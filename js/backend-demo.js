@@ -656,27 +656,73 @@ export function create() {
     },
 
     // ----- Super admin -----
-    async listComptes() {
+    async listComptes(g = G()) {
       exigerAdmin();
       const db = lireDb();
       return db.profiles.map((p) => {
         const u = db.users.find((x) => x.id === p.id) || {};
         return {
           id: p.id, email: p.email, prenom: p.prenom, nom: p.nom, super_admin: !!p.super_admin,
-          role: participation(db, p.id)?.role || null, created_at: p.created_at,
+          role: participation(db, p.id, g)?.role || null, created_at: p.created_at,
           last_sign_in_at: u.last_sign_in_at || null, email_confirmed_at: p.created_at,
         };
       }).sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
     },
     // role : 'joueur', 'mj', 'mjplus', ou null pour retirer la personne du GN courant
-    async setRoleGn(userId, role) {
+    async setRoleGn(userId, role, g = G()) {
       exigerAdmin();
       const db = lireDb();
-      const part = participation(db, userId);
+      const part = participation(db, userId, g);
       if (!role) db.participations = db.participations.filter((x) => x !== part);
       else if (part) part.role = role;
-      else db.participations.push({ gn_id: G(), user_id: userId, role, created_at: maintenant() });
+      else db.participations.push({ gn_id: g, user_id: userId, role, created_at: maintenant() });
       ecrireDb(db);
+    },
+    async listParticipationsToutes() {
+      exigerAdmin();
+      return copie(lireDb().participations.map(({ gn_id, user_id, role }) => ({ gn_id, user_id, role })));
+    },
+    // Crée un GN ; modeleId : GN dont on reprend les règles (archétypes, compétences, tâches)
+    async creerGn(d, modeleId) {
+      exigerAdmin();
+      const db = lireDb();
+      if (!/^[a-z0-9-]+$/.test(d.slug || '')) throw new Error('Adresse invalide : lettres minuscules, chiffres et tirets seulement.');
+      if (db.gns.some((g) => g.slug === d.slug)) throw new Error('Cette adresse est déjà prise par un autre GN.');
+      const g = { points_competences: 10, statut: 'brouillon', ...d, id: id(), created_at: maintenant() };
+      db.gns.push(g);
+      if (modeleId) {
+        const src = db.gns.find((x) => x.id === modeleId);
+        g.points_competences = src.points_competences;
+        const arch = {}, comp = {};
+        db.archetypes.filter((a) => a.gn_id === modeleId).forEach((a) => {
+          arch[a.id] = id();
+          db.archetypes.push({ ...a, id: arch[a.id], gn_id: g.id });
+        });
+        const sources = db.competences.filter((c) => c.gn_id === modeleId);
+        sources.forEach((c) => { comp[c.id] = id(); });
+        sources.forEach((c) => db.competences.push({
+          ...c, id: comp[c.id], gn_id: g.id, archetype_id: c.archetype_id ? arch[c.archetype_id] || null : null, prerequis_id: c.prerequis_id ? comp[c.prerequis_id] || null : null,
+        }));
+        db.taches.filter((t) => t.gn_id === modeleId).forEach((t) => db.taches.push({ ...t, id: id(), gn_id: g.id, echeance: null }));
+      }
+      ecrireDb(db);
+      return copie(g);
+    },
+    async modifierGn(gid, d) {
+      exigerAdmin();
+      const db = lireDb();
+      if (d.slug !== undefined && (!/^[a-z0-9-]+$/.test(d.slug) || db.gns.some((g) => g.slug === d.slug && g.id !== gid))) throw new Error('Adresse invalide ou déjà prise.');
+      Object.assign(db.gns.find((g) => g.id === gid), d);
+      ecrireDb(db);
+    },
+    async supprimerGn(gid) {
+      exigerAdmin();
+      const db = lireDb();
+      db.gns = db.gns.filter((g) => g.id !== gid);
+      db.participations = db.participations.filter((x) => x.gn_id !== gid);
+      TABLES_GN.forEach((t) => { db[t] = (db[t] || []).filter((x) => x.gn_id !== gid); });
+      ecrireDb(db);
+      if (gn === gid) this.choisirGn(null);
     },
     async setSuperAdmin(userId, oui) {
       exigerAdmin();

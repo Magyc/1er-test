@@ -393,3 +393,8 @@ label.bouton { cursor: pointer; }
 .atout li { margin: .35rem 0; }
 .lien-forge { color: var(--texte-doux) !important; font-size: .9rem; }
 .forge .page { max-width: 1100px; }
+tr.ligne-active td { background: var(--accent-clair); }
+.liste-equipe { list-style: none; padding: 0; margin: 0 0 1rem; display: grid; gap: .5rem; }
+.liste-equipe li { display: flex; align-items: center; gap: .8rem; flex-wrap: wrap; }
+.liste-equipe select { width: auto; min-width: 11rem; }
+.choix-statut { min-width: 8.5rem; }

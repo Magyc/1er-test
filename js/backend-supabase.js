@@ -10,6 +10,8 @@ function traduire(message) {
   if (MESSAGES[message]) return MESSAGES[message];
   if (/Password should be at least/i.test(message)) return 'Le mot de passe doit faire au moins 6 caractères.';
   if (/rate limit/i.test(message)) return 'Trop de tentatives, réessayez dans quelques minutes.';
+  if (/gns_slug_key/.test(message)) return 'Cette adresse est déjà prise par un autre GN.';
+  if (/gns_slug_check/.test(message)) return 'Adresse invalide : lettres minuscules, chiffres et tirets seulement.';
   return message;
 }
 
@@ -225,13 +227,34 @@ export async function create(url, key) {
       return p.map((x) => ({ ...x, role: parts.find((y) => y.user_id === x.id).role }));
     },
     // ----- Super admin -----
-    async listComptes() {
-      return check(await sb.rpc('admin_liste_comptes', { g: G() }));
+    async listComptes(g = G()) {
+      return check(await sb.rpc('admin_liste_comptes', { g }));
     },
-    // role : 'joueur', 'mj', 'mjplus', ou null pour retirer la personne du GN courant
-    async setRoleGn(userId, role) {
-      if (!role) check(await sb.from('participations').delete().eq('gn_id', G()).eq('user_id', userId));
-      else check(await sb.from('participations').upsert({ gn_id: G(), user_id: userId, role }, { onConflict: 'gn_id,user_id' }));
+    // role : 'joueur', 'mj', 'mjplus', ou null pour retirer la personne du GN (le GN courant par défaut)
+    async setRoleGn(userId, role, g = G()) {
+      if (!role) check(await sb.from('participations').delete().eq('gn_id', g).eq('user_id', userId));
+      else check(await sb.from('participations').upsert({ gn_id: g, user_id: userId, role }, { onConflict: 'gn_id,user_id' }));
+    },
+    async listParticipationsToutes() {
+      return check(await sb.from('participations').select('gn_id, user_id, role'));
+    },
+    // Crée un GN ; modeleId : GN dont on reprend les règles (archétypes, compétences, tâches)
+    async creerGn(d, modeleId) {
+      const g = check(await sb.from('gns').insert(d).select().single());
+      if (modeleId) check(await sb.rpc('copier_regles', { source: modeleId, cible: g.id }));
+      return g;
+    },
+    async modifierGn(id, d) {
+      check(await sb.from('gns').update(d).eq('id', id));
+    },
+    // Supprime un GN et tout son contenu, fichiers compris
+    async supprimerGn(id) {
+      for (const [table, bucket, col] of [['bg_fichiers', 'bg', 'chemin'], ['documents', 'documents', 'chemin'], ['mj_fichiers', 'mj', 'chemin'], ['equipe', 'documents', 'photo_chemin']]) {
+        const chemins = check(await sb.from(table).select(col).eq('gn_id', id)).map((x) => x[col]).filter(Boolean);
+        if (chemins.length) check(await sb.storage.from(bucket).remove(chemins));
+      }
+      check(await sb.from('gns').delete().eq('id', id));
+      if (gn === id) this.choisirGn(null);
     },
     async setSuperAdmin(userId, oui) {
       check(await sb.from('profiles').update({ super_admin: oui }).eq('id', userId));

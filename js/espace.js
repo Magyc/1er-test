@@ -1,10 +1,10 @@
 // Espace connecté : joueurs et MJ.
-import { getApi } from './api.js?v=11';
+import { getApi } from './api.js?v=13';
 import {
   esc, fmtDateCourte, datesEvenement, compteARebours, joursAvant, texteEnParagraphes, toast, action,
   lireFormulaire, bandeauDemo, champsProfilHtml, profilComplet, nomComplet,
   badgeStatut, STATUTS_PERSO, age, boutonsFichierHtml, brancherBoutonsFichier, ROLES, ROLES_GN, STATUTS_GN, niveauRole, badgeRole, carteMembreHtml, redimensionnerImage, avatarHtml,
-} from './ui.js?v=11';
+} from './ui.js?v=13';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -51,6 +51,7 @@ const MENU_MJ = [
   ['taches', 'Tâches des joueurs', 2],
   ['equipe', 'Équipe orga', 2],
   ['evenement', 'Événement & site', 2],
+  ['gns', 'Gestion des GN', 3],
   ['admin', 'Administration', 3],
   ['profil', 'Mon profil', 1],
 ];
@@ -68,11 +69,12 @@ const VUES = {
   documents: vueDocuments,
   evenement: vueEvenement,
   admin: vueAdmin,
+  gns: vueGns,
   competences: vueCompetences,
   taches: vueTaches,
   equipe: vueEquipe,
 };
-const NIVEAU_VUE = { taches: 2, equipe: 2, competences: 1, joueurs: 1, joueur: 1, annonces: 1, 'fichiers-mj': 1, documents: 1, evenement: 2, admin: 3 };
+const NIVEAU_VUE = { taches: 2, equipe: 2, competences: 1, joueurs: 1, joueur: 1, annonces: 1, 'fichiers-mj': 1, documents: 1, evenement: 2, admin: 3, gns: 3 };
 
 function dessinerMenu(courante) {
   const items = estMj() ? MENU_MJ.filter(([, , n]) => niveau() >= n) : MENU_JOUEUR;
@@ -1298,6 +1300,160 @@ async function vueEquipe() {
 // ---------------------------------------------------------------------
 //  Administration (admin uniquement)
 // ---------------------------------------------------------------------
+// ---------------------------------------------------------------------
+//  Gestion des GN (super admin)
+// ---------------------------------------------------------------------
+const versAdresse = (t) => (t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50);
+
+async function vueGns(ouvert) {
+  const [tous, parts, comptes] = await Promise.all([api.listGns(), api.listParticipationsToutes(), api.listComptes()]);
+  const nom = (uid) => nomComplet(comptes.find((c) => c.id === uid) || {});
+  const de = (g) => parts.filter((x) => x.gn_id === g.id);
+  const options = (sel) => Object.entries(STATUTS_GN).map(([k, l]) => `<option value="${k}"${sel === k ? ' selected' : ''}>${esc(l)}</option>`).join('');
+
+  vue.innerHTML = `
+    <h1>Gestion des GN <span class="compteur">${tous.length}</span></h1>
+    <p class="aide">Un GN en <strong>brouillon</strong> n'est visible que de son équipe. <strong>Publié</strong>, il apparaît sur l'accueil de La Forge et accepte les inscriptions. <strong>Archivé</strong>, il disparaît de l'accueil mais ses données sont gardées.</p>
+    <div class="tableau-conteneur">
+      <table class="tableau">
+        <thead><tr><th>GN</th><th>Adresse</th><th>Dates</th><th>Statut</th><th>Joueurs</th><th>Équipe orga</th><th>Actions</th></tr></thead>
+        <tbody>${tous.map((g) => {
+          const p = de(g);
+          const orga = p.filter((x) => x.role !== 'joueur');
+          return `<tr data-gn="${esc(g.id)}"${g.id === ouvert ? ' class="ligne-active"' : ''}>
+            <td><strong>${esc(g.nom)}</strong>${g.id === gnCourant?.id ? ' <small>(ouvert)</small>' : ''}${g.sous_titre ? `<br><small>${esc(g.sous_titre)}</small>` : ''}</td>
+            <td><a href="gn.html?g=${encodeURIComponent(g.slug)}" target="_blank">${esc(g.slug)}</a></td>
+            <td>${esc(g.date_debut ? fmtDateCourte(g.date_debut) : '—')}</td>
+            <td><select class="choix-statut" aria-label="Statut de ${esc(g.nom)}">${options(g.statut)}</select></td>
+            <td>${p.filter((x) => x.role === 'joueur').length}</td>
+            <td>${orga.length ? orga.map((x) => `${esc(nom(x.user_id))} ${badgeRole(x.role)}`).join('<br>') : '<span class="vide">personne</span>'}</td>
+            <td class="actions-ligne">
+              <button type="button" class="lien" data-entrer>Entrer</button>
+              <button type="button" class="lien" data-equipe>Équipe orga</button>
+              <button type="button" class="lien" data-dupliquer>Dupliquer</button>
+              <button type="button" class="lien lien-danger" data-supprimer>Supprimer</button>
+            </td>
+          </tr>`;
+        }).join('')}</tbody>
+      </table>
+    </div>
+
+    <div id="zone-equipe"></div>
+
+    <section class="carte" id="carte-creation">
+      <h2 id="titre-creation">Créer un GN</h2>
+      <form id="form-gn" class="formulaire grille">
+        <div class="champ"><label for="g-nom">Nom du GN</label><input id="g-nom" name="nom" required></div>
+        <div class="champ"><label for="g-slug">Adresse de sa page</label><input id="g-slug" name="slug" required pattern="[a-z0-9\\-]+" placeholder="ex. : brumes-arvel"><small class="aide">gn.html?g=<span id="g-apercu">…</span></small></div>
+        <div class="champ pleine"><label for="g-sous">Sous-titre</label><input id="g-sous" name="sous_titre" placeholder="Ex. : GN médiéval-fantastique"></div>
+        <div class="champ"><label for="g-debut">Début</label><input id="g-debut" name="date_debut" type="date"></div>
+        <div class="champ"><label for="g-fin">Fin</label><input id="g-fin" name="date_fin" type="date"></div>
+        <div class="champ"><label for="g-lieu">Lieu</label><input id="g-lieu" name="lieu"></div>
+        <div class="champ"><label for="g-statut">Statut</label><select id="g-statut" name="statut">${options('brouillon')}</select></div>
+        <div class="champ"><label for="g-modele">Reprendre les règles de</label>
+          <select id="g-modele" name="modele"><option value="">— partir de zéro</option>${tous.map((g) => `<option value="${esc(g.id)}">${esc(g.nom)}</option>`).join('')}</select>
+          <small class="aide">Copie le budget de points, les archétypes, les compétences (avec leurs prérequis) et les tâches, sans les joueurs.</small></div>
+        <div class="champ"><label for="g-resp">MJ+ responsable</label>
+          <select id="g-resp" name="responsable"><option value="">— plus tard</option>${comptes.slice().sort((a, b) => nomComplet(a).localeCompare(nomComplet(b))).map((c) => `<option value="${esc(c.id)}">${esc(nomComplet(c))} (${esc(c.email)})</option>`).join('')}</select></div>
+        <div class="actions pleine"><button class="bouton" type="submit">Créer le GN</button></div>
+      </form>
+    </section>`;
+
+  const form = document.getElementById('form-gn');
+  let slugTouche = false;
+  const apercu = () => { document.getElementById('g-apercu').textContent = form.slug.value || '…'; };
+  form.nom.oninput = () => { if (!slugTouche) form.slug.value = versAdresse(form.nom.value); apercu(); };
+  form.slug.oninput = () => { slugTouche = true; form.slug.value = versAdresse(form.slug.value).replace(/-$/, '') + (form.slug.value.endsWith('-') ? '-' : ''); apercu(); };
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const d = lireFormulaire(form);
+    const { modele, responsable, ...champs } = d;
+    Object.keys(champs).forEach((k) => { if (champs[k] === '') champs[k] = null; });
+    action(form.querySelector('[type=submit]'), async () => {
+      const g = await api.creerGn(champs, modele || null);
+      if (responsable) await api.setRoleGn(responsable, 'mjplus', g.id);
+      await vueGns(g.id);
+    }, 'GN créé.');
+  };
+
+  vue.querySelectorAll('tr[data-gn]').forEach((tr) => {
+    const g = tous.find((x) => x.id === tr.dataset.gn);
+    const statut = tr.querySelector('.choix-statut');
+    statut.onchange = () => {
+      const msg = { publie: `Publier ${g.nom} ? Il apparaîtra sur l'accueil et tout le monde pourra s'y inscrire.`, archive: `Archiver ${g.nom} ? Il disparaîtra de l'accueil, ses données sont gardées.`, brouillon: `Repasser ${g.nom} en brouillon ? Il ne sera plus visible que de son équipe.` }[statut.value];
+      if (!confirm(msg)) { statut.value = g.statut; return; }
+      action(statut, async () => { await api.modifierGn(g.id, { statut: statut.value }); g.statut = statut.value; }, 'Statut modifié.')
+        .then(() => { statut.value = g.statut; });
+    };
+    tr.querySelector('[data-entrer]').onclick = () => { api.choisirGn(g.id); location.hash = 'accueil'; location.reload(); };
+    tr.querySelector('[data-equipe]').onclick = () => dessinerEquipe(g);
+    tr.querySelector('[data-dupliquer]').onclick = () => {
+      form.reset();
+      form.nom.value = `${g.nom} (copie)`;
+      form.slug.value = versAdresse(`${g.slug}-copie`);
+      form.sous_titre.value = g.sous_titre || '';
+      form.lieu.value = g.lieu || '';
+      form.modele.value = g.id;
+      form.statut.value = 'brouillon';
+      slugTouche = true;
+      apercu();
+      document.getElementById('titre-creation').textContent = `Dupliquer ${g.nom}`;
+      document.getElementById('carte-creation').scrollIntoView({ behavior: 'smooth' });
+      form.nom.focus();
+    };
+    tr.querySelector('[data-supprimer]').onclick = (e) => {
+      const tape = prompt(`Supprimer définitivement ${g.nom} avec ses fiches, BG, documents, tâches et annonces ? Les comptes des joueurs sont gardés.\n\nPour confirmer, tapez le nom du GN :`);
+      if (tape == null) return;
+      if (tape.trim() !== g.nom) { toast('Le nom ne correspond pas : rien n\'a été supprimé.', 'erreur'); return; }
+      action(e.target, async () => {
+        await api.supprimerGn(g.id);
+        if (g.id === gnCourant?.id) { location.hash = ''; location.reload(); return; }
+        await vueGns();
+      }, 'GN supprimé.');
+    };
+  });
+
+  function dessinerEquipe(g) {
+    vue.querySelectorAll('tr[data-gn]').forEach((x) => x.classList.toggle('ligne-active', x.dataset.gn === g.id));
+    const orga = de(g).filter((x) => x.role !== 'joueur');
+    const zone = document.getElementById('zone-equipe');
+    zone.innerHTML = `
+      <section class="carte">
+        <h2>Équipe orga de ${esc(g.nom)}</h2>
+        ${orga.length ? `<ul class="liste-equipe">${orga.map((x) => `
+          <li data-user="${esc(x.user_id)}">${esc(nom(x.user_id))}
+            <select class="choix-role-orga" aria-label="Rôle de ${esc(nom(x.user_id))}">
+              ${['mj', 'mjplus', 'joueur'].map((r) => `<option value="${r}"${x.role === r ? ' selected' : ''}>${esc(ROLES_GN[r])}</option>`).join('')}
+              <option value="">Retirer de ce GN</option>
+            </select></li>`).join('')}</ul>` : '<p class="vide">Personne pour l\'instant.</p>'}
+        <form id="form-ajout-orga" class="formulaire en-ligne">
+          <select name="user" aria-label="Personne à ajouter" required><option value="">Ajouter quelqu'un…</option>
+            ${comptes.filter((c) => !orga.some((x) => x.user_id === c.id)).sort((a, b) => nomComplet(a).localeCompare(nomComplet(b))).map((c) => `<option value="${esc(c.id)}">${esc(nomComplet(c))} (${esc(c.email)})</option>`).join('')}</select>
+          <select name="role" aria-label="Rôle"><option value="mj">MJ</option><option value="mjplus">MJ+</option></select>
+          <button class="bouton" type="submit">Ajouter à l'équipe</button>
+        </form>
+      </section>`;
+    zone.querySelectorAll('[data-user]').forEach((li) => {
+      const sel = li.querySelector('select');
+      sel.onchange = () => action(sel, async () => {
+        await api.setRoleGn(li.dataset.user, sel.value || null, g.id);
+        await vueGns(g.id);
+      }, 'Équipe mise à jour.');
+    });
+    const f = document.getElementById('form-ajout-orga');
+    f.onsubmit = (e) => {
+      e.preventDefault();
+      action(f.querySelector('[type=submit]'), async () => {
+        await api.setRoleGn(f.user.value, f.role.value, g.id);
+        await vueGns(g.id);
+      }, 'Ajouté à l\'équipe.');
+    };
+    zone.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+  if (ouvert && tous.some((g) => g.id === ouvert)) dessinerEquipe(tous.find((g) => g.id === ouvert));
+}
+
 const DROITS = [
   ['Voir les joueurs', 'ses joueurs', 'tous', 'tous'],
   ['Fiche perso, fiche secrète, archétype, compétences (dans le budget)', 'ses joueurs', 'tous', 'tous'],

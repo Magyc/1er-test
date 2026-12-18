@@ -11,6 +11,7 @@ Outil de gestion de GN : présentation publique, espace joueurs et espace MJ, po
 - Après connexion, si l'on participe à plusieurs GN, on choisit son jeu ; le bouton « Changer de jeu » permet aussi de s'inscrire à un autre GN publié.
 - **Page d'accueil** (`index.html`) : présentation de La Forge à GN et liste des GN publiés (à venir et passés).
 - **Page publique d'un GN** : `gn.html?g=<adresse du GN>` (par exemple `?g=chronophages`).
+- Page **Gestion des GN** (super admin) : créer un GN (en partant de zéro ou en reprenant les règles d'un autre : budget, archétypes, compétences avec prérequis, tâches), le publier, l'archiver, le dupliquer, le supprimer, et nommer son équipe orga.
 - Un GN est en **brouillon** (visible de son équipe seulement), **publié** (page publique et inscriptions ouvertes) ou **archivé**.
 
 ## Ce que fait le site

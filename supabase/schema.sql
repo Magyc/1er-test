@@ -894,6 +894,48 @@ $$;
 revoke execute on function public.supprimer_compte(uuid) from public, anon;
 grant execute on function public.supprimer_compte(uuid) to authenticated;
 
+-- Copie les règles d'un GN vers un autre : budget de points, archétypes,
+-- compétences (avec leurs prérequis) et tâches des joueurs (sans les échéances)
+create or replace function public.copier_regles(source uuid, cible uuid)
+returns void
+language plpgsql security definer set search_path = public
+as $$
+declare
+  a record; c record;
+  arch jsonb := '{}';
+  comp jsonb := '{}';
+  nouvel uuid;
+begin
+  if not public.is_super_admin() then
+    raise exception 'Réservé au super admin';
+  end if;
+  if source = cible then
+    raise exception 'Le GN source et le GN cible sont identiques';
+  end if;
+  update public.gns set points_competences = (select points_competences from public.gns where id = source) where id = cible;
+  for a in select * from public.archetypes where gn_id = source loop
+    insert into public.archetypes (gn_id, nom, description) values (cible, a.nom, a.description)
+      on conflict (gn_id, nom) do update set description = excluded.description
+      returning id into nouvel;
+    arch := arch || jsonb_build_object(a.id::text, nouvel);
+  end loop;
+  for c in select * from public.competences where gn_id = source loop
+    insert into public.competences (gn_id, nom, description, effet, cout, archetype_id)
+      values (cible, c.nom, c.description, c.effet, c.cout, (arch ->> c.archetype_id::text)::uuid)
+      returning id into nouvel;
+    comp := comp || jsonb_build_object(c.id::text, nouvel);
+  end loop;
+  update public.competences n set prerequis_id = (comp ->> o.prerequis_id::text)::uuid
+    from public.competences o
+    where o.gn_id = source and o.prerequis_id is not null and n.id = (comp ->> o.id::text)::uuid;
+  insert into public.taches (gn_id, titre, description, verification, ordre)
+    select cible, titre, description, verification, ordre from public.taches where gn_id = source;
+end;
+$$;
+
+revoke execute on function public.copier_regles(uuid, uuid) from public, anon;
+grant execute on function public.copier_regles(uuid, uuid) to authenticated;
+
 -- ---------- Premier GN : Chronophages (seulement si aucun GN n'existe) ----------
 do $$
 declare g uuid; guide uuid; genea uuid;
