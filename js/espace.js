@@ -1,10 +1,10 @@
 // Espace connecté : joueurs et MJ.
-import { getApi } from './api.js?v=13';
+import { getApi } from './api.js?v=14';
 import {
   esc, fmtDateCourte, datesEvenement, compteARebours, joursAvant, texteEnParagraphes, toast, action,
   lireFormulaire, bandeauDemo, champsProfilHtml, profilComplet, nomComplet,
   badgeStatut, STATUTS_PERSO, age, boutonsFichierHtml, brancherBoutonsFichier, ROLES, ROLES_GN, STATUTS_GN, niveauRole, badgeRole, carteMembreHtml, redimensionnerImage, avatarHtml,
-} from './ui.js?v=13';
+} from './ui.js?v=14';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -51,8 +51,6 @@ const MENU_MJ = [
   ['taches', 'Tâches des joueurs', 2],
   ['equipe', 'Équipe orga', 2],
   ['evenement', 'Événement & site', 2],
-  ['gns', 'Gestion des GN', 3],
-  ['admin', 'Administration', 3],
   ['profil', 'Mon profil', 1],
 ];
 
@@ -68,25 +66,56 @@ const VUES = {
   'fichiers-mj': vueFichiersMj,
   documents: vueDocuments,
   evenement: vueEvenement,
-  admin: vueAdmin,
-  gns: vueGns,
+
   competences: vueCompetences,
   taches: vueTaches,
   equipe: vueEquipe,
 };
-const NIVEAU_VUE = { taches: 2, equipe: 2, competences: 1, joueurs: 1, joueur: 1, annonces: 1, 'fichiers-mj': 1, documents: 1, evenement: 2, admin: 3, gns: 3 };
+const NIVEAU_VUE = { taches: 2, equipe: 2, competences: 1, joueurs: 1, joueur: 1, annonces: 1, 'fichiers-mj': 1, documents: 1, evenement: 2 };
+// Pages de la plateforme, hors de tout GN : [vue, libellé, réservé au super admin]
+const MENU_FORGE = [
+  ['jeux', 'Mes jeux', false],
+  ['gns', 'Gestion des GN', true],
+  ['comptes', 'Comptes', true],
+];
+const VUES_FORGE = { jeux: () => ecranChoixGn(gns), gns: vueGns, comptes: vueAdmin };
+
+const estSuperAdmin = () => !!session.profile.super_admin;
 
 function dessinerMenu(courante) {
-  const items = estMj() ? MENU_MJ.filter(([, , n]) => niveau() >= n) : MENU_JOUEUR;
-  document.getElementById('menu').innerHTML = items.map(([id, libelle]) => {
+  const lien = ([id, libelle]) => {
     const actif = id === courante || (courante === 'joueur' && id === 'joueurs');
     return `<a href="#${id}"${actif ? ' class="actif" aria-current="page"' : ''}>${esc(libelle)}</a>`;
-  }).join('');
+  };
+  let html = '';
+  // Menu de la plateforme : seulement pour le super admin (les autres ont le bouton « Changer de jeu »)
+  if (estSuperAdmin()) {
+    html += `<p class="menu-titre">La Forge à GN</p>${MENU_FORGE.map(lien).join('')}`;
+  }
+  if (gnCourant) {
+    const items = estMj() ? MENU_MJ.filter(([, , n]) => niveau() >= n) : MENU_JOUEUR;
+    html += `${estSuperAdmin() ? `<p class="menu-titre">${esc(gnCourant.nom)}</p>` : ''}${items.map(lien).join('')}`;
+  }
+  document.getElementById('menu').innerHTML = html;
+  document.querySelector('.espace-corps').classList.toggle('sans-menu', !html);
 }
 
 async function router() {
-  if (!gnCourant) return; // écran de choix du GN affiché
-  const [nom, param] = (location.hash.slice(1) || 'accueil').split('/');
+  const [nom, param] = (location.hash.slice(1) || (gnCourant ? 'accueil' : 'jeux')).split('/');
+  // pages de la plateforme
+  if (VUES_FORGE[nom] || !gnCourant) {
+    let cle = VUES_FORGE[nom] ? nom : 'jeux';
+    if (MENU_FORGE.find(([id]) => id === cle)[2] && !estSuperAdmin()) cle = 'jeux';
+    dessinerMenu(cle);
+    vue.innerHTML = '<p class="chargement">Chargement…</p>';
+    try {
+      await VUES_FORGE[cle](param ? decodeURIComponent(param) : undefined);
+    } catch (e) {
+      console.error(e);
+      vue.innerHTML = `<div class="encart encart-erreur">Erreur : ${esc(e.message)}</div>`;
+    }
+    return;
+  }
   let cle = VUES[nom] ? nom : 'accueil';
   if (niveau() < (NIVEAU_VUE[cle] || 0)) cle = 'accueil';
   dessinerMenu(cle);
@@ -1307,7 +1336,7 @@ const versAdresse = (t) => (t || '').toLowerCase().normalize('NFD').replace(/[\u
   .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50);
 
 async function vueGns(ouvert) {
-  const [tous, parts, comptes] = await Promise.all([api.listGns(), api.listParticipationsToutes(), api.listComptes()]);
+  const [tous, parts, comptes] = await Promise.all([api.listGns(), api.listParticipationsToutes(), api.listComptes(null)]);
   const nom = (uid) => nomComplet(comptes.find((c) => c.id === uid) || {});
   const de = (g) => parts.filter((x) => x.gn_id === g.id);
   const options = (sel) => Object.entries(STATUTS_GN).map(([k, l]) => `<option value="${k}"${sel === k ? ' selected' : ''}>${esc(l)}</option>`).join('');
@@ -1430,7 +1459,7 @@ async function vueGns(ouvert) {
         <form id="form-ajout-orga" class="formulaire en-ligne">
           <select name="user" aria-label="Personne à ajouter" required><option value="">Ajouter quelqu'un…</option>
             ${comptes.filter((c) => !orga.some((x) => x.user_id === c.id)).sort((a, b) => nomComplet(a).localeCompare(nomComplet(b))).map((c) => `<option value="${esc(c.id)}">${esc(nomComplet(c))} (${esc(c.email)})</option>`).join('')}</select>
-          <select name="role" aria-label="Rôle"><option value="mj">MJ</option><option value="mjplus">MJ+</option></select>
+          <select name="role" aria-label="Rôle"><option value="mj">MJ</option><option value="mjplus">MJ+</option><option value="joueur">Joueur</option></select>
           <button class="bouton" type="submit">Ajouter à l'équipe</button>
         </form>
       </section>`;
@@ -1477,34 +1506,36 @@ function dateHeure(d) {
 }
 
 async function vueAdmin(recherche) {
-  const comptes = await api.listComptes();
-  const parRole = {};
-  comptes.forEach((c) => { parRole[c.role || 'aucun'] = (parRole[c.role || 'aucun'] || 0) + 1; });
-  const nbSuper = comptes.filter((c) => c.super_admin).length;
-  const nomGn = gnCourant?.nom || 'ce GN';
+  const [comptes, parts, tous] = await Promise.all([api.listComptes(null), api.listParticipationsToutes(), api.listGns()]);
+  const nomGn = (id) => tous.find((g) => g.id === id)?.nom || '?';
+  const gnsDe = (c) => parts.filter((x) => x.user_id === c.id);
   const jamais = comptes.filter((c) => !c.last_sign_in_at).length;
   const nonConfirmes = comptes.filter((c) => !c.email_confirmed_at).length;
+  const sansGn = comptes.filter((c) => !gnsDe(c).length).length;
+  const orgas = comptes.filter((c) => gnsDe(c).some((x) => x.role !== 'joueur')).length;
 
   vue.innerHTML = `
-    <h1>Administration</h1>
-    <p class="aide">Les rôles affichés sont ceux de <strong>${esc(nomGn)}</strong>. Pour gérer l'équipe d'un autre GN, changez de jeu en haut de la page.</p>
+    <h1>Comptes</h1>
+    <p class="aide">Tous les comptes de La Forge à GN. Les rôles MJ et MJ+ se donnent GN par GN, dans <a href="#gns">Gestion des GN</a> (bouton « Équipe orga »).</p>
     <div class="tuiles">
-      ${Object.entries(ROLES_GN).map(([r, l]) => `<div class="tuile"><span class="tuile-valeur">${parRole[r] || 0}</span><span class="tuile-libelle">${esc(l)}${r === 'joueur' ? 's' : ''} de ${esc(nomGn)}</span></div>`).join('')}
-      <div class="tuile"><span class="tuile-valeur">${nbSuper}</span><span class="tuile-libelle">super admin</span></div>
-      <div class="tuile"><span class="tuile-valeur">${parRole.aucun || 0}</span><span class="tuile-libelle">comptes hors de ce GN</span></div>
+      <div class="tuile"><span class="tuile-valeur">${comptes.length}</span><span class="tuile-libelle">comptes</span></div>
+      <div class="tuile"><span class="tuile-valeur">${orgas}</span><span class="tuile-libelle">organisateurs (MJ ou MJ+ d'au moins un GN)</span></div>
+      <div class="tuile"><span class="tuile-valeur">${comptes.filter((c) => c.super_admin).length}</span><span class="tuile-libelle">super admin</span></div>
+      <div class="tuile"><span class="tuile-valeur">${sansGn}</span><span class="tuile-libelle">inscrits à aucun GN</span></div>
       <div class="tuile"><span class="tuile-valeur">${jamais}</span><span class="tuile-libelle">jamais connectés</span></div>
       <div class="tuile"><span class="tuile-valeur">${nonConfirmes}</span><span class="tuile-libelle">emails non confirmés</span></div>
     </div>
 
-    <h2>Comptes <span class="compteur">${comptes.length}</span></h2>
     <div class="barre-outils">
       <input type="search" id="recherche" placeholder="Rechercher un nom ou un email…" aria-label="Rechercher" value="${esc(recherche || '')}">
-      <select id="filtre-role" aria-label="Filtrer par rôle"><option value="">Tous les comptes</option>${Object.entries(ROLES_GN).map(([r, l]) => `<option value="${r}">${esc(l)}</option>`).join('')}<option value="aucun">Pas dans ce GN</option><option value="super">Super admin</option></select>
+      <select id="filtre-role" aria-label="Filtrer"><option value="">Tous les comptes</option>
+        <optgroup label="Par GN">${tous.map((g) => `<option value="gn:${esc(g.id)}">${esc(g.nom)}</option>`).join('')}</optgroup>
+        <option value="orga">Organisateurs</option><option value="aucun">Inscrits à aucun GN</option><option value="super">Super admin</option></select>
       <button type="button" class="bouton bouton-secondaire" id="export-comptes">Exporter les comptes</button>
     </div>
     <div class="tableau-conteneur">
       <table class="tableau">
-        <thead><tr><th>Nom</th><th>Email</th><th>Rôle dans ${esc(nomGn)}</th><th>Super admin</th><th>Inscrit le</th><th>Dernière connexion</th><th>Actions</th></tr></thead>
+        <thead><tr><th>Nom</th><th>Email</th><th>GN et rôles</th><th>Super admin</th><th>Inscrit le</th><th>Dernière connexion</th><th>Actions</th></tr></thead>
         <tbody id="lignes"></tbody>
       </table>
     </div>
@@ -1522,21 +1553,27 @@ async function vueAdmin(recherche) {
 
   const tbody = document.getElementById('lignes');
   const champRecherche = document.getElementById('recherche');
-  const filtreRole = document.getElementById('filtre-role');
+  const filtre = document.getElementById('filtre-role');
 
   const dessiner = () => {
     const f = champRecherche.value.trim().toLowerCase();
-    const r = filtreRole.value;
-    const garde = (c) => !r || (r === 'super' ? c.super_admin : r === 'aucun' ? !c.role : c.role === r);
+    const r = filtre.value;
+    const garde = (c) => {
+      const p = gnsDe(c);
+      if (!r) return true;
+      if (r === 'super') return c.super_admin;
+      if (r === 'aucun') return !p.length;
+      if (r === 'orga') return p.some((x) => x.role !== 'joueur');
+      return p.some((x) => x.gn_id === r.slice(3));
+    };
     const liste = comptes.filter((c) => garde(c) && (!f || [nomComplet(c), c.email].join(' ').toLowerCase().includes(f)));
     tbody.innerHTML = liste.length ? liste.map((c) => {
       const cEstMoi = c.id === moi().id;
+      const p = gnsDe(c);
       return `<tr data-id="${esc(c.id)}">
-        <td>${c.role === 'joueur' ? `<a href="#joueur/${encodeURIComponent(c.id)}">${esc(nomComplet(c))}</a>` : esc(nomComplet(c))}${cEstMoi ? ' <small>(vous)</small>' : ''}</td>
+        <td>${esc(nomComplet(c))}${cEstMoi ? ' <small>(vous)</small>' : ''}</td>
         <td>${esc(c.email)}${c.email_confirmed_at ? '' : '<br><span class="badge badge-soumis">non confirmé</span>'}</td>
-        <td><select class="choix-role" aria-label="Rôle de ${esc(nomComplet(c))} dans ${esc(nomGn)}">
-          <option value=""${c.role ? '' : ' selected'}>— pas dans ce GN</option>
-          ${Object.entries(ROLES_GN).map(([k, l]) => `<option value="${k}"${c.role === k ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></td>
+        <td>${p.length ? p.map((x) => `${esc(nomGn(x.gn_id))} <span class="badge${x.role !== 'joueur' ? ' badge-mj' : ''}">${esc(ROLES_GN[x.role])}</span>`).join('<br>') : '<span class="vide">aucun</span>'}</td>
         <td><input type="checkbox" class="choix-super" aria-label="${esc(nomComplet(c))} est super admin"${c.super_admin ? ' checked' : ''}${cEstMoi ? ' disabled' : ''}></td>
         <td>${esc(fmtDateCourte(c.created_at))}</td>
         <td>${esc(dateHeure(c.last_sign_in_at))}</td>
@@ -1549,18 +1586,6 @@ async function vueAdmin(recherche) {
 
     tbody.querySelectorAll('tr[data-id]').forEach((tr) => {
       const c = comptes.find((x) => x.id === tr.dataset.id);
-      const select = tr.querySelector('.choix-role');
-      select.onchange = () => {
-        const role = select.value || null;
-        const msg = !role
-          ? `Retirer ${nomComplet(c)} de ${nomGn} ? Sa fiche de perso et ses BG dans ce GN restent enregistrés.`
-          : role === 'joueur'
-            ? `Mettre ${nomComplet(c)} en joueur dans ${nomGn} ?`
-            : `Donner le rôle ${ROLES_GN[role]} à ${nomComplet(c)} dans ${nomGn} ?${niveauRole(role) >= 2 ? ' Cette personne verra les infos personnelles des joueurs de ce GN.' : ''}`;
-        if (!confirm(msg)) { select.value = c.role || ''; return; }
-        action(select, async () => { await api.setRoleGn(c.id, role); c.role = role; if (c.id === moi().id) await rafraichirSession(); }, 'Rôle modifié.')
-          .then(() => { select.value = c.role || ''; });
-      };
       const sup = tr.querySelector('.choix-super');
       sup.onchange = () => {
         const oui = sup.checked;
@@ -1577,7 +1602,7 @@ async function vueAdmin(recherche) {
       const btn = tr.querySelector('[data-supprimer]');
       if (btn) {
         btn.onclick = () => {
-          if (!confirm(`Supprimer définitivement le compte de ${nomComplet(c)} (${c.email}) ? Son profil, son personnage et ses BG seront effacés.`)) return;
+          if (!confirm(`Supprimer définitivement le compte de ${nomComplet(c)} (${c.email}) ? Son profil, ses personnages et ses BG dans tous les GN seront effacés.`)) return;
           action(btn, async () => { await api.deleteAccount(c.id); await vueAdmin(champRecherche.value); }, 'Compte supprimé.');
         };
       }
@@ -1585,11 +1610,11 @@ async function vueAdmin(recherche) {
   };
   dessiner();
   champRecherche.oninput = dessiner;
-  filtreRole.onchange = dessiner;
+  filtre.onchange = dessiner;
   document.getElementById('export-comptes').onclick = () => {
     const cell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const lignes = [['Prénom', 'Nom', 'Email', `Rôle dans ${nomGn}`, 'Super admin', 'Inscrit le', 'Dernière connexion'].map(cell).join(';'),
-      ...comptes.map((c) => [c.prenom, c.nom, c.email, ROLES_GN[c.role] || '', c.super_admin ? 'oui' : '', fmtDateCourte(c.created_at), dateHeure(c.last_sign_in_at)].map(cell).join(';'))];
+    const lignes = [['Prénom', 'Nom', 'Email', 'GN et rôles', 'Super admin', 'Inscrit le', 'Dernière connexion'].map(cell).join(';'),
+      ...comptes.map((c) => [c.prenom, c.nom, c.email, gnsDe(c).map((x) => `${nomGn(x.gn_id)} (${ROLES_GN[x.role]})`).join(', '), c.super_admin ? 'oui' : '', fmtDateCourte(c.created_at), dateHeure(c.last_sign_in_at)].map(cell).join(';'))];
     telechargerCsv(lignes.join('\r\n'), 'comptes');
   };
 }
@@ -1607,8 +1632,6 @@ function telechargerCsv(csv, nom) {
 //  Choix du GN (une personne peut participer à plusieurs jeux)
 // ---------------------------------------------------------------------
 function ecranChoixGn(gns) {
-  document.getElementById('menu').innerHTML = '';
-  document.querySelector('.espace-corps').classList.add('sans-menu');
   const miens = gns.filter((g) => g.mon_role);
   const ouverts = gns.filter((g) => !g.mon_role && g.statut === 'publie');
   const carte = (g, bouton) => `
@@ -1659,15 +1682,14 @@ if (gns.length > 1 || !gnCourant) {
   b.className = 'bouton bouton-petit bouton-secondaire';
   b.id = 'changer-gn';
   b.textContent = 'Changer de jeu';
-  b.onclick = () => { history.replaceState(null, '', location.pathname); ecranChoixGn(gns); };
+  b.onclick = () => { location.hash = 'jeux'; };
   document.querySelector('.utilisateur').prepend(b);
 }
 if (!gnCourant) {
   document.getElementById('marque').textContent = 'La Forge à GN';
-  ecranChoixGn(gns);
 } else {
   document.getElementById('marque').textContent = gnCourant.nom;
   document.getElementById('marque').href = `gn.html?g=${encodeURIComponent(gnCourant.slug)}`;
   document.title = `Mon espace · ${gnCourant.nom}`;
-  router();
 }
+router();

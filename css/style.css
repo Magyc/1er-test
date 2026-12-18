@@ -398,3 +398,5 @@ tr.ligne-active td { background: var(--accent-clair); }
 .liste-equipe li { display: flex; align-items: center; gap: .8rem; flex-wrap: wrap; }
 .liste-equipe select { width: auto; min-width: 11rem; }
 .choix-statut { min-width: 8.5rem; }
+.menu-titre { margin: .9rem .8rem .3rem; font-size: .72rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--accent); }
+.menu-titre:first-child { margin-top: 0; }
