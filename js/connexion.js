@@ -1,0 +1,87 @@
+// Page de connexion / inscription.
+import { getApi } from './api.js';
+import { esc, action, toast, bandeauDemo } from './ui.js';
+
+const api = await getApi();
+bandeauDemo(api);
+
+const formC = document.getElementById('form-connexion');
+const formI = document.getElementById('form-inscription');
+const formN = document.getElementById('form-nouveau');
+const onglets = document.querySelectorAll('[data-onglet]');
+
+function montrer(nom) {
+  onglets.forEach((o) => o.classList.toggle('actif', o.dataset.onglet === nom));
+  formC.hidden = nom !== 'connexion';
+  formI.hidden = nom !== 'inscription';
+}
+onglets.forEach((o) => { o.onclick = () => montrer(o.dataset.onglet); });
+
+const params = new URLSearchParams(location.search);
+if (params.has('nouveau')) {
+  formC.hidden = true;
+  document.querySelector('.onglets').hidden = true;
+  formN.hidden = false;
+} else if (await api.getSession()) {
+  location.replace('espace.html');
+}
+
+formC.onsubmit = (e) => {
+  e.preventDefault();
+  action(formC.querySelector('[type=submit]'), async () => {
+    await api.signIn(formC.email.value, formC.password.value);
+    location.href = 'espace.html';
+  });
+};
+
+formI.onsubmit = (e) => {
+  e.preventDefault();
+  if (formI.password.value !== formI.password2.value) {
+    toast('Les deux mots de passe ne sont pas identiques.', 'erreur');
+    return;
+  }
+  action(formI.querySelector('[type=submit]'), async () => {
+    const r = await api.signUp(formI.email.value, formI.password.value);
+    if (r.needsConfirmation) {
+      formI.innerHTML = '<p class="encart">Compte créé ! Un email de confirmation vient de vous être envoyé. Cliquez sur le lien qu\'il contient, puis revenez vous connecter.</p>';
+    } else {
+      location.href = 'espace.html#profil';
+    }
+  });
+};
+
+formN.onsubmit = (e) => {
+  e.preventDefault();
+  action(formN.querySelector('[type=submit]'), async () => {
+    await api.updatePassword(formN.password.value);
+    toast('Mot de passe modifié.');
+    location.href = 'espace.html';
+  });
+};
+
+document.getElementById('mdp-oublie').onclick = (e) => {
+  const email = formC.email.value.trim();
+  if (!email) {
+    toast('Saisissez d\'abord votre email dans le champ ci-dessus.', 'erreur');
+    formC.email.focus();
+    return;
+  }
+  action(e.target, () => api.resetPassword(email), 'Si un compte existe, un email de réinitialisation a été envoyé.');
+};
+
+if (api.mode === 'demo') {
+  const zone = document.getElementById('demo');
+  zone.hidden = false;
+  const box = document.getElementById('demo-comptes');
+  box.innerHTML = api.comptesDemo().map((c, i) => `
+    <button type="button" class="bouton bouton-secondaire" data-i="${i}">
+      ${esc(c.nom || c.email)} <span class="badge ${c.role === 'mj' ? 'badge-mj' : ''}">${c.role === 'mj' ? 'MJ' : 'Joueur'}</span>
+    </button>`).join('');
+  const comptes = api.comptesDemo();
+  box.querySelectorAll('button').forEach((b) => {
+    b.onclick = () => action(b, async () => {
+      await api.signIn(comptes[b.dataset.i].email, 'demo');
+      location.href = 'espace.html';
+    });
+  });
+}

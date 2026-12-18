@@ -1,0 +1,351 @@
+// MODE DÉMO : fausses données enregistrées dans le navigateur (localStorage).
+// Sert à essayer le site sans rien configurer. Rien n'est envoyé sur Internet.
+
+const CLE_DB = 'gn-demo-db-v2';
+const CLE_SESSION = 'gn-demo-session';
+const TAILLE_MAX = 1.5 * 1024 * 1024; // le navigateur a peu de place en démo
+
+const id = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random()));
+const maintenant = () => new Date().toISOString();
+
+function dansNJours(n) {
+  const d = new Date();
+  d.setDate(d.getDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+function fichierTexte(texte) {
+  return 'data:text/plain;charset=utf-8,' + encodeURIComponent(texte);
+}
+
+function donneesDeDepart() {
+  const mj = 'demo-mj', alice = 'demo-alice', bastien = 'demo-bastien', chloe = 'demo-chloe';
+  return {
+    evenement: {
+      id: 1,
+      nom: 'Chronophages',
+      sous_titre: 'GN SF temporelle et post-apo',
+      date_debut: dansNJours(120),
+      date_fin: dansNJours(122),
+      lieu: 'Lieu à confirmer',
+      presentation: 'Le temps est en train d\'être dévoré. Des créatures appelées Chronophages rongent la chronologie comme des mites rongent un tissu : elles peuvent frapper une personne aujourd\'hui et, à travers elle, effacer un ancêtre dans le passé ou un descendant dans le futur.\n\nRéfugiés dans une zone de non-temps, vous partirez en instance à différentes époques pour traquer les anomalies temporelles et réparer le temps. Mais modifier la chronologie a un prix : chacun possède un nombre caché d\'années de vie…\n\nCe texte est un exemple : les MJ peuvent le modifier depuis l\'espace MJ, onglet « Événement & site ».',
+      infos_pratiques: 'Arrivée la veille du jeu à partir de 16 h.\nRepas fournis pendant tout le jeu.\nPrévoir un costume, un sac de couchage et une lampe.',
+    },
+    users: [
+      { id: mj, email: 'mj@demo.fr', password: 'demo' },
+      { id: alice, email: 'alice@demo.fr', password: 'demo' },
+      { id: bastien, email: 'bastien@demo.fr', password: 'demo' },
+      { id: chloe, email: 'chloe@demo.fr', password: 'demo' },
+    ],
+    profiles: [
+      { id: mj, email: 'mj@demo.fr', role: 'mj', prenom: 'Morgane', nom: 'Jardin', created_at: maintenant() },
+      {
+        id: alice, email: 'alice@demo.fr', role: 'joueur', prenom: 'Alice', nom: 'Martin',
+        date_naissance: '1995-04-12', telephone: '06 12 34 56 78', urgence_nom: 'Paul Martin (frère)',
+        urgence_telephone: '06 98 76 54 32', regime: 'Végétarien', sante: '', remarques: '', created_at: maintenant(),
+      },
+      {
+        id: bastien, email: 'bastien@demo.fr', role: 'joueur', prenom: 'Bastien', nom: 'Leroy',
+        date_naissance: '2001-09-30', telephone: '07 11 22 33 44', urgence_nom: 'Sophie Leroy (mère)',
+        urgence_telephone: '07 55 66 77 88', regime: 'Aucun', sante: 'Allergie aux noix', remarques: '', created_at: maintenant(),
+      },
+      { id: chloe, email: 'chloe@demo.fr', role: 'joueur', prenom: 'Chloé', nom: '', created_at: maintenant() },
+    ],
+    personnages: [
+      {
+        id: id(), joueur_id: alice, nom: 'Iris Vasseur', groupe: 'Guide',
+        concept: 'Ancienne archiviste qui entrevoit des fragments du futur, au prix de ses années.',
+        ancre: 'Une montre à gousset arrêtée sur 4 h 17',
+        description: 'Iris s\'est réveillée dans le non-temps sans souvenir de son arrivée...',
+        competences: [], statut: 'valide', commentaire_mj: 'Super perso, on te prépare un BG aux petits oignons !', updated_at: maintenant(),
+      },
+      {
+        id: id(), joueur_id: bastien, nom: 'Malo Kerbrat', groupe: 'Généalogue',
+        concept: 'Reconstitue les lignées pour savoir qui protéger… ou qui effacer.', ancre: 'Un carnet de famille annoté', description: '', competences: [], statut: 'soumis', commentaire_mj: null, updated_at: maintenant(),
+      },
+    ],
+    bg_fichiers: [
+      {
+        id: id(), joueur_id: alice, nom: 'BG - Iris Vasseur.txt', created_at: maintenant(),
+        url: fichierTexte('BG d\'Iris Vasseur\n\n(Fichier d\'exemple du mode démo.)'),
+      },
+    ],
+    annonces: [
+      {
+        id: id(), titre: 'Les inscriptions sont ouvertes !', created_at: maintenant(),
+        contenu: 'Bienvenue à toutes et à tous. Pensez à remplir votre profil, à créer votre personnage et à choisir votre ancre temporelle avant la fin du mois.',
+      },
+    ],
+    mj_fichiers: [
+      {
+        id: id(), categorie: 'Lore', titre: 'Origine des Chronophages', description: 'La vérité cachée sur plusieurs opus (ne pas diffuser !).',
+        nom: 'chronologie.txt', auteur: 'Morgane Jardin', created_at: maintenant(),
+        url: fichierTexte('Origine des Chronophages\n\n(Fichier d\'exemple du mode démo.)'),
+      },
+    ],
+    secrets_mj: [
+      { joueur_id: alice, annees_vie: 42, traits_secrets: '', notes: 'Vision du futur prévue samedi soir.' },
+      { joueur_id: bastien, annees_vie: 17, traits_secrets: 'Est lui-même une anomalie temporelle.', notes: '' },
+    ],
+    documents: [
+      {
+        id: id(), titre: 'Règles du jeu', description: 'Les règles de base, à lire avant le jeu.',
+        nom: 'regles.txt', created_at: maintenant(),
+        url: fichierTexte('Règles du jeu\n\n(Fichier d\'exemple du mode démo.)'),
+      },
+    ],
+  };
+}
+
+function lireDb() {
+  try {
+    const brut = localStorage.getItem(CLE_DB);
+    if (brut) return JSON.parse(brut);
+  } catch (e) { /* données abîmées : on repart de zéro */ }
+  const db = donneesDeDepart();
+  ecrireDb(db);
+  return db;
+}
+
+function ecrireDb(db) {
+  try {
+    localStorage.setItem(CLE_DB, JSON.stringify(db));
+  } catch (e) {
+    throw new Error('Le navigateur n\'a plus de place pour la démo. Utilisez un fichier plus petit.');
+  }
+}
+
+function lireFichier(file) {
+  if (file.size > TAILLE_MAX) {
+    return Promise.reject(new Error('En mode démo, les fichiers sont limités à 1,5 Mo.'));
+  }
+  return new Promise((ok, ko) => {
+    const r = new FileReader();
+    r.onload = () => ok(r.result);
+    r.onerror = () => ko(new Error('Impossible de lire le fichier.'));
+    r.readAsDataURL(file);
+  });
+}
+
+const copie = (x) => (x == null ? x : JSON.parse(JSON.stringify(x)));
+
+export function create() {
+  const moi = () => {
+    const uid = localStorage.getItem(CLE_SESSION);
+    return uid ? lireDb().profiles.find((p) => p.id === uid) : null;
+  };
+  const exigerMj = () => {
+    if (moi()?.role !== 'mj') throw new Error('Réservé aux MJ.');
+  };
+
+  return {
+    mode: 'demo',
+
+    resetDemo() {
+      localStorage.removeItem(CLE_DB);
+      localStorage.removeItem(CLE_SESSION);
+    },
+    comptesDemo() {
+      return lireDb().profiles.map((p) => ({ email: p.email, role: p.role, nom: `${p.prenom || ''} ${p.nom || ''}`.trim() }));
+    },
+
+    // ----- Comptes -----
+    async getSession() {
+      const p = moi();
+      return p ? { user: { id: p.id, email: p.email }, profile: copie(p) } : null;
+    },
+    async signIn(email, password) {
+      const u = lireDb().users.find((x) => x.email.toLowerCase() === email.trim().toLowerCase());
+      if (!u || u.password !== password) throw new Error('Email ou mot de passe incorrect.');
+      localStorage.setItem(CLE_SESSION, u.id);
+    },
+    async signUp(email, password) {
+      const db = lireDb();
+      email = email.trim().toLowerCase();
+      if (db.users.some((x) => x.email === email)) throw new Error('Un compte existe déjà avec cet email.');
+      if (password.length < 6) throw new Error('Le mot de passe doit faire au moins 6 caractères.');
+      const uid = id();
+      db.users.push({ id: uid, email, password });
+      db.profiles.push({ id: uid, email, role: 'joueur', created_at: maintenant() });
+      ecrireDb(db);
+      localStorage.setItem(CLE_SESSION, uid);
+      return { needsConfirmation: false };
+    },
+    async resetPassword() {
+      throw new Error('En mode démo, aucun email n\'est envoyé. Les comptes démo utilisent le mot de passe « demo ».');
+    },
+    async updatePassword() {},
+    async signOut() {
+      localStorage.removeItem(CLE_SESSION);
+    },
+
+    // ----- Événement -----
+    async getEvent() {
+      return copie(lireDb().evenement);
+    },
+    async saveEvent(d) {
+      exigerMj();
+      const db = lireDb();
+      db.evenement = { ...db.evenement, ...d };
+      ecrireDb(db);
+    },
+
+    // ----- Annonces -----
+    async listAnnonces() {
+      return copie(lireDb().annonces).sort((a, b) => b.created_at.localeCompare(a.created_at));
+    },
+    async createAnnonce(d) {
+      exigerMj();
+      const db = lireDb();
+      db.annonces.push({ id: id(), created_at: maintenant(), ...d });
+      ecrireDb(db);
+    },
+    async deleteAnnonce(aid) {
+      exigerMj();
+      const db = lireDb();
+      db.annonces = db.annonces.filter((a) => a.id !== aid);
+      ecrireDb(db);
+    },
+
+    // ----- Profils -----
+    async listProfiles() {
+      exigerMj();
+      return copie(lireDb().profiles);
+    },
+    async getProfile(pid) {
+      return copie(lireDb().profiles.find((p) => p.id === pid));
+    },
+    async saveProfile(pid, d) {
+      const db = lireDb();
+      const p = db.profiles.find((x) => x.id === pid);
+      if (!p) throw new Error('Profil introuvable.');
+      if ('role' in d && d.role !== p.role && moi()?.role !== 'mj') throw new Error('Seul un MJ peut changer un rôle.');
+      Object.assign(p, d, { email: p.email });
+      ecrireDb(db);
+    },
+
+    // ----- Personnages -----
+    async getPersonnage(joueurId) {
+      return copie(lireDb().personnages.find((p) => p.joueur_id === joueurId) || null);
+    },
+    async savePersonnage(joueurId, d) {
+      const db = lireDb();
+      const estMj = moi()?.role === 'mj';
+      let p = db.personnages.find((x) => x.joueur_id === joueurId);
+      if (!estMj) {
+        delete d.commentaire_mj;
+        if (d.statut === 'valide' && p?.statut !== 'valide') throw new Error('Seul un MJ peut valider un personnage.');
+        if (p?.statut === 'valide' && d.statut === 'valide') d.statut = 'soumis';
+      }
+      if (!p) {
+        p = { id: id(), joueur_id: joueurId, competences: [], statut: 'brouillon' };
+        db.personnages.push(p);
+      }
+      Object.assign(p, d, { updated_at: maintenant() });
+      ecrireDb(db);
+    },
+    async listPersonnages() {
+      exigerMj();
+      return copie(lireDb().personnages);
+    },
+
+    // ----- BG -----
+    async listBg(joueurId) {
+      const tout = lireDb().bg_fichiers;
+      return copie(joueurId ? tout.filter((b) => b.joueur_id === joueurId) : tout)
+        .sort((a, b) => b.created_at.localeCompare(a.created_at));
+    },
+    async uploadBg(joueurId, file) {
+      exigerMj();
+      const url = await lireFichier(file);
+      const db = lireDb();
+      db.bg_fichiers.push({ id: id(), joueur_id: joueurId, nom: file.name, url, created_at: maintenant() });
+      ecrireDb(db);
+    },
+    async deleteBg(item) {
+      exigerMj();
+      const db = lireDb();
+      db.bg_fichiers = db.bg_fichiers.filter((b) => b.id !== item.id);
+      ecrireDb(db);
+    },
+    async bgUrl(item) {
+      return item.url;
+    },
+
+    // ----- Fiche secrète MJ -----
+    async getSecret(joueurId) {
+      exigerMj();
+      return copie((lireDb().secrets_mj || []).find((x) => x.joueur_id === joueurId) || null);
+    },
+    async listSecrets() {
+      exigerMj();
+      return copie(lireDb().secrets_mj || []);
+    },
+    async saveSecret(joueurId, d) {
+      exigerMj();
+      const db = lireDb();
+      db.secrets_mj ||= [];
+      let x = db.secrets_mj.find((y) => y.joueur_id === joueurId);
+      if (!x) { x = { joueur_id: joueurId }; db.secrets_mj.push(x); }
+      Object.assign(x, d, { updated_at: maintenant() });
+      ecrireDb(db);
+    },
+
+    async deleteAccount(joueurId) {
+      exigerMj();
+      if (joueurId === moi().id) throw new Error('Vous ne pouvez pas supprimer votre propre compte.');
+      const db = lireDb();
+      const garder = (x) => x.joueur_id !== joueurId;
+      db.users = db.users.filter((u) => u.id !== joueurId);
+      db.profiles = db.profiles.filter((p) => p.id !== joueurId);
+      db.personnages = db.personnages.filter(garder);
+      db.bg_fichiers = db.bg_fichiers.filter(garder);
+      db.secrets_mj = (db.secrets_mj || []).filter(garder);
+      ecrireDb(db);
+    },
+
+    // ----- Espace privé MJ -----
+    async listMjFichiers() {
+      exigerMj();
+      return copie(lireDb().mj_fichiers || []).sort((a, b) => b.created_at.localeCompare(a.created_at));
+    },
+    async uploadMjFichier({ categorie, titre, description, auteur, file }) {
+      exigerMj();
+      const url = await lireFichier(file);
+      const db = lireDb();
+      (db.mj_fichiers ||= []).push({ id: id(), categorie, titre, description, auteur, nom: file.name, url, created_at: maintenant() });
+      ecrireDb(db);
+    },
+    async deleteMjFichier(item) {
+      exigerMj();
+      const db = lireDb();
+      db.mj_fichiers = db.mj_fichiers.filter((f) => f.id !== item.id);
+      ecrireDb(db);
+    },
+    async mjFichierUrl(item) {
+      exigerMj();
+      return item.url;
+    },
+
+    // ----- Documents publics -----
+    async listDocuments() {
+      return copie(lireDb().documents).sort((a, b) => b.created_at.localeCompare(a.created_at));
+    },
+    async uploadDocument({ titre, description, file }) {
+      exigerMj();
+      const url = await lireFichier(file);
+      const db = lireDb();
+      db.documents.push({ id: id(), titre, description, nom: file.name, url, created_at: maintenant() });
+      ecrireDb(db);
+    },
+    async deleteDocument(item) {
+      exigerMj();
+      const db = lireDb();
+      db.documents = db.documents.filter((d) => d.id !== item.id);
+      ecrireDb(db);
+    },
+    async documentUrl(item) {
+      return item.url;
+    },
+  };
+}
