@@ -14,10 +14,26 @@ Site web du GN : présentation publique, espace joueurs et espace MJ.
 - téléchargement de son BG ;
 - *bientôt* : compétences et envoi de documents aux MJ.
 
-**Espace MJ** (les MJ sont administrateurs) :
+**Lecture des documents** : les PDF, documents Word (.docx), textes et images s'ouvrent directement dans le site avec le bouton « Lire », sans téléchargement.
+
+**Quatre rôles** :
+
+| | MJ | MJ+ | Admin |
+|---|:-:|:-:|:-:|
+| Voir les persos, la fiche secrète, valider un perso | ✔ | ✔ | ✔ |
+| Ajouter des BG et des documents | ✔ | ✔ | ✔ |
+| Voir les coordonnées et infos personnelles des joueurs | — | ✔ | ✔ |
+| Supprimer des documents et des BG | — | ✔ | ✔ |
+| Publier des annonces, modifier la date et le lieu du GN | — | ✔ | ✔ |
+| Page Administration : gérer les comptes | — | — | ✔ |
+
+Ces règles sont appliquées par la base de données elle-même (Supabase), pas seulement par l'affichage.
+
+**Espace organisateurs** :
 - tableau de bord avec statistiques (inscrits, profils complets, persos à relire/validés, BG fournis, régimes, âges, archétypes, persos en fin de vie) ;
 - liste des joueurs avec recherche et export CSV (pour un tableur) ;
-- fiche joueur : modifier le profil, valider le personnage et laisser un message, déposer le BG, **fiche secrète** invisible du joueur (années de vie, traits secrets, notes), changer le rôle, supprimer le compte ;
+- fiche joueur : modifier le profil (MJ+), valider le personnage et laisser un message, déposer le BG, **fiche secrète** invisible du joueur (années de vie, traits secrets, notes) ;
+- **page Administration** (admin) : tous les comptes avec rôle, date d'inscription, dernière connexion, email confirmé ou non ; changer un rôle, envoyer un lien de mot de passe, supprimer un compte, exporter la liste ;
 - annonces aux joueurs ;
 - **espace MJ privé** pour stocker les documents de travail (BG, lore, logistique, scénario, règles…) ;
 - documents publics du site ;
@@ -25,7 +41,7 @@ Site web du GN : présentation publique, espace joueurs et espace MJ.
 
 ## Essayer tout de suite : le mode démo
 
-Tant que `js/config.js` est vide, le site tourne en **mode démo** : des données fictives sont enregistrées dans votre navigateur uniquement. Sur la page de connexion, des boutons permettent de se connecter en un clic comme joueur ou comme MJ (mot de passe : `demo`).
+Tant que `js/config.js` est vide, le site tourne en **mode démo** : des données fictives sont enregistrées dans votre navigateur uniquement. Sur la page de connexion, des boutons permettent de se connecter en un clic comme admin, MJ+, MJ ou joueur (mot de passe : `demo`).
 
 Pour l'ouvrir sur votre ordinateur, dans le dossier du site :
 
@@ -45,11 +61,12 @@ puis ouvrez http://localhost:8000 (ouvrir directement le fichier `index.html` ne
 4. Dans **Authentication > URL Configuration**, mettez l'adresse de votre site dans **Site URL** (par exemple `https://magyc.github.io/1er-test/`) et ajoutez-la aussi dans **Redirect URLs**.
 5. Inscrivez-vous sur le site, puis dans **SQL Editor** lancez (avec votre email) :
    ```sql
-   update public.profiles set role = 'mj' where email = 'votre@email.fr';
+   update public.profiles set role = 'admin'
+   where id = (select id from auth.users where email = 'votre@email.fr');
    ```
-   Vous êtes MJ. Ensuite, vous pouvez nommer les autres MJ directement depuis le site (fiche joueur > Gestion du compte).
+   Vous êtes administrateur. Ensuite, vous nommez les MJ et MJ+ directement depuis le site (menu Administration).
 
-La clé « anon public » peut être publiée sans danger : la sécurité est assurée par les règles de la base (un joueur ne voit que ses propres données, ne peut ni se nommer MJ ni valider son perso, et ne voit jamais la fiche secrète ni l'espace MJ).
+La clé « anon public » peut être publiée sans danger : la sécurité est assurée par les règles de la base (un joueur ne voit que ses propres données, ne peut ni se nommer MJ ni valider son perso, et ne voit jamais la fiche secrète ni l'espace MJ ; un MJ classique ne voit pas les infos personnelles).
 
 ## Mettre le site en ligne avec GitHub Pages
 
@@ -67,6 +84,7 @@ Dans le dépôt GitHub : **Settings > Pages > Source : Deploy from a branch**, b
 | `js/backend-demo.js` | Données fictives du mode démo |
 | `js/backend-supabase.js` | Connexion à Supabase |
 | `js/config.js` | Vos clés Supabase |
+| `js/vendor/mammoth.browser.min.js` | Lecteur de documents Word (bibliothèque libre Mammoth) |
 | `css/style.css` | Couleurs et mise en page (variables en haut du fichier) |
 | `supabase/schema.sql` | Base de données et règles de sécurité |
 

@@ -170,3 +170,137 @@ export function age(dateNaissance, aLaDate) {
   if (m < 0 || (m === 0 && ref.getDate() < n.getDate())) a--;
   return a;
 }
+
+// ---------------------------------------------------------------------
+//  Visionneuse : lire un document (PDF, Word, texte, image) sans le télécharger
+// ---------------------------------------------------------------------
+const EXT_TEXTE = ['txt', 'md', 'csv', 'json'];
+const EXT_IMAGE = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'];
+const EXT_WORD = ['docx'];
+
+function extension(nom) {
+  const m = /\.([a-z0-9]+)$/i.exec(nom || '');
+  return m ? m[1].toLowerCase() : '';
+}
+
+export function peutVisionner(nom) {
+  const e = extension(nom);
+  return e === 'pdf' || EXT_TEXTE.includes(e) || EXT_IMAGE.includes(e) || EXT_WORD.includes(e);
+}
+
+let mammothPromesse = null;
+function chargerMammoth() {
+  if (window.mammoth) return Promise.resolve(window.mammoth);
+  mammothPromesse ||= new Promise((ok, ko) => {
+    const s = document.createElement('script');
+    s.src = new URL('./vendor/mammoth.browser.min.js', import.meta.url).href;
+    s.onload = () => ok(window.mammoth);
+    s.onerror = () => ko(new Error('Impossible de charger le lecteur Word.'));
+    document.head.appendChild(s);
+  });
+  return mammothPromesse;
+}
+
+const STYLE_DOC = `<style>
+  body { font: 16px/1.6 Georgia, serif; color: #1d1d1d; background: #fff; max-width: 780px; margin: 0 auto; padding: 2rem 1.5rem; }
+  img { max-width: 100%; height: auto; } table { border-collapse: collapse; } td, th { border: 1px solid #ccc; padding: .3em .5em; }
+</style>`;
+
+let urlsTemporaires = [];
+
+export async function visionner(obtenirUrl, item, titre) {
+  let dlg = document.getElementById('visionneuse');
+  if (!dlg) {
+    dlg = document.createElement('dialog');
+    dlg.id = 'visionneuse';
+    dlg.className = 'visionneuse';
+    dlg.innerHTML = `
+      <header><h2></h2><span class="boutons">
+        <button type="button" class="bouton bouton-secondaire bouton-petit" data-telecharger>Télécharger</button>
+        <button type="button" class="bouton bouton-petit" data-fermer>Fermer</button></span></header>
+      <div class="visionneuse-corps"></div>`;
+    dlg.querySelector('[data-fermer]').onclick = () => dlg.close();
+    dlg.addEventListener('close', () => {
+      dlg.querySelector('.visionneuse-corps').innerHTML = '';
+      urlsTemporaires.forEach((u) => URL.revokeObjectURL(u));
+      urlsTemporaires = [];
+    });
+    document.body.appendChild(dlg);
+  }
+  dlg.querySelector('h2').textContent = titre || item.titre || item.nom;
+  dlg.querySelector('[data-telecharger]').onclick = () => ouvrirFichier(obtenirUrl, item);
+  const corps = dlg.querySelector('.visionneuse-corps');
+  corps.innerHTML = '<p class="chargement">Chargement du document…</p>';
+  dlg.showModal();
+
+  const e = extension(item.nom);
+  try {
+    if (!peutVisionner(item.nom)) {
+      corps.innerHTML = `<p class="vide">L'aperçu n'est pas possible pour ce format (.${esc(e)}). Utilisez « Télécharger ».</p>`;
+      return;
+    }
+    const url = await obtenirUrl(item, false);
+    const reponse = await fetch(url);
+    if (!reponse.ok) throw new Error('Fichier introuvable.');
+    const blob = await reponse.blob();
+    const blobUrl = (type) => {
+      const u = URL.createObjectURL(type ? new Blob([blob], { type }) : blob);
+      urlsTemporaires.push(u);
+      return u;
+    };
+    if (e === 'pdf') {
+      corps.innerHTML = `<iframe title="${esc(item.nom)}" src="${blobUrl('application/pdf')}"></iframe>`;
+    } else if (EXT_IMAGE.includes(e)) {
+      corps.innerHTML = `<div class="visionneuse-image"><img alt="${esc(item.nom)}" src="${blobUrl(e === 'svg' ? 'image/svg+xml' : null)}"></div>`;
+    } else if (EXT_TEXTE.includes(e)) {
+      corps.innerHTML = `<pre class="visionneuse-texte">${esc(await blob.text())}</pre>`;
+    } else if (EXT_WORD.includes(e)) {
+      const mammoth = await chargerMammoth();
+      const r = await mammoth.convertToHtml({ arrayBuffer: await blob.arrayBuffer() });
+      const iframe = document.createElement('iframe');
+      iframe.title = item.nom;
+      iframe.setAttribute('sandbox', '');
+      iframe.srcdoc = `<!DOCTYPE html><meta charset="utf-8">${STYLE_DOC}${r.value}`;
+      corps.innerHTML = '';
+      corps.appendChild(iframe);
+    }
+  } catch (err) {
+    console.error(err);
+    corps.innerHTML = `<p class="encart encart-erreur">Impossible d'afficher le document : ${esc(err.message)}</p>`;
+  }
+}
+
+// Boutons « Lire » + « Télécharger » pour une liste de fichiers
+export function boutonsFichierHtml(i, nom, { supprimer = false } = {}) {
+  return `<span class="boutons">
+    ${peutVisionner(nom) ? `<button type="button" class="bouton" data-lire="${i}">Lire</button>` : ''}
+    <button type="button" class="bouton bouton-secondaire" data-telecharger="${i}">Télécharger</button>
+    ${supprimer ? `<button type="button" class="lien lien-danger" data-suppr="${i}">Supprimer</button>` : ''}
+  </span>`;
+}
+
+export function brancherBoutonsFichier(racine, liste, obtenirUrl) {
+  racine.querySelectorAll('[data-lire]').forEach((b) => {
+    b.onclick = () => visionner(obtenirUrl, liste[b.dataset.lire]);
+  });
+  racine.querySelectorAll('[data-telecharger]').forEach((b) => {
+    b.onclick = () => ouvrirFichier(obtenirUrl, liste[b.dataset.telecharger]);
+  });
+}
+
+// ---------------------------------------------------------------------
+//  Rôles
+// ---------------------------------------------------------------------
+export const ROLES = {
+  joueur: 'Joueur',
+  mj: 'MJ',
+  mjplus: 'MJ+',
+  admin: 'Admin',
+};
+const NIVEAUX = { joueur: 0, mj: 1, mjplus: 2, admin: 3 };
+export const niveauRole = (role) => NIVEAUX[role] ?? 0;
+
+export function badgeRole(role) {
+  if (!role || role === 'joueur') return '';
+  return `<span class="badge badge-mj">${esc(ROLES[role] || role)}</span>`;
+}

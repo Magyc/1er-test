@@ -1,7 +1,7 @@
 // MODE DÉMO : fausses données enregistrées dans le navigateur (localStorage).
 // Sert à essayer le site sans rien configurer. Rien n'est envoyé sur Internet.
 
-const CLE_DB = 'gn-demo-db-v2';
+const CLE_DB = 'gn-demo-db-v3';
 const CLE_SESSION = 'gn-demo-session';
 const TAILLE_MAX = 1.5 * 1024 * 1024; // le navigateur a peu de place en démo
 
@@ -19,7 +19,7 @@ function fichierTexte(texte) {
 }
 
 function donneesDeDepart() {
-  const mj = 'demo-mj', alice = 'demo-alice', bastien = 'demo-bastien', chloe = 'demo-chloe';
+  const admin = 'demo-admin', mjplus = 'demo-mjplus', mj = 'demo-mj', alice = 'demo-alice', bastien = 'demo-bastien', chloe = 'demo-chloe';
   return {
     evenement: {
       id: 1,
@@ -32,13 +32,17 @@ function donneesDeDepart() {
       infos_pratiques: 'Arrivée la veille du jeu à partir de 16 h.\nRepas fournis pendant tout le jeu.\nPrévoir un costume, un sac de couchage et une lampe.',
     },
     users: [
+      { id: admin, email: 'admin@demo.fr', password: 'demo', last_sign_in_at: maintenant() },
+      { id: mjplus, email: 'mjplus@demo.fr', password: 'demo' },
       { id: mj, email: 'mj@demo.fr', password: 'demo' },
       { id: alice, email: 'alice@demo.fr', password: 'demo' },
       { id: bastien, email: 'bastien@demo.fr', password: 'demo' },
       { id: chloe, email: 'chloe@demo.fr', password: 'demo' },
     ],
     profiles: [
-      { id: mj, email: 'mj@demo.fr', role: 'mj', prenom: 'Morgane', nom: 'Jardin', created_at: maintenant() },
+      { id: admin, email: 'admin@demo.fr', role: 'admin', prenom: 'Morgane', nom: 'Jardin', created_at: maintenant() },
+      { id: mjplus, email: 'mjplus@demo.fr', role: 'mjplus', prenom: 'Théo', nom: 'Brunel', created_at: maintenant() },
+      { id: mj, email: 'mj@demo.fr', role: 'mj', prenom: 'Léa', nom: 'Dumas', created_at: maintenant() },
       {
         id: alice, email: 'alice@demo.fr', role: 'joueur', prenom: 'Alice', nom: 'Martin',
         date_naissance: '1995-04-12', telephone: '06 12 34 56 78', urgence_nom: 'Paul Martin (frère)',
@@ -134,8 +138,25 @@ export function create() {
     const uid = localStorage.getItem(CLE_SESSION);
     return uid ? lireDb().profiles.find((p) => p.id === uid) : null;
   };
+  const NIVEAU = { joueur: 0, mj: 1, mjplus: 2, admin: 3 };
+  const niveau = () => NIVEAU[moi()?.role] ?? -1;
   const exigerMj = () => {
-    if (moi()?.role !== 'mj') throw new Error('Réservé aux MJ.');
+    if (niveau() < 1) throw new Error('Réservé aux MJ.');
+  };
+  const exigerMjPlus = () => {
+    if (niveau() < 2) throw new Error('Réservé aux MJ+.');
+  };
+  const exigerAdmin = () => {
+    if (niveau() < 3) throw new Error('Réservé aux administrateurs.');
+  };
+  const PERSONNEL = ['email', 'date_naissance', 'telephone', 'urgence_nom', 'urgence_telephone', 'regime', 'sante', 'remarques'];
+  // Comme dans la vraie base : un MJ classique ne voit pas les infos personnelles des autres
+  const filtrer = (p) => {
+    if (!p) return p;
+    const visible = p.id === moi()?.id || niveau() >= 2;
+    const r = { ...p, infos_visibles: visible };
+    if (!visible) PERSONNEL.forEach((k) => delete r[k]);
+    return r;
   };
 
   return {
@@ -146,18 +167,22 @@ export function create() {
       localStorage.removeItem(CLE_SESSION);
     },
     comptesDemo() {
-      return lireDb().profiles.map((p) => ({ email: p.email, role: p.role, nom: `${p.prenom || ''} ${p.nom || ''}`.trim() }));
+      return lireDb().profiles.map((p) => ({ email: p.email, role: p.role, nom: `${p.prenom || ''} ${p.nom || ''}`.trim() }))
+        .sort((a, b) => (NIVEAU[b.role] - NIVEAU[a.role]));
     },
 
     // ----- Comptes -----
     async getSession() {
       const p = moi();
-      return p ? { user: { id: p.id, email: p.email }, profile: copie(p) } : null;
+      return p ? { user: { id: p.id, email: p.email }, profile: { ...copie(p), infos_visibles: true } } : null;
     },
     async signIn(email, password) {
       const u = lireDb().users.find((x) => x.email.toLowerCase() === email.trim().toLowerCase());
       if (!u || u.password !== password) throw new Error('Email ou mot de passe incorrect.');
       localStorage.setItem(CLE_SESSION, u.id);
+      const db = lireDb();
+      db.users.find((x) => x.id === u.id).last_sign_in_at = maintenant();
+      ecrireDb(db);
     },
     async signUp(email, password) {
       const db = lireDb();
@@ -171,7 +196,9 @@ export function create() {
       localStorage.setItem(CLE_SESSION, uid);
       return { needsConfirmation: false };
     },
-    async resetPassword() {
+    async resetPassword(email) {
+      if (niveau() >= 3) return; // en démo, on fait comme si l'email était parti
+      void email;
       throw new Error('En mode démo, aucun email n\'est envoyé. Les comptes démo utilisent le mot de passe « demo ».');
     },
     async updatePassword() {},
@@ -184,7 +211,7 @@ export function create() {
       return copie(lireDb().evenement);
     },
     async saveEvent(d) {
-      exigerMj();
+      exigerMjPlus();
       const db = lireDb();
       db.evenement = { ...db.evenement, ...d };
       ecrireDb(db);
@@ -195,13 +222,13 @@ export function create() {
       return copie(lireDb().annonces).sort((a, b) => b.created_at.localeCompare(a.created_at));
     },
     async createAnnonce(d) {
-      exigerMj();
+      exigerMjPlus();
       const db = lireDb();
       db.annonces.push({ id: id(), created_at: maintenant(), ...d });
       ecrireDb(db);
     },
     async deleteAnnonce(aid) {
-      exigerMj();
+      exigerMjPlus();
       const db = lireDb();
       db.annonces = db.annonces.filter((a) => a.id !== aid);
       ecrireDb(db);
@@ -210,16 +237,32 @@ export function create() {
     // ----- Profils -----
     async listProfiles() {
       exigerMj();
-      return copie(lireDb().profiles);
+      return copie(lireDb().profiles).map(filtrer);
     },
     async getProfile(pid) {
-      return copie(lireDb().profiles.find((p) => p.id === pid));
+      if (pid !== moi()?.id) exigerMj();
+      return filtrer(copie(lireDb().profiles.find((p) => p.id === pid)));
+    },
+    async listComptes() {
+      exigerAdmin();
+      const db = lireDb();
+      return db.profiles.map((p) => {
+        const u = db.users.find((x) => x.id === p.id) || {};
+        return {
+          id: p.id, email: p.email, role: p.role, prenom: p.prenom, nom: p.nom, created_at: p.created_at,
+          last_sign_in_at: u.last_sign_in_at || null, email_confirmed_at: p.created_at,
+        };
+      }).sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
     },
     async saveProfile(pid, d) {
       const db = lireDb();
       const p = db.profiles.find((x) => x.id === pid);
       if (!p) throw new Error('Profil introuvable.');
-      if ('role' in d && d.role !== p.role && moi()?.role !== 'mj') throw new Error('Seul un MJ peut changer un rôle.');
+      if (pid !== moi()?.id && niveau() < 2) throw new Error('Réservé aux MJ+.');
+      if ('role' in d && d.role !== p.role) {
+        if (niveau() < 3) throw new Error('Seul un administrateur peut changer un rôle.');
+        if (pid === moi().id) throw new Error('Vous ne pouvez pas changer votre propre rôle.');
+      }
       Object.assign(p, d, { email: p.email });
       ecrireDb(db);
     },
@@ -230,7 +273,8 @@ export function create() {
     },
     async savePersonnage(joueurId, d) {
       const db = lireDb();
-      const estMj = moi()?.role === 'mj';
+      const estMj = niveau() >= 1;
+      if (!estMj && joueurId !== moi()?.id) throw new Error('Accès refusé.');
       let p = db.personnages.find((x) => x.joueur_id === joueurId);
       if (!estMj) {
         delete d.commentaire_mj;
@@ -263,12 +307,13 @@ export function create() {
       ecrireDb(db);
     },
     async deleteBg(item) {
-      exigerMj();
+      exigerMjPlus();
       const db = lireDb();
       db.bg_fichiers = db.bg_fichiers.filter((b) => b.id !== item.id);
       ecrireDb(db);
     },
     async bgUrl(item) {
+      if (item.joueur_id !== moi()?.id) exigerMj();
       return item.url;
     },
 
@@ -292,7 +337,7 @@ export function create() {
     },
 
     async deleteAccount(joueurId) {
-      exigerMj();
+      exigerAdmin();
       if (joueurId === moi().id) throw new Error('Vous ne pouvez pas supprimer votre propre compte.');
       const db = lireDb();
       const garder = (x) => x.joueur_id !== joueurId;
@@ -317,7 +362,7 @@ export function create() {
       ecrireDb(db);
     },
     async deleteMjFichier(item) {
-      exigerMj();
+      exigerMjPlus();
       const db = lireDb();
       db.mj_fichiers = db.mj_fichiers.filter((f) => f.id !== item.id);
       ecrireDb(db);
@@ -339,7 +384,7 @@ export function create() {
       ecrireDb(db);
     },
     async deleteDocument(item) {
-      exigerMj();
+      exigerMjPlus();
       const db = lireDb();
       db.documents = db.documents.filter((d) => d.id !== item.id);
       ecrireDb(db);

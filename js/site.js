@@ -1,6 +1,6 @@
 // Page publique : présentation du GN et documents de jeu.
 import { getApi } from './api.js';
-import { esc, datesEvenement, compteARebours, texteEnParagraphes, bandeauDemo, ouvrirFichier, toast } from './ui.js';
+import { esc, datesEvenement, compteARebours, texteEnParagraphes, bandeauDemo, toast, boutonsFichierHtml, brancherBoutonsFichier, niveauRole } from './ui.js';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -21,7 +21,7 @@ try {
   const session = await api.getSession();
   if (session) {
     const lien = document.getElementById('lien-espace');
-    lien.textContent = session.profile.role === 'mj' ? 'Espace MJ' : 'Mon espace';
+    lien.textContent = niveauRole(session.profile.role) >= 1 ? 'Espace MJ' : 'Mon espace';
   }
 
   const docs = await api.listDocuments();
@@ -32,11 +32,9 @@ try {
     ul.innerHTML = docs.map((d, i) => `
       <li>
         <div><strong>${esc(d.titre)}</strong>${d.description ? `<p>${esc(d.description)}</p>` : ''}</div>
-        <button type="button" class="bouton bouton-secondaire" data-i="${i}">Télécharger</button>
+        ${boutonsFichierHtml(i, d.nom)}
       </li>`).join('');
-    ul.querySelectorAll('button').forEach((b) => {
-      b.onclick = () => ouvrirFichier(api.documentUrl, docs[b.dataset.i]);
-    });
+    brancherBoutonsFichier(ul, docs, api.documentUrl);
   }
 } catch (e) {
   console.error(e);

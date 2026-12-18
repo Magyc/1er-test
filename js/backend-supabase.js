@@ -22,6 +22,22 @@ function nomDeFichierSur(nom) {
   return nom.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9._-]/g, '_');
 }
 
+const CHAMPS_PUBLICS = ['prenom', 'nom', 'role'];
+const CHAMPS_PERSO = ['date_naissance', 'telephone', 'urgence_nom', 'urgence_telephone', 'regime', 'sante', 'remarques'];
+
+function choisir(d, cles) {
+  const r = {};
+  cles.forEach((k) => { if (k in d) r[k] = d[k]; });
+  return r;
+}
+
+// Assemble le profil (nom, rôle) et les infos personnelles (si on a le droit de les voir)
+function fusion(profil, coord) {
+  if (!profil) return profil;
+  const { id, ...reste } = coord || {};
+  return { ...profil, ...reste, infos_visibles: !!coord };
+}
+
 function pageDuSite(page) {
   return location.origin + location.pathname.replace(/[^/]*$/, page);
 }
@@ -37,8 +53,13 @@ export async function create(url, key) {
     async getSession() {
       const { data: { session } } = await sb.auth.getSession();
       if (!session) return null;
-      const profile = check(await sb.from('profiles').select('*').eq('id', session.user.id).single());
-      return { user: { id: session.user.id, email: session.user.email }, profile };
+      const uid = session.user.id;
+      const [p, c] = await Promise.all([
+        sb.from('profiles').select('*').eq('id', uid).single(),
+        sb.from('coordonnees').select('*').eq('id', uid).maybeSingle(),
+      ]);
+      const profile = fusion(check(p), check(c) || { email: session.user.email });
+      return { user: { id: uid, email: session.user.email }, profile };
     },
     async signIn(email, password) {
       check(await sb.auth.signInWithPassword({ email, password }));
@@ -80,13 +101,28 @@ export async function create(url, key) {
 
     // ----- Profils -----
     async listProfiles() {
-      return check(await sb.from('profiles').select('*').order('nom', { ascending: true, nullsFirst: false }));
+      const [p, c] = await Promise.all([
+        sb.from('profiles').select('*').order('nom', { ascending: true, nullsFirst: false }),
+        sb.from('coordonnees').select('*'),
+      ]);
+      const coords = check(c);
+      return check(p).map((x) => fusion(x, coords.find((y) => y.id === x.id)));
     },
     async getProfile(id) {
-      return check(await sb.from('profiles').select('*').eq('id', id).single());
+      const [p, c] = await Promise.all([
+        sb.from('profiles').select('*').eq('id', id).maybeSingle(),
+        sb.from('coordonnees').select('*').eq('id', id).maybeSingle(),
+      ]);
+      return fusion(check(p), check(c));
     },
     async saveProfile(id, d) {
-      check(await sb.from('profiles').update(d).eq('id', id));
+      const pub = choisir(d, CHAMPS_PUBLICS);
+      const perso = choisir(d, CHAMPS_PERSO);
+      if (Object.keys(pub).length) check(await sb.from('profiles').update(pub).eq('id', id));
+      if (Object.keys(perso).length) check(await sb.from('coordonnees').update(perso).eq('id', id));
+    },
+    async listComptes() {
+      return check(await sb.rpc('admin_liste_comptes'));
     },
 
     // ----- Personnages -----
@@ -115,8 +151,8 @@ export async function create(url, key) {
       check(await sb.storage.from('bg').remove([item.chemin]));
       check(await sb.from('bg_fichiers').delete().eq('id', item.id));
     },
-    async bgUrl(item) {
-      const data = check(await sb.storage.from('bg').createSignedUrl(item.chemin, 3600, { download: item.nom }));
+    async bgUrl(item, telecharger = true) {
+      const data = check(await sb.storage.from('bg').createSignedUrl(item.chemin, 3600, telecharger ? { download: item.nom } : undefined));
       return data.signedUrl;
     },
 
@@ -150,8 +186,8 @@ export async function create(url, key) {
       check(await sb.storage.from('mj').remove([item.chemin]));
       check(await sb.from('mj_fichiers').delete().eq('id', item.id));
     },
-    async mjFichierUrl(item) {
-      const data = check(await sb.storage.from('mj').createSignedUrl(item.chemin, 3600, { download: item.nom }));
+    async mjFichierUrl(item, telecharger = true) {
+      const data = check(await sb.storage.from('mj').createSignedUrl(item.chemin, 3600, telecharger ? { download: item.nom } : undefined));
       return data.signedUrl;
     },
 
@@ -168,8 +204,8 @@ export async function create(url, key) {
       check(await sb.storage.from('documents').remove([item.chemin]));
       check(await sb.from('documents').delete().eq('id', item.id));
     },
-    async documentUrl(item) {
-      return sb.storage.from('documents').getPublicUrl(item.chemin, { download: item.nom }).data.publicUrl;
+    async documentUrl(item, telecharger = true) {
+      return sb.storage.from('documents').getPublicUrl(item.chemin, telecharger ? { download: item.nom } : undefined).data.publicUrl;
     },
   };
 }

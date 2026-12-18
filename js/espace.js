@@ -2,8 +2,8 @@
 import { getApi } from './api.js';
 import {
   esc, fmtDateCourte, datesEvenement, compteARebours, texteEnParagraphes, toast, action,
-  lireFormulaire, bandeauDemo, ouvrirFichier, champsProfilHtml, profilComplet, nomComplet,
-  badgeStatut, STATUTS_PERSO, age,
+  lireFormulaire, bandeauDemo, champsProfilHtml, profilComplet, nomComplet,
+  badgeStatut, STATUTS_PERSO, age, boutonsFichierHtml, brancherBoutonsFichier, ROLES, niveauRole, badgeRole,
 } from './ui.js';
 
 const api = await getApi();
@@ -24,7 +24,10 @@ async function chargerSession() {
   }
 }
 
-const estMj = () => session.profile.role === 'mj';
+const niveau = () => niveauRole(session.profile.role);
+const estMj = () => niveau() >= 1; // tous les organisateurs : MJ, MJ+, admin
+const estMjPlus = () => niveau() >= 2;
+const estAdmin = () => niveau() >= 3;
 const moi = () => session.profile;
 
 // ---------------------------------------------------------------------
@@ -37,14 +40,16 @@ const MENU_JOUEUR = [
   ['bg', 'Mon BG'],
   ['envois', 'Envoyer un document'],
 ];
+// [vue, libellé, niveau minimum : 1 = MJ, 2 = MJ+, 3 = admin]
 const MENU_MJ = [
-  ['accueil', 'Tableau de bord'],
-  ['joueurs', 'Joueurs'],
-  ['annonces', 'Annonces'],
-  ['fichiers-mj', 'Espace MJ'],
-  ['documents', 'Documents publics'],
-  ['evenement', 'Événement & site'],
-  ['profil', 'Mon profil'],
+  ['accueil', 'Tableau de bord', 1],
+  ['joueurs', 'Joueurs', 1],
+  ['annonces', 'Annonces', 1],
+  ['fichiers-mj', 'Espace MJ', 1],
+  ['documents', 'Documents publics', 1],
+  ['evenement', 'Événement & site', 2],
+  ['admin', 'Administration', 3],
+  ['profil', 'Mon profil', 1],
 ];
 
 const VUES = {
@@ -59,11 +64,12 @@ const VUES = {
   'fichiers-mj': vueFichiersMj,
   documents: vueDocuments,
   evenement: vueEvenement,
+  admin: vueAdmin,
 };
-const VUES_MJ = ['joueurs', 'joueur', 'annonces', 'fichiers-mj', 'documents', 'evenement'];
+const NIVEAU_VUE = { joueurs: 1, joueur: 1, annonces: 1, 'fichiers-mj': 1, documents: 1, evenement: 2, admin: 3 };
 
 function dessinerMenu(courante) {
-  const items = estMj() ? MENU_MJ : MENU_JOUEUR;
+  const items = estMj() ? MENU_MJ.filter(([, , n]) => niveau() >= n) : MENU_JOUEUR;
   document.getElementById('menu').innerHTML = items.map(([id, libelle]) => {
     const actif = id === courante || (courante === 'joueur' && id === 'joueurs');
     return `<a href="#${id}"${actif ? ' class="actif" aria-current="page"' : ''}>${esc(libelle)}</a>`;
@@ -73,7 +79,7 @@ function dessinerMenu(courante) {
 async function router() {
   const [nom, param] = (location.hash.slice(1) || 'accueil').split('/');
   let cle = VUES[nom] ? nom : 'accueil';
-  if (VUES_MJ.includes(cle) && !estMj()) cle = 'accueil';
+  if (niveau() < (NIVEAU_VUE[cle] || 0)) cle = 'accueil';
   dessinerMenu(cle);
   vue.innerHTML = '<p class="chargement">Chargement…</p>';
   try {
@@ -94,7 +100,7 @@ document.getElementById('deconnexion').onclick = async () => {
 
 async function rafraichirSession() {
   session = await api.getSession();
-  document.getElementById('qui').innerHTML = `${esc(nomComplet(moi()))}${estMj() ? ' <span class="badge badge-mj">MJ</span>' : ''}`;
+  document.getElementById('qui').innerHTML = `${esc(nomComplet(moi()))}${badgeRole(moi().role) ? ' ' + badgeRole(moi().role) : ''}`;
 }
 
 // ---------------------------------------------------------------------
@@ -209,11 +215,9 @@ async function vueBg() {
     <p class="aide">Le BG (background) de votre personnage, rédigé par les MJ.</p>
     ${bgs.length ? `<ul class="liste-fichiers">${bgs.map((b, i) => `
       <li><div><strong>${esc(b.nom)}</strong><p>Ajouté le ${esc(fmtDateCourte(b.created_at))}</p></div>
-      <button type="button" class="bouton" data-i="${i}">Télécharger</button></li>`).join('')}</ul>`
+      ${boutonsFichierHtml(i, b.nom)}</li>`).join('')}</ul>`
     : '<p class="vide">Votre BG n\'est pas encore disponible. Les MJ le déposeront ici.</p>'}`;
-  vue.querySelectorAll('[data-i]').forEach((b) => {
-    b.onclick = () => ouvrirFichier(api.bgUrl, bgs[b.dataset.i]);
-  });
+  brancherBoutonsFichier(vue, bgs, api.bgUrl);
 }
 
 async function vueEnvois() {
@@ -255,6 +259,7 @@ async function vueTableauDeBord() {
   const archetypes = {};
   joueurs.forEach((j) => { if (j.perso?.groupe) archetypes[j.perso.groupe] = (archetypes[j.perso.groupe] || 0) + 1; });
 
+  const perso = estMjPlus(); // infos personnelles visibles
   const pct = (x) => (n ? Math.round((x / n) * 100) : 0);
   const barres = (entrees) => {
     const max = Math.max(1, ...entrees.map(([, v]) => v));
@@ -269,11 +274,11 @@ async function vueTableauDeBord() {
     <p class="aide">${esc(ev.nom || 'Le GN')} · ${esc(datesEvenement(ev))} · ${esc(compteARebours(ev))}</p>
     <div class="tuiles">
       <div class="tuile"><span class="tuile-valeur">${n}</span><span class="tuile-libelle">joueurs inscrits</span></div>
-      <div class="tuile"><span class="tuile-valeur">${pct(complets)} %</span><span class="tuile-libelle">profils complets (${complets}/${n})</span></div>
+      ${perso ? `<div class="tuile"><span class="tuile-valeur">${pct(complets)} %</span><span class="tuile-libelle">profils complets (${complets}/${n})</span></div>` : ''}
       <div class="tuile"><span class="tuile-valeur">${parStatut.valide}</span><span class="tuile-libelle">persos validés</span></div>
       <div class="tuile"><span class="tuile-valeur">${parStatut.soumis}</span><span class="tuile-libelle">persos à relire</span></div>
       <div class="tuile"><span class="tuile-valeur">${avecBg}/${n}</span><span class="tuile-libelle">joueurs avec un BG</span></div>
-      <div class="tuile"><span class="tuile-valeur">${mineurs}</span><span class="tuile-libelle">mineurs le jour J</span></div>
+      ${perso ? `<div class="tuile"><span class="tuile-valeur">${mineurs}</span><span class="tuile-libelle">mineurs le jour J</span></div>` : ''}
       <div class="tuile"><span class="tuile-valeur">${enDanger.length}</span><span class="tuile-libelle">persos à ${SEUIL_DANGER} ans de vie ou moins</span></div>
     </div>
     <div class="grille-2">
@@ -281,46 +286,50 @@ async function vueTableauDeBord() {
         <h2>Personnages</h2>
         ${barres([['Pas encore de perso', sansPerso], [STATUTS_PERSO.brouillon, parStatut.brouillon], [STATUTS_PERSO.soumis, parStatut.soumis], [STATUTS_PERSO.valide, parStatut.valide]])}
       </section>
-      <section class="carte">
+      ${perso ? `<section class="carte">
         <h2>Régimes alimentaires</h2>
         ${Object.keys(regimes).length ? barres(Object.entries(regimes).sort((a, b) => b[1] - a[1])) : '<p class="vide">Pas encore renseigné.</p>'}
         <p class="aide">${sante} joueur(s) ont signalé une info médicale ou une allergie.</p>
-      </section>
+      </section>` : ''}
       <section class="carte">
         <h2>Archétypes</h2>
         ${Object.keys(archetypes).length ? barres(Object.entries(archetypes).sort((a, b) => b[1] - a[1])) : '<p class="vide">Pas encore de personnages.</p>'}
         ${enDanger.length ? `<p class="aide">En fin de vie : ${enDanger.map((j) => `<a href="#joueur/${encodeURIComponent(j.id)}">${esc(j.perso?.nom || nomComplet(j))}</a> (${j.secret.annees_vie} ans)`).join(', ')}</p>` : ''}
       </section>
-      <section class="carte">
+      ${perso ? `<section class="carte">
         <h2>Âges</h2>
         ${ageMoyen != null ? `<p>Âge moyen le jour J : <strong>${ageMoyen} ans</strong> (sur ${ages.length} joueurs renseignés)</p>` : '<p class="vide">Pas encore de dates de naissance.</p>'}
-      </section>
+      </section>` : ''}
       <section class="carte">
         <h2>Raccourcis</h2>
         <p><a href="#joueurs">Voir la liste des joueurs</a></p>
-        <p><a href="#annonces">Publier une annonce</a></p>
+        <p><a href="#annonces">${estMjPlus() ? 'Publier une annonce' : 'Lire les annonces'}</a></p>
         <p><a href="#fichiers-mj">Ouvrir l'espace MJ</a></p>
+        ${estAdmin() ? '<p><a href="#admin">Gérer les comptes</a></p>' : ''}
       </section>
-    </div>`;
+    </div>
+    ${perso ? '' : '<p class="aide">Les statistiques sur les infos personnelles (profils, âges, régimes) sont réservées aux MJ+.</p>'}`;
 }
 
 async function vueJoueurs() {
   const { profils, joueurs } = await chargerTout();
-  const mjs = profils.filter((p) => p.role === 'mj');
+  const mjs = profils.filter((p) => p.role !== 'joueur');
+  const perso = estMjPlus();
   vue.innerHTML = `
     <h1>Joueurs <span class="compteur">${joueurs.length}</span></h1>
     <div class="barre-outils">
-      <input type="search" id="recherche" placeholder="Rechercher un nom, un email, un perso…" aria-label="Rechercher">
-      <button type="button" class="bouton bouton-secondaire" id="export">Exporter en CSV (tableur)</button>
+      <input type="search" id="recherche" placeholder="Rechercher un nom, un perso…" aria-label="Rechercher">
+      ${perso ? '<button type="button" class="bouton bouton-secondaire" id="export">Exporter en CSV (tableur)</button>' : ''}
     </div>
+    ${perso ? '' : '<p class="aide">Les coordonnées et infos personnelles des joueurs sont réservées aux MJ+.</p>'}
     <div class="tableau-conteneur">
       <table class="tableau">
-        <thead><tr><th>Nom</th><th>Contact</th><th>Profil</th><th>Personnage</th><th>BG</th></tr></thead>
+        <thead><tr><th>Nom</th>${perso ? '<th>Contact</th><th>Profil</th>' : ''}<th>Personnage</th><th>BG</th></tr></thead>
         <tbody id="lignes"></tbody>
       </table>
     </div>
-    <h2>MJ (${mjs.length})</h2>
-    <ul class="liste-simple">${mjs.map((m) => `<li><a href="#joueur/${encodeURIComponent(m.id)}">${esc(nomComplet(m))}</a> · ${esc(m.email)}</li>`).join('')}</ul>`;
+    <h2>Organisateurs (${mjs.length})</h2>
+    <ul class="liste-simple">${mjs.map((m) => `<li>${esc(nomComplet(m))} ${badgeRole(m.role)}</li>`).join('')}</ul>`;
 
   const tbody = document.getElementById('lignes');
   const dessiner = (filtre) => {
@@ -329,15 +338,15 @@ async function vueJoueurs() {
     tbody.innerHTML = liste.length ? liste.map((j) => `
       <tr>
         <td><a href="#joueur/${encodeURIComponent(j.id)}">${esc(nomComplet(j))}</a></td>
-        <td>${esc(j.email)}<br><small>${esc(j.telephone || '')}</small></td>
-        <td>${profilComplet(j) ? '<span class="badge badge-valide">Complet</span>' : '<span class="badge badge-brouillon">Incomplet</span>'}</td>
+        ${perso ? `<td>${esc(j.email)}<br><small>${esc(j.telephone || '')}</small></td>
+        <td>${profilComplet(j) ? '<span class="badge badge-valide">Complet</span>' : '<span class="badge badge-brouillon">Incomplet</span>'}</td>` : ''}
         <td>${j.perso?.nom ? esc(j.perso.nom) + '<br>' : ''}${badgeStatut(j.perso?.statut)}</td>
         <td>${j.nbBg ? `✔ ${j.nbBg}` : '—'}</td>
-      </tr>`).join('') : '<tr><td colspan="5" class="vide">Aucun joueur trouvé.</td></tr>';
+      </tr>`).join('') : `<tr><td colspan="${perso ? 5 : 3}" class="vide">Aucun joueur trouvé.</td></tr>`;
   };
   dessiner('');
   document.getElementById('recherche').oninput = (e) => dessiner(e.target.value);
-  document.getElementById('export').onclick = () => exporterCsv(joueurs);
+  if (perso) document.getElementById('export').onclick = () => exporterCsv(joueurs);
 }
 
 function exporterCsv(joueurs) {
@@ -350,12 +359,7 @@ function exporterCsv(joueurs) {
   ];
   const cell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const csv = [cols.map(([t]) => cell(t)).join(';'), ...joueurs.map((j) => cols.map(([, f]) => cell(f(j))).join(';'))].join('\r\n');
-  const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `joueurs-${new Date().toISOString().slice(0, 10)}.csv`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  telechargerCsv(csv, 'joueurs');
 }
 
 async function vueFicheJoueur(id) {
@@ -364,19 +368,19 @@ async function vueFicheJoueur(id) {
     vue.innerHTML = '<p class="vide">Ce compte n\'existe plus.</p><p><a href="#joueurs">← Retour</a></p>';
     return;
   }
-  const cEstMoi = p.id === moi().id;
+  const voirInfos = estMjPlus() && p.infos_visibles;
   vue.innerHTML = `
     <p><a href="#joueurs">← Tous les joueurs</a></p>
-    <h1>${esc(nomComplet(p))} ${p.role === 'mj' ? '<span class="badge badge-mj">MJ</span>' : ''}</h1>
-    <p class="aide">${esc(p.email)} · inscrit le ${esc(fmtDateCourte(p.created_at))}</p>
+    <h1>${esc(nomComplet(p))} ${badgeRole(p.role)}</h1>
+    <p class="aide">${voirInfos ? esc(p.email) + ' · ' : ''}inscrit le ${esc(fmtDateCourte(p.created_at))}</p>
 
-    <section class="carte">
-      <h2>Profil</h2>
+    ${voirInfos ? `<section class="carte">
+      <h2>Profil et infos personnelles</h2>
       <form id="form-profil" class="formulaire grille">
         ${champsProfilHtml(p)}
         <div class="actions pleine"><button class="bouton" type="submit">Enregistrer le profil</button></div>
       </form>
-    </section>
+    </section>` : '<p class="encart encart-discret">Les coordonnées et infos personnelles de ce joueur sont réservées aux MJ+.</p>'}
 
     ${p.role === 'joueur' ? `
     <section class="carte">
@@ -406,8 +410,7 @@ async function vueFicheJoueur(id) {
       <h2>BG du joueur</h2>
       <ul class="liste-fichiers" id="liste-bg">${bgs.length ? bgs.map((b, i) => `
         <li><div><strong>${esc(b.nom)}</strong><p>${esc(fmtDateCourte(b.created_at))}</p></div>
-        <span class="boutons"><button type="button" class="bouton bouton-secondaire" data-ouvrir="${i}">Ouvrir</button>
-        <button type="button" class="lien lien-danger" data-suppr="${i}">Supprimer</button></span></li>`).join('') : '<li class="vide">Aucun BG déposé.</li>'}</ul>
+        ${boutonsFichierHtml(i, b.nom, { supprimer: estMjPlus() })}</li>`).join('') : '<li class="vide">Aucun BG déposé.</li>'}</ul>
       <form id="form-bg" class="formulaire en-ligne">
         <label for="bg-fichier">Déposer un BG (PDF, Word…)</label>
         <input id="bg-fichier" name="fichier" type="file" required>
@@ -415,25 +418,15 @@ async function vueFicheJoueur(id) {
       </form>
     </section>` : ''}
 
-    <section class="carte zone-danger">
-      <h2>Gestion du compte</h2>
-      <form id="form-role" class="formulaire en-ligne">
-        <label for="role">Rôle</label>
-        <select id="role" name="role"${cEstMoi ? ' disabled' : ''}>
-          <option value="joueur"${p.role === 'joueur' ? ' selected' : ''}>Joueur</option>
-          <option value="mj"${p.role === 'mj' ? ' selected' : ''}>MJ (administrateur)</option>
-        </select>
-        <button class="bouton bouton-secondaire" type="submit"${cEstMoi ? ' disabled' : ''}>Changer le rôle</button>
-      </form>
-      ${cEstMoi ? '<p class="aide">Vous ne pouvez pas modifier votre propre rôle ni supprimer votre compte.</p>'
-      : '<button type="button" class="bouton bouton-danger" id="supprimer">Supprimer ce compte</button>'}
-    </section>`;
+    ${estAdmin() ? `<p><a href="#admin/${encodeURIComponent(p.email || nomComplet(p))}">Gérer ce compte dans l'administration (rôle, suppression…)</a></p>` : ''}`;
 
   const formProfil = document.getElementById('form-profil');
-  formProfil.onsubmit = (e) => {
-    e.preventDefault();
-    action(e.submitter, () => api.saveProfile(id, lireFormulaire(formProfil)), 'Profil enregistré.');
-  };
+  if (formProfil) {
+    formProfil.onsubmit = (e) => {
+      e.preventDefault();
+      action(e.submitter, () => api.saveProfile(id, lireFormulaire(formProfil)), 'Profil enregistré.');
+    };
+  }
 
   const formPerso = document.getElementById('form-perso');
   if (formPerso) {
@@ -465,9 +458,7 @@ async function vueFicheJoueur(id) {
         await vueFicheJoueur(id);
       }, 'BG déposé : le joueur peut maintenant le télécharger.');
     };
-    vue.querySelectorAll('[data-ouvrir]').forEach((b) => {
-      b.onclick = () => ouvrirFichier(api.bgUrl, bgs[b.dataset.ouvrir]);
-    });
+    brancherBoutonsFichier(document.getElementById('liste-bg'), bgs, api.bgUrl);
     vue.querySelectorAll('#liste-bg [data-suppr]').forEach((b) => {
       b.onclick = () => {
         const item = bgs[b.dataset.suppr];
@@ -476,35 +467,20 @@ async function vueFicheJoueur(id) {
       };
     });
   }
-
-  const formRole = document.getElementById('form-role');
-  formRole.onsubmit = (e) => {
-    e.preventDefault();
-    const role = formRole.role.value;
-    if (role === 'mj' && !confirm(`Donner les droits MJ (administrateur) à ${nomComplet(p)} ? Cette personne verra toutes les données des joueurs.`)) return;
-    action(e.submitter, async () => { await api.saveProfile(id, { role }); await vueFicheJoueur(id); }, 'Rôle modifié.');
-  };
-
-  const btnSuppr = document.getElementById('supprimer');
-  if (btnSuppr) {
-    btnSuppr.onclick = () => {
-      if (!confirm(`Supprimer définitivement le compte de ${nomComplet(p)} ? Son profil, son personnage et ses BG seront effacés.`)) return;
-      action(btnSuppr, async () => { await api.deleteAccount(id); location.hash = '#joueurs'; }, 'Compte supprimé.');
-    };
-  }
 }
 
 async function vueAnnonces() {
   const annonces = await api.listAnnonces();
   vue.innerHTML = `
     <h1>Annonces aux joueurs</h1>
-    <form id="form-annonce" class="formulaire carte">
+    ${estMjPlus() ? '' : '<p class="aide">Seuls les MJ+ peuvent publier ou supprimer une annonce.</p>'}
+    <form id="form-annonce" class="formulaire carte"${estMjPlus() ? '' : ' hidden'}>
       <div class="champ"><label for="a-titre">Titre</label><input id="a-titre" name="titre" required></div>
       <div class="champ"><label for="a-contenu">Message</label><textarea id="a-contenu" name="contenu" rows="5" required></textarea></div>
       <div class="actions"><button class="bouton" type="submit">Publier</button></div>
     </form>
     <h2>Annonces publiées</h2>
-    ${listeAnnoncesHtml(annonces, true)}`;
+    ${listeAnnoncesHtml(annonces, estMjPlus())}`;
   const form = document.getElementById('form-annonce');
   form.onsubmit = (e) => {
     e.preventDefault();
@@ -535,8 +511,7 @@ async function vueFichiersMj(categorieChoisie) {
       <li><div><strong>${esc(f.titre)}</strong> <span class="badge">${esc(f.categorie)}</span>
         ${f.description ? `<p>${esc(f.description)}</p>` : ''}
         <p class="aide">${esc(f.nom)} · ${esc(fmtDateCourte(f.created_at))}${f.auteur ? ' · ' + esc(f.auteur) : ''}</p></div>
-      <span class="boutons"><button type="button" class="bouton bouton-secondaire" data-ouvrir="${i}">Ouvrir</button>
-      <button type="button" class="lien lien-danger" data-suppr="${i}">Supprimer</button></span></li>`).join('') : '<li class="vide">Aucun document ici.</li>'}</ul>
+      ${boutonsFichierHtml(i, f.nom, { supprimer: estMjPlus() })}</li>`).join('') : '<li class="vide">Aucun document ici.</li>'}</ul>
     <form id="form-mj" class="formulaire grille carte">
       <h2 class="pleine">Ajouter un document</h2>
       <div class="champ"><label for="m-titre">Titre</label><input id="m-titre" name="titre" required></div>
@@ -553,9 +528,7 @@ async function vueFichiersMj(categorieChoisie) {
       await vueFichiersMj(cat);
     }, 'Document ajouté.');
   };
-  vue.querySelectorAll('[data-ouvrir]').forEach((b) => {
-    b.onclick = () => ouvrirFichier(api.mjFichierUrl, liste[b.dataset.ouvrir]);
-  });
+  brancherBoutonsFichier(vue, liste, api.mjFichierUrl);
   vue.querySelectorAll('[data-suppr]').forEach((b) => {
     b.onclick = () => {
       const item = liste[b.dataset.suppr];
@@ -572,8 +545,7 @@ async function vueDocuments() {
     <p class="aide">Ces documents sont visibles par tout le monde sur la page d'accueil du site (règles, guide du joueur…).</p>
     <ul class="liste-fichiers">${docs.length ? docs.map((d, i) => `
       <li><div><strong>${esc(d.titre)}</strong>${d.description ? `<p>${esc(d.description)}</p>` : ''}<p class="aide">${esc(d.nom)}</p></div>
-      <span class="boutons"><button type="button" class="bouton bouton-secondaire" data-ouvrir="${i}">Ouvrir</button>
-      <button type="button" class="lien lien-danger" data-suppr="${i}">Supprimer</button></span></li>`).join('') : '<li class="vide">Aucun document.</li>'}</ul>
+      ${boutonsFichierHtml(i, d.nom, { supprimer: estMjPlus() })}</li>`).join('') : '<li class="vide">Aucun document.</li>'}</ul>
     <form id="form-doc" class="formulaire grille carte">
       <h2 class="pleine">Publier un document</h2>
       <div class="champ"><label for="d-titre">Titre</label><input id="d-titre" name="titre" required></div>
@@ -589,9 +561,7 @@ async function vueDocuments() {
       await vueDocuments();
     }, 'Document publié.');
   };
-  vue.querySelectorAll('[data-ouvrir]').forEach((b) => {
-    b.onclick = () => ouvrirFichier(api.documentUrl, docs[b.dataset.ouvrir]);
-  });
+  brancherBoutonsFichier(vue, docs, api.documentUrl);
   vue.querySelectorAll('[data-suppr]').forEach((b) => {
     b.onclick = () => {
       const item = docs[b.dataset.suppr];
@@ -626,6 +596,131 @@ async function vueEvenement() {
     }
     action(e.submitter, () => api.saveEvent(d), 'Événement enregistré.');
   };
+}
+
+// ---------------------------------------------------------------------
+//  Administration (admin uniquement)
+// ---------------------------------------------------------------------
+const DROITS = [
+  ['Voir les persos, la fiche secrète, valider un perso', true, true, true],
+  ['Ajouter des BG et des documents (espace MJ, documents publics)', true, true, true],
+  ['Lire les annonces', true, true, true],
+  ['Voir les coordonnées et infos personnelles des joueurs', false, true, true],
+  ['Supprimer des documents et des BG', false, true, true],
+  ['Publier des annonces, modifier la date et le lieu du GN', false, true, true],
+  ['Gérer les comptes (rôles, suppression)', false, false, true],
+];
+
+function dateHeure(d) {
+  if (!d) return '—';
+  return new Date(d).toLocaleString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+async function vueAdmin(recherche) {
+  const comptes = await api.listComptes();
+  const parRole = {};
+  comptes.forEach((c) => { parRole[c.role] = (parRole[c.role] || 0) + 1; });
+  const jamais = comptes.filter((c) => !c.last_sign_in_at).length;
+  const nonConfirmes = comptes.filter((c) => !c.email_confirmed_at).length;
+
+  vue.innerHTML = `
+    <h1>Administration</h1>
+    <div class="tuiles">
+      ${Object.entries(ROLES).map(([r, l]) => `<div class="tuile"><span class="tuile-valeur">${parRole[r] || 0}</span><span class="tuile-libelle">${esc(l)}${r === 'joueur' ? 's' : ''}</span></div>`).join('')}
+      <div class="tuile"><span class="tuile-valeur">${jamais}</span><span class="tuile-libelle">jamais connectés</span></div>
+      <div class="tuile"><span class="tuile-valeur">${nonConfirmes}</span><span class="tuile-libelle">emails non confirmés</span></div>
+    </div>
+
+    <h2>Comptes <span class="compteur">${comptes.length}</span></h2>
+    <div class="barre-outils">
+      <input type="search" id="recherche" placeholder="Rechercher un nom ou un email…" aria-label="Rechercher" value="${esc(recherche || '')}">
+      <select id="filtre-role" aria-label="Filtrer par rôle"><option value="">Tous les rôles</option>${Object.entries(ROLES).map(([r, l]) => `<option value="${r}">${esc(l)}</option>`).join('')}</select>
+      <button type="button" class="bouton bouton-secondaire" id="export-comptes">Exporter les comptes</button>
+    </div>
+    <div class="tableau-conteneur">
+      <table class="tableau">
+        <thead><tr><th>Nom</th><th>Email</th><th>Rôle</th><th>Inscrit le</th><th>Dernière connexion</th><th>Actions</th></tr></thead>
+        <tbody id="lignes"></tbody>
+      </table>
+    </div>
+
+    <section class="carte">
+      <h2>Qui peut faire quoi ?</h2>
+      <div class="tableau-conteneur">
+        <table class="tableau tableau-droits">
+          <thead><tr><th></th><th>MJ</th><th>MJ+</th><th>Admin</th></tr></thead>
+          <tbody>${DROITS.map(([l, ...d]) => `<tr><td>${esc(l)}</td>${d.map((v) => `<td>${v ? '✔' : '—'}</td>`).join('')}</tr>`).join('')}</tbody>
+        </table>
+      </div>
+      <p class="aide">Les joueurs ne voient que leurs propres données. Ces règles sont appliquées par la base de données elle-même, pas seulement par l'affichage.</p>
+    </section>`;
+
+  const tbody = document.getElementById('lignes');
+  const champRecherche = document.getElementById('recherche');
+  const filtreRole = document.getElementById('filtre-role');
+
+  const dessiner = () => {
+    const f = champRecherche.value.trim().toLowerCase();
+    const r = filtreRole.value;
+    const liste = comptes.filter((c) => (!r || c.role === r) && (!f || [nomComplet(c), c.email].join(' ').toLowerCase().includes(f)));
+    tbody.innerHTML = liste.length ? liste.map((c) => {
+      const cEstMoi = c.id === moi().id;
+      return `<tr data-id="${esc(c.id)}">
+        <td>${c.role === 'joueur' ? `<a href="#joueur/${encodeURIComponent(c.id)}">${esc(nomComplet(c))}</a>` : esc(nomComplet(c))}${cEstMoi ? ' <small>(vous)</small>' : ''}</td>
+        <td>${esc(c.email)}${c.email_confirmed_at ? '' : '<br><span class="badge badge-soumis">non confirmé</span>'}</td>
+        <td><select class="choix-role" aria-label="Rôle de ${esc(nomComplet(c))}"${cEstMoi ? ' disabled' : ''}>
+          ${Object.entries(ROLES).map(([k, l]) => `<option value="${k}"${c.role === k ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></td>
+        <td>${esc(fmtDateCourte(c.created_at))}</td>
+        <td>${esc(dateHeure(c.last_sign_in_at))}</td>
+        <td class="actions-ligne">
+          <button type="button" class="lien" data-mdp>Envoyer un lien de mot de passe</button>
+          ${cEstMoi ? '' : '<button type="button" class="lien lien-danger" data-supprimer>Supprimer</button>'}
+        </td>
+      </tr>`;
+    }).join('') : '<tr><td colspan="6" class="vide">Aucun compte trouvé.</td></tr>';
+
+    tbody.querySelectorAll('tr[data-id]').forEach((tr) => {
+      const c = comptes.find((x) => x.id === tr.dataset.id);
+      const select = tr.querySelector('.choix-role');
+      select.onchange = () => {
+        const role = select.value;
+        const msg = role === 'joueur'
+          ? `Repasser ${nomComplet(c)} en simple joueur ?`
+          : `Donner le rôle ${ROLES[role]} à ${nomComplet(c)} ?${niveauRole(role) >= 2 ? ' Cette personne verra les infos personnelles des joueurs.' : ''}`;
+        if (!confirm(msg)) { select.value = c.role; return; }
+        action(select, async () => { await api.saveProfile(c.id, { role }); c.role = role; }, 'Rôle modifié.')
+          .then(() => { select.value = c.role; });
+      };
+      tr.querySelector('[data-mdp]').onclick = (e) => {
+        action(e.target, () => api.resetPassword(c.email), `Lien de réinitialisation envoyé à ${c.email}.`);
+      };
+      const btn = tr.querySelector('[data-supprimer]');
+      if (btn) {
+        btn.onclick = () => {
+          if (!confirm(`Supprimer définitivement le compte de ${nomComplet(c)} (${c.email}) ? Son profil, son personnage et ses BG seront effacés.`)) return;
+          action(btn, async () => { await api.deleteAccount(c.id); await vueAdmin(champRecherche.value); }, 'Compte supprimé.');
+        };
+      }
+    });
+  };
+  dessiner();
+  champRecherche.oninput = dessiner;
+  filtreRole.onchange = dessiner;
+  document.getElementById('export-comptes').onclick = () => {
+    const cell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const lignes = [['Prénom', 'Nom', 'Email', 'Rôle', 'Inscrit le', 'Dernière connexion'].map(cell).join(';'),
+      ...comptes.map((c) => [c.prenom, c.nom, c.email, ROLES[c.role], fmtDateCourte(c.created_at), dateHeure(c.last_sign_in_at)].map(cell).join(';'))];
+    telechargerCsv(lignes.join('\r\n'), 'comptes');
+  };
+}
+
+function telechargerCsv(csv, nom) {
+  const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${nom}-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
 // ---------------------------------------------------------------------
