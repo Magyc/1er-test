@@ -1,10 +1,10 @@
 // Espace connecté : joueurs et MJ.
-import { getApi } from './api.js?v=8';
+import { getApi } from './api.js?v=9';
 import {
   esc, fmtDateCourte, datesEvenement, compteARebours, joursAvant, texteEnParagraphes, toast, action,
   lireFormulaire, bandeauDemo, champsProfilHtml, profilComplet, nomComplet,
   badgeStatut, STATUTS_PERSO, age, boutonsFichierHtml, brancherBoutonsFichier, ROLES, niveauRole, badgeRole, carteMembreHtml, redimensionnerImage, avatarHtml,
-} from './ui.js?v=8';
+} from './ui.js?v=9';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -530,25 +530,62 @@ function alertePoints(j, budget) {
 }
 
 async function vueJoueurs() {
-  const { profils, joueurs, budget } = await chargerTout();
+  const [{ profils, joueurs, budget }, taches, faites] = await Promise.all([chargerTout(), api.listTaches(), api.listTachesFaites()]);
   const mjs = profils.filter((p) => p.role !== 'joueur');
   const plus = estMjPlus();
   const photos = await api.photoUrls(joueurs).catch(() => ({}));
+  // part des tâches faites par chaque joueur (0 à 1)
+  joueurs.forEach((j) => {
+    const ctx = { profil: j, perso: j.perso, nbBg: j.nbBgValides, faites: new Set(faites.filter((f) => f.joueur_id === j.id).map((f) => f.tache_id)) };
+    j.tachesFaites = taches.filter((t) => tacheFaite(t, ctx)).length;
+    j.tachesToutes = taches.length > 0 && j.tachesFaites === taches.length;
+  });
+  const envoyee = (j) => j.perso && j.perso.statut !== 'brouillon';
+  // [clé, libellé, test « c'est fait », réservé MJ+]
+  const JAUGES = [
+    ['profil', 'Profils complets', (j) => profilComplet(j), true],
+    ['inscription', 'Inscriptions validées', (j) => !!j.inscription_valide_le, true],
+    ['referent', 'Ont un MJ référent', (j) => j.referents.length > 0, true],
+    ['fiche-creee', 'Fiches créées', (j) => !!j.perso, false],
+    ['fiche-envoyee', 'Fiches envoyées aux MJ', envoyee, false],
+    ['valide-ref', 'Fiches validées par le référent', (j) => !!j.perso?.valide_referent_le, false],
+    ['fiche-validee', 'Fiches PJ validées', (j) => j.perso?.statut === 'valide', false],
+    ['bg', 'BG reçus (validés)', (j) => j.nbBgValides > 0, false],
+    ['taches', 'Toutes les tâches faites', (j) => j.tachesToutes, false],
+  ].filter(([, , , reserve]) => plus || !reserve);
+  const n = joueurs.length;
+  const jaugesHtml = `<div class="jauges">${JAUGES.map(([cle, libelle, test]) => {
+    const ok = joueurs.filter(test).length;
+    const pct = n ? Math.round((ok / n) * 100) : 0;
+    const niveauJ = pct >= 80 ? 'haut' : pct >= 50 ? 'moyen' : 'bas';
+    return `<button type="button" class="jauge jauge-${niveauJ}" data-jauge="${cle}" title="Voir les ${n - ok} joueur(s) qui n'y sont pas encore">
+      <span class="jauge-entete"><span class="jauge-libelle">${esc(libelle)}</span><strong>${pct} %</strong></span>
+      <span class="jauge-barre"><span style="width:${pct}%"></span></span>
+      <span class="jauge-detail">${ok} / ${n}${n - ok ? ` · ${n - ok} en attente` : ''}</span>
+    </button>`;
+  }).join('')}</div>`;
+  const moyenneTaches = n && taches.length ? Math.round((joueurs.reduce((t, j) => t + j.tachesFaites, 0) / (n * taches.length)) * 100) : null;
   vue.innerHTML = `
     <h1>${plus ? 'Joueurs' : 'Mes joueurs'} <span class="compteur">${joueurs.length}</span></h1>
     ${plus ? '' : '<p class="aide">Vous voyez les joueurs dont vous êtes MJ référent. Les MJ+ attribuent les joueurs aux MJ. Les coordonnées et infos personnelles sont réservées aux MJ+.</p>'}
+    <h2 class="titre-jauges">Avancement ${moyenneTaches != null ? `<small class="aide">· tâches accomplies en moyenne : ${moyenneTaches} %</small>` : ''}</h2>
+    ${jaugesHtml}
+    <p class="aide">Cliquez sur une jauge pour afficher les joueurs qui n'y sont pas encore.</p>
     <div class="barre-outils">
       <input type="search" id="recherche" placeholder="Rechercher un nom, un perso, un MJ…" aria-label="Rechercher">
-      ${plus ? `<select id="filtre" aria-label="Filtrer">
+      <select id="filtre" aria-label="Filtrer">
         <option value="">Tous les joueurs</option>
+        <optgroup label="Pas encore fait">${JAUGES.map(([cle, libelle]) => `<option value="manque-${cle}">${esc(libelle.replace(/^(Fiches|Profils|Inscriptions|BG) /, ''))} : non</option>`).join('')}</optgroup>
+        ${plus ? `<optgroup label="À traiter">
         <option value="miens">Mes joueurs (dont je suis référent)</option>
         <option value="sans-ref">Sans MJ référent</option>
         <option value="inscription">Inscription à valider</option>
         <option value="perso">Fiche à valider</option>
         <option value="bg">BG à valider</option>
         <option value="points">Dépassement de points</option>
+        </optgroup>` : ''}
       </select>
-      <button type="button" class="bouton bouton-secondaire" id="export">Exporter en CSV (tableur)</button>` : ''}
+      ${plus ? '<button type="button" class="bouton bouton-secondaire" id="export">Exporter en CSV (tableur)</button>' : ''}
     </div>
     <div class="tableau-conteneur">
       <table class="tableau">
@@ -569,6 +606,7 @@ async function vueJoueurs() {
     bg: (j) => j.bgAValider > 0,
     points: (j) => j.perso && j.perso.points > budget,
   };
+  JAUGES.forEach(([cle, , test]) => { FILTRES[`manque-${cle}`] = (j) => !test(j); });
   const dessiner = () => {
     const f = document.getElementById('recherche').value.toLowerCase();
     const cle = filtre?.value;
@@ -588,7 +626,16 @@ async function vueJoueurs() {
   };
   dessiner();
   document.getElementById('recherche').oninput = dessiner;
-  if (filtre) filtre.onchange = dessiner;
+  filtre.onchange = dessiner;
+  vue.querySelectorAll('[data-jauge]').forEach((b) => {
+    b.onclick = () => {
+      const val = `manque-${b.dataset.jauge}`;
+      filtre.value = filtre.value === val ? '' : val;
+      vue.querySelectorAll('[data-jauge]').forEach((x) => x.classList.toggle('active', x === b && filtre.value === val));
+      dessiner();
+      document.querySelector('.tableau-conteneur').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+  });
   if (plus) document.getElementById('export').onclick = () => exporterCsv(joueurs);
 }
 

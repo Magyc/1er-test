@@ -346,3 +346,23 @@ label.bouton { cursor: pointer; }
 .titre-avatar { display: flex; align-items: center; gap: .7rem; flex-wrap: wrap; }
 .nom-avatar { display: inline-flex; align-items: center; gap: .5rem; }
 .utilisateur #qui { display: inline-flex; align-items: center; gap: .4rem; }
+
+/* ---------- Jauges d'avancement (page Joueurs) ---------- */
+.titre-jauges { margin-bottom: .6rem; }
+.titre-jauges small { font-weight: normal; font-size: .85rem; }
+.jauges { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: .7rem; margin-bottom: .5rem; }
+.jauge { --c: var(--danger); display: flex; flex-direction: column; gap: .35rem; text-align: left; padding: .7rem .8rem;
+  background: var(--fond-carte); border: 1px solid var(--bordure); border-radius: 8px; color: inherit; font: inherit; cursor: pointer;
+  transition: border-color .15s, transform .15s; }
+.jauge:hover { border-color: var(--c); transform: translateY(-1px); }
+.jauge.active { border-color: var(--c); box-shadow: 0 0 0 2px var(--c) inset; }
+.jauge-haut { --c: var(--ok); }
+.jauge-moyen { --c: var(--attention); }
+.jauge-bas { --c: var(--danger); }
+.jauge-entete { display: flex; justify-content: space-between; align-items: flex-start; gap: .5rem; }
+.jauge-libelle { font-size: .85rem; opacity: .9; }
+.jauge-entete strong { color: var(--c); font-size: 1.15rem; white-space: nowrap; }
+.jauge-detail { margin-top: auto; }
+.jauge-barre { display: block; height: 8px; border-radius: 4px; background: rgba(255,255,255,.07); overflow: hidden; }
+.jauge-barre > span { display: block; height: 100%; background: var(--c); border-radius: 4px; transition: width .4s; }
+.jauge-detail { font-size: .75rem; opacity: .7; }
