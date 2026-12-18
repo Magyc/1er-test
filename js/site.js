@@ -1,9 +1,9 @@
 // Page publique d'un GN : présentation, infos, équipe orga et documents, sur une seule page.
-import { getApi } from './api.js?v=29';
+import { getApi } from './api.js?v=30';
 import {
   esc, datesEvenement, compteARebours, texteEnParagraphes, bandeauDemo, toast, boutonsFichierHtml, brancherBoutonsFichier,
   niveauRole, gnDeLAdresse, demanderInscription, recrutePnj, modulesActifs, carteMembreHtml,
-} from './ui.js?v=29';
+} from './ui.js?v=30';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -20,7 +20,7 @@ function enBref(ev, nb, nbPnj) {
   ajouter('Joueurs', ev.places_max ? `${ev.places_max} places` : 'Places non limitées', ev.places_max ? reste(ev.places_max, nb) : '');
   if (recrutePnj(ev)) ajouter('PNJ', `${ev.places_pnj} places`, reste(ev.places_pnj, nbPnj));
   const tarifs = [ev.prix_joueur && `Joueur : ${ev.prix_joueur}`, recrutePnj(ev) && ev.prix_pnj && `PNJ : ${ev.prix_pnj}`].filter(Boolean);
-  if (tarifs.length) ajouter('Tarifs', tarifs[0], tarifs[1]);
+  if (tarifs.length) cases.push(`<div><dt>Tarifs</dt><dd>${tarifs.map(esc).join('<br>')}</dd></div>`);
   if (ev.age_min) ajouter('Âge minimum', `${ev.age_min} ans`, 'le premier jour du jeu');
   ajouter('Inscription', ev.inscription_mode === 'invitation' ? 'Sur invitation' : 'Ouverte à tous',
     ev.inscription_mode === 'invitation' ? 'Code à demander à l\'orga' : 'Validée par l\'orga');
