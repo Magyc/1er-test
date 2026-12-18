@@ -313,3 +313,31 @@ export function carteMembreHtml(m) {
     <h3>${esc(m.nom)}</h3>${m.role_orga ? `<p class="membre-role">${esc(m.role_orga)}</p>` : ''}
     ${m.bio ? `<p class="membre-bio">${esc(m.bio)}</p>` : ''}`;
 }
+
+// ---------------------------------------------------------------------
+//  Photos de profil
+// ---------------------------------------------------------------------
+// Réduit une image (max 400 px, JPEG) avant l'envoi : rapide et léger
+export function redimensionnerImage(file, max = 400) {
+  return new Promise((ok, ko) => {
+    if (!file.type.startsWith('image/')) { ko(new Error('Choisissez une image (JPG, PNG…).')); return; }
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      const echelle = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * echelle);
+      c.height = Math.round(img.height * echelle);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      c.toBlob((b) => (b ? ok(b) : ko(new Error('Image illisible.'))), 'image/jpeg', 0.85);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); ko(new Error('Image illisible.')); };
+    img.src = url;
+  });
+}
+
+export function avatarHtml(url, nom, taille = 'petit') {
+  const initiales = String(nom || '?').split(/\s+/).map((x) => x[0] || '').join('').slice(0, 2).toUpperCase();
+  return `<span class="avatar avatar-${taille}">${url ? `<img src="${esc(url)}" alt="">` : esc(initiales)}</span>`;
+}

@@ -1,7 +1,7 @@
 // MODE DÉMO : fausses données enregistrées dans le navigateur (localStorage).
 // Sert à essayer le site sans rien configurer. Rien n'est envoyé sur Internet.
 
-const CLE_DB = 'gn-demo-db-v6';
+const CLE_DB = 'gn-demo-db-v7';
 const CLE_SESSION = 'gn-demo-session';
 const TAILLE_MAX = 1.5 * 1024 * 1024; // le navigateur a peu de place en démo
 
@@ -21,8 +21,15 @@ function fichierTexte(texte) {
 const GUIDE = 'arch-guide';
 const GENEA = 'arch-genealogue';
 
+const cid = (nom) => 'comp-' + nom.toLowerCase().normalize('NFD').replace(/[^a-z]+/g, '-');
+const PREREQUIS = {
+  'Mémoire tenace': 'Premiers secours',
+  'Écho du futur': 'Vision du passé',
+  'Ancrage de lignée': 'Lecture de lignée',
+};
+
 function competencesDeDepart() {
-  const c = (nom, cout, archetype_id, description, effet) => ({ id: 'comp-' + nom.toLowerCase().normalize('NFD').replace(/[^a-z]+/g, '-'), nom, cout, archetype_id, description, effet });
+  const c = (nom, cout, archetype_id, description, effet) => ({ id: cid(nom), nom, cout, archetype_id, description, effet, prerequis_id: PREREQUIS[nom] ? cid(PREREQUIS[nom]) : null });
   return [
     c('Survie en milieu instable', 1, null, 'Sait se déplacer dans les bulles temporelles sans perdre pied.', 'Peut traverser une bulle instable en annonçant « Ancré » sans subir de désorientation.'),
     c('Fouille d\'anomalie', 1, null, 'Repère ce qui n\'est pas à sa place dans une époque.', 'Peut fouiller une anomalie (1 minute de RP) et recevoir la carte indice associée.'),
@@ -37,9 +44,125 @@ function competencesDeDepart() {
   ];
 }
 
+// Petit générateur pseudo-aléatoire : les mêmes 50 joueurs à chaque réinitialisation
+function aleatoire(graine) {
+  let x = graine;
+  return () => {
+    x = (x * 1103515245 + 12345) % 2147483648;
+    return x / 2147483648;
+  };
+}
+
+const sansAccent = (t) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const PRENOMS = ['Léo', 'Emma', 'Hugo', 'Jade', 'Louis', 'Louise', 'Gabriel', 'Alice', 'Raphaël', 'Lina', 'Arthur', 'Rose', 'Jules', 'Mia',
+  'Adam', 'Anna', 'Lucas', 'Julia', 'Nathan', 'Inès', 'Tom', 'Zoé', 'Noah', 'Léna', 'Sacha', 'Camille', 'Maël', 'Eva', 'Théo', 'Manon'];
+const NOMS = ['Bernard', 'Dubois', 'Thomas', 'Robert', 'Richard', 'Petit', 'Durand', 'Leroux', 'Moreau', 'Simon', 'Laurent', 'Lefebvre',
+  'Michel', 'Garcia', 'David', 'Bertrand', 'Roux', 'Vincent', 'Fournier', 'Morel', 'Girard', 'André', 'Mercier', 'Blanc', 'Guerin'];
+const PERSOS = ['Ilan Varek', 'Mira Solen', 'Oskar Fenn', 'Talia Morn', 'Edern Kast', 'Selma Rauh', 'Corentin Vale', 'Ysé Marlow', 'Bran Ostar',
+  'Lune Achard', 'Kaël Dumont', 'Nora Vesk', 'Aubin Thorel', 'Sixtine Grael', 'Milo Faure', 'Iona Brecq', 'Pavel Strand', 'Elsa Novak'];
+const ANCRES = ['Une boussole fêlée', 'Un ticket de métro de 1987', 'Une alliance gravée', 'Une photo de famille déchirée', 'Un sablier vide',
+  'Un carnet à spirale', 'Une clé rouillée', 'Un pendentif en ambre', 'Une cassette audio', 'Une montre sans aiguilles'];
+const CONCEPTS = ['Survivante qui cherche sa sœur disparue', 'Ancien horloger obsédé par les dates', 'Pilleur d\'époques reconverti',
+  'Médecin de campagne déraciné', 'Archiviste qui ne fait confiance à personne'];
+const REGIMES = ['Aucun', 'Aucun', 'Aucun', 'Végétarien', 'Végétalien', 'Sans gluten', 'Sans porc'];
+const SANTE = ['Allergie aux arachides', 'Asthme (ventoline sur moi)', 'Diabète de type 1', 'Allergie au pollen'];
+
+// Choisit des compétences au hasard en respectant archétype, prérequis et budget
+function competencesAuHasard(r, comps, archetypeId, budget) {
+  const dispo = comps.filter((c) => !c.archetype_id || c.archetype_id === archetypeId);
+  const choisies = [];
+  let total = 0;
+  for (let essai = 0; essai < 25; essai++) {
+    const c = dispo[Math.floor(r() * dispo.length)];
+    if (choisies.includes(c.id) || total + c.cout > budget) continue;
+    if (c.prerequis_id && !choisies.includes(c.prerequis_id)) continue;
+    choisies.push(c.id);
+    total += c.cout;
+  }
+  return choisies;
+}
+
+function cinquanteJoueurs(comps, orgas, mjplus) {
+  const r = aleatoire(42);
+  const pick = (t) => t[Math.floor(r() * t.length)];
+  const nb = (n) => String(10 + Math.floor(r() * 90)).slice(0, n || 2);
+  const naissance = (min, max) => new Date(Date.now() - (min + r() * (max - min)) * 365.25 * 86400000).toISOString().slice(0, 10);
+  const out = { users: [], profiles: [], personnages: [], bg_fichiers: [], referents: [], secrets_mj: [], taches_faites: [] };
+  for (let i = 1; i <= 50; i++) {
+    const jid = `demo-j${String(i).padStart(2, '0')}`;
+    const prenom = pick(PRENOMS);
+    const nom = pick(NOMS);
+    const email = sansAccent(`${prenom}.${nom}${i}@demo.fr`);
+    const complet = r() < 0.8;
+    const valideInscr = complet && r() < 0.65;
+    const ilya = new Date(Date.now() - r() * 60 * 86400000).toISOString();
+    const referent = orgas[i % orgas.length];
+    out.users.push({ id: jid, email, password: 'demo', last_sign_in_at: r() < 0.8 ? ilya : null });
+    out.profiles.push({
+      id: jid, email, role: 'joueur', prenom, nom, created_at: ilya,
+      ...(complet ? {
+        date_naissance: naissance(16, 55), telephone: `06 ${nb()} ${nb()} ${nb()} ${nb()}`,
+        urgence_nom: `${pick(PRENOMS)} ${nom} (${pick(['mère', 'père', 'conjoint·e', 'sœur', 'frère', 'ami·e'])})`,
+        urgence_telephone: `07 ${nb()} ${nb()} ${nb()} ${nb()}`,
+        regime: pick(REGIMES), sante: r() < 0.2 ? pick(SANTE) : '',
+        discord: r() < 0.7 ? `${sansAccent(prenom)}_${i}` : '',
+      } : {}),
+      ...(valideInscr ? { inscription_valide_le: ilya, inscription_valide_par: mjplus } : {}),
+    });
+    // 1 joueur sur 10 n'a pas encore de MJ référent
+    const aUnReferent = r() > 0.1;
+    if (aUnReferent) out.referents.push({ joueur_id: jid, mj_id: referent });
+    const tirage = r();
+    if (tirage > 0.15) {
+      const archetypeId = r() < 0.8 ? pick([GUIDE, GENEA]) : null;
+      const statut = tirage < 0.35 ? 'brouillon' : tirage < 0.7 ? 'soumis' : 'valide';
+      const refOk = aUnReferent && (statut === 'valide' || (statut === 'soumis' && r() < 0.4));
+      const depasse = statut !== 'brouillon' && r() < 0.08;
+      out.personnages.push({
+        id: `perso-${jid}`, joueur_id: jid, nom: pick(PERSOS), archetype_id: archetypeId,
+        concept: pick(CONCEPTS), ancre: pick(ANCRES), description: '',
+        competences: competencesAuHasard(r, comps, archetypeId, depasse ? 13 : 10),
+        statut: statut === 'valide' && !refOk ? 'soumis' : statut, updated_at: ilya,
+        ...(refOk ? { valide_referent_le: ilya, valide_referent_par: referent } : {}),
+        ...(statut === 'valide' && refOk ? { valide_mjplus_le: ilya, valide_mjplus_par: mjplus } : {}),
+      });
+      out.secrets_mj.push({
+        joueur_id: jid, annees_vie: 3 + Math.floor(r() * 60), traits_secrets: r() < 0.1 ? 'Est une anomalie temporelle.' : '', notes: '', note_points: null,
+      });
+      if (statut === 'valide' && refOk && r() < 0.8) {
+        out.bg_fichiers.push({
+          id: `bg-${jid}`, joueur_id: jid, nom: `BG - ${prenom} ${nom}.txt`, created_at: ilya,
+          url: fichierTexte(`BG de ${prenom} ${nom}\n\n(Fichier d'exemple du mode démo.)`),
+          valide_referent_le: ilya, valide_referent_par: referent,
+          ...(r() < 0.7 ? { valide_mjplus_le: ilya, valide_mjplus_par: mjplus } : {}),
+        });
+      }
+    }
+    if (r() < 0.3) out.taches_faites.push({ tache_id: 'tache-6', joueur_id: jid, fait_le: ilya });
+  }
+  // une note pour chaque dépassement de points
+  out.personnages.forEach((p) => {
+    const total = p.competences.reduce((t, x) => t + comps.find((c) => c.id === x).cout, 0);
+    if (total > 10) out.secrets_mj.find((x) => x.joueur_id === p.joueur_id).note_points = 'Bonus accordé pour un BG très travaillé.';
+  });
+  return out;
+}
+
 function donneesDeDepart() {
+  const db = donneesDeBase();
+  const orgas = ['demo-mj', 'demo-mjplus', 'demo-mj2', 'demo-mj3'];
+  db.users.push({ id: 'demo-mj2', email: 'nora@demo.fr', password: 'demo' }, { id: 'demo-mj3', email: 'hugo@demo.fr', password: 'demo' });
+  db.profiles.push(
+    { id: 'demo-mj2', email: 'nora@demo.fr', role: 'mj', prenom: 'Nora', nom: 'Petit', created_at: maintenant() },
+    { id: 'demo-mj3', email: 'hugo@demo.fr', role: 'mj', prenom: 'Hugo', nom: 'Lambert', created_at: maintenant() },
+  );
+  const gen = cinquanteJoueurs(db.competences, orgas, 'demo-mjplus');
+  Object.entries(gen).forEach(([k, v]) => { db[k] = (db[k] || []).concat(v); });
+  return db;
+}
+
+function donneesDeBase() {
   const comps = competencesDeDepart();
-  const cid = (nom) => comps.find((x) => x.nom === nom).id;
   const admin = 'demo-admin', mjplus = 'demo-mjplus', mj = 'demo-mj', alice = 'demo-alice', bastien = 'demo-bastien', chloe = 'demo-chloe';
   return {
     evenement: {
@@ -233,7 +356,8 @@ export function create() {
       localStorage.removeItem(CLE_SESSION);
     },
     comptesDemo() {
-      return lireDb().profiles.map((p) => ({ email: p.email, role: p.role, nom: `${p.prenom || ''} ${p.nom || ''}`.trim() }))
+      // les 50 joueurs générés ne sont pas proposés en un clic (connexion possible avec leur email)
+      return lireDb().profiles.filter((p) => !p.id.startsWith('demo-j')).map((p) => ({ email: p.email, role: p.role, nom: `${p.prenom || ''} ${p.nom || ''}`.trim() }))
         .sort((a, b) => (NIVEAU[b.role] - NIVEAU[a.role]));
     },
 
@@ -318,6 +442,29 @@ export function create() {
       p.inscription_valide_par = oui ? moi().id : null;
       ecrireDb(db);
     },
+    // ----- Photo de profil -----
+    async uploadPhoto(joueurId, blob) {
+      if (joueurId !== moi()?.id) exigerMjPlus();
+      const url = await lireFichier(blob);
+      const db = lireDb();
+      db.profiles.find((p) => p.id === joueurId).photo_url = url;
+      ecrireDb(db);
+    },
+    async deletePhoto(joueurId) {
+      if (joueurId !== moi()?.id) exigerMjPlus();
+      const db = lireDb();
+      delete db.profiles.find((p) => p.id === joueurId).photo_url;
+      ecrireDb(db);
+    },
+    async photoUrls(profils) {
+      const db = lireDb();
+      const r = {};
+      profils.forEach((p) => {
+        const x = db.profiles.find((y) => y.id === p.id);
+        if (x?.photo_url && (x.id === moi()?.id || niveau() >= 1)) r[x.id] = x.photo_url;
+      });
+      return r;
+    },
     async listReferents() {
       const db = lireDb();
       return copie((db.referents || []).filter((r) => r.joueur_id === moi()?.id || r.mj_id === moi()?.id || niveau() >= 2));
@@ -382,6 +529,10 @@ export function create() {
         const choisies = [...new Set(d.competences || [])].map((cid) => db.competences.find((c) => c.id === cid));
         if (choisies.some((c) => !c || (c.archetype_id && c.archetype_id !== arch))) {
           throw new Error('Une compétence choisie n\'est pas disponible pour votre archétype.');
+        }
+        const ids = new Set(choisies.map((c) => c.id));
+        if (choisies.some((c) => c.prerequis_id && !ids.has(c.prerequis_id))) {
+          throw new Error('Une compétence choisie demande une compétence préalable que vous n\'avez pas.');
         }
         const total = choisies.reduce((t, c) => t + c.cout, 0);
         const budget = db.evenement.points_competences ?? 10;

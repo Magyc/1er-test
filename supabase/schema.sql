@@ -17,12 +17,14 @@
 create table if not exists public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
   role text not null default 'joueur',
+  photo_chemin text,
   prenom text,
   nom text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
 
+alter table public.profiles add column if not exists photo_chemin text;
 alter table public.profiles drop constraint if exists profiles_role_check;
 alter table public.profiles add constraint profiles_role_check
   check (role in ('joueur', 'mj', 'mjplus', 'admin'));
@@ -277,6 +279,8 @@ create table if not exists public.competences (
   created_at timestamptz not null default now()
 );
 
+alter table public.competences add column if not exists prerequis_id uuid references public.competences(id) on delete set null;
+
 alter table public.archetypes enable row level security;
 alter table public.competences enable row level security;
 
@@ -314,6 +318,9 @@ begin
       ('Écho du futur', 4, guide, 'Entrevoit un fragment de ce qui va arriver.', 'Une fois par GN, reçoit d''un orga un fragment de futur. Coûte beaucoup d''années de vie.'),
       ('Lecture de lignée', 3, genea, 'Sait croiser les indices généalogiques.', 'En réunissant les 3 cartes d''un trio (joueur, ascendant, position), peut placer un ascendant dans l''arbre d''un PJ.'),
       ('Ancrage de lignée', 4, genea, 'Peut sceller une lignée complète sur la fresque.', 'Une fois un arbre complété, le reporte sur la fresque : ses ascendants primordiaux sont protégés. Coûte des années de vie.');
+    -- quelques prérequis d'exemple
+    update public.competences c set prerequis_id = p.id from public.competences p
+      where (c.nom, p.nom) in (('Mémoire tenace', 'Premiers secours'), ('Écho du futur', 'Vision du passé'), ('Ancrage de lignée', 'Lecture de lignée'));
   end if;
 end $$;
 
@@ -418,6 +425,13 @@ begin
     where c.id = any(ids) and (c.archetype_id is null or c.archetype_id = new.archetype_id);
   if joueur and nb_ok <> coalesce(array_length(ids, 1), 0) then
     raise exception 'Une compétence choisie n''est pas disponible pour votre archétype';
+  end if;
+  -- prérequis : chaque compétence qui en demande une autre doit l'avoir avec elle
+  if exists (
+    select 1 from public.competences c
+    where c.id = any(ids) and c.prerequis_id is not null and not (c.prerequis_id = any(ids))
+  ) then
+    raise exception 'Une compétence choisie demande une compétence préalable que vous n''avez pas';
   end if;
   select coalesce(points_competences, 10) into budget from public.evenement where id = 1;
   if total > coalesce(budget, 10) and not public.is_mjplus() then
@@ -693,6 +707,29 @@ drop policy if exists "equipe: gestion MJ+" on public.equipe;
 create policy "equipe: lecture publique" on public.equipe for select using (true);
 create policy "equipe: gestion MJ+" on public.equipe
   for all using (public.is_mjplus()) with check (public.is_mjplus());
+
+-- ---------- Photos de profil (facultatives) ----------
+-- Rangées par joueur (<id>/photo.jpg), visibles par la personne et les MJ qui la gèrent
+insert into storage.buckets (id, name, public) values ('photos', 'photos', false) on conflict (id) do nothing;
+
+drop policy if exists "photos: lecture" on storage.objects;
+drop policy if exists "photos: ajout" on storage.objects;
+drop policy if exists "photos: suppression" on storage.objects;
+create policy "photos: lecture" on storage.objects
+  for select using (
+    bucket_id = 'photos'
+    and ((storage.foldername(name))[1] = auth.uid()::text or public.is_staff())
+  );
+create policy "photos: ajout" on storage.objects
+  for insert with check (
+    bucket_id = 'photos'
+    and ((storage.foldername(name))[1] = auth.uid()::text or public.is_mjplus())
+  );
+create policy "photos: suppression" on storage.objects
+  for delete using (
+    bucket_id = 'photos'
+    and ((storage.foldername(name))[1] = auth.uid()::text or public.is_mjplus())
+  );
 
 -- ---------- Outils administrateur ----------
 -- Liste des comptes avec email, confirmation et dernière connexion

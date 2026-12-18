@@ -12,6 +12,7 @@ Site web du GN : présentation publique, espace joueurs et espace MJ.
 - date de l'événement et **liste de tâches** avec échéances et compte à rebours (certaines se cochent toutes seules, d'autres sont cochées par le joueur) ;
 - communications des MJ ;
 - profil (nom, prénom, téléphone, contact d'urgence, régime, infos médicales…) ;
+- photo de profil facultative (réduite automatiquement) ;
 - fiche de personnage (concept, ancre temporelle, histoire) et **choix des compétences** avec un budget de points (10 par défaut), puis envoi aux MJ ;
 - l'archétype est attribué par les MJ ; une fois la fiche validée (« Fiche PJ validée »), elle est verrouillée pour le joueur ;
 - téléchargement de son BG ;
@@ -54,7 +55,7 @@ Ces règles sont appliquées par la base de données elle-même (Supabase), pas 
 
 ## Essayer tout de suite : le mode démo
 
-Tant que `js/config.js` est vide, le site tourne en **mode démo** : des données fictives sont enregistrées dans votre navigateur uniquement. Sur la page de connexion, des boutons permettent de se connecter en un clic comme admin, MJ+, MJ ou joueur (mot de passe : `demo`).
+Tant que `js/config.js` est vide, le site tourne en **mode démo** : des données fictives sont enregistrées dans votre navigateur uniquement. Sur la page de connexion, des boutons permettent de se connecter en un clic comme admin, MJ+, MJ ou joueur (mot de passe : `demo`). La démo contient aussi 50 joueurs fictifs (profils plus ou moins complets, fiches à différents stades, BG, dépassements de points…) pour tester le site avec du monde.
 
 Pour l'ouvrir sur votre ordinateur, dans le dossier du site :
 

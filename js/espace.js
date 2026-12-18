@@ -1,10 +1,10 @@
 // Espace connecté : joueurs et MJ.
-import { getApi } from './api.js?v=7';
+import { getApi } from './api.js?v=8';
 import {
   esc, fmtDateCourte, datesEvenement, compteARebours, joursAvant, texteEnParagraphes, toast, action,
   lireFormulaire, bandeauDemo, champsProfilHtml, profilComplet, nomComplet,
-  badgeStatut, STATUTS_PERSO, age, boutonsFichierHtml, brancherBoutonsFichier, ROLES, niveauRole, badgeRole, carteMembreHtml,
-} from './ui.js?v=7';
+  badgeStatut, STATUTS_PERSO, age, boutonsFichierHtml, brancherBoutonsFichier, ROLES, niveauRole, badgeRole, carteMembreHtml, redimensionnerImage, avatarHtml,
+} from './ui.js?v=8';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -106,7 +106,8 @@ document.getElementById('deconnexion').onclick = async () => {
 
 async function rafraichirSession() {
   session = await api.getSession();
-  document.getElementById('qui').innerHTML = `${esc(nomComplet(moi()))}${badgeRole(moi().role) ? ' ' + badgeRole(moi().role) : ''}`;
+  const urls = await api.photoUrls([moi()]).catch(() => ({}));
+  document.getElementById('qui').innerHTML = `${avatarHtml(urls[moi().id], nomComplet(moi()))} ${esc(nomComplet(moi()))}${badgeRole(moi().role) ? ' ' + badgeRole(moi().role) : ''}`;
 }
 
 // ---------------------------------------------------------------------
@@ -208,10 +209,21 @@ function listeAnnoncesHtml(annonces, supprimable) {
 async function vueProfil() {
   await rafraichirSession();
   const p = moi();
+  const photo = (await api.photoUrls([p]))[p.id];
   vue.innerHTML = `
     <h1>Mon profil</h1>
     ${estMj() ? '' : `<p>Inscription : ${p.inscription_valide_le ? '<span class="badge badge-valide">Validée ✔</span>' : '<span class="badge badge-soumis">En attente de validation par un MJ+</span>'}</p>`}
     <p class="aide">Ces informations ne sont visibles que par vous et les MJ+. Les champs marqués <span class="requis">*</span> sont obligatoires.${estMj() ? '' : ' Toute modification remet votre inscription en attente de validation.'}</p>
+    <section class="carte bloc-photo">
+      ${avatarHtml(photo, nomComplet(p), 'grand')}
+      <div>
+        <h2>Photo de profil <small class="aide">(facultative)</small></h2>
+        <p class="aide">Elle aide les MJ à vous reconnaître. Visible uniquement par vous et les organisateurs.</p>
+        <label class="bouton bouton-secondaire bouton-petit" for="photo-fichier">${photo ? 'Changer la photo' : 'Ajouter une photo'}</label>
+        <input id="photo-fichier" type="file" accept="image/*" hidden>
+        ${photo ? '<button type="button" class="lien lien-danger" id="photo-suppr">Supprimer</button>' : ''}
+      </div>
+    </section>
     <form id="form-profil" class="formulaire grille carte">
       <div class="champ pleine"><label>Email du compte</label><input value="${esc(p.email)}" disabled></div>
       ${champsProfilHtml(p)}
@@ -225,6 +237,18 @@ async function vueProfil() {
       await vueProfil();
     }, 'Profil enregistré.');
   };
+  const champPhoto = document.getElementById('photo-fichier');
+  champPhoto.onchange = () => {
+    if (!champPhoto.files[0]) return;
+    action(null, async () => {
+      await api.uploadPhoto(p.id, await redimensionnerImage(champPhoto.files[0]));
+      await vueProfil();
+    }, 'Photo enregistrée.');
+  };
+  const supprPhoto = document.getElementById('photo-suppr');
+  if (supprPhoto) {
+    supprPhoto.onclick = () => action(supprPhoto, async () => { await api.deletePhoto(p.id); await vueProfil(); }, 'Photo supprimée.');
+  }
 }
 
 function champsPersoHtml(perso, lectureSeule) {
@@ -247,13 +271,15 @@ async function chargerReglesCompetences() {
 
 const nomArchetype = (archetypes, aid) => archetypes.find((a) => a.id === aid)?.nom || '';
 
-function competenceHtml(c, coche, lectureSeule) {
+function competenceHtml(c, coche, lectureSeule, comps) {
+  const prerequis = c.prerequis_id ? comps.find((x) => x.id === c.prerequis_id) : null;
   return `<label class="competence${coche ? ' choisie' : ''}">
-    <input type="checkbox" data-comp="${esc(c.id)}" data-cout="${c.cout}"${coche ? ' checked' : ''}${lectureSeule ? ' disabled' : ''}>
+    <input type="checkbox" data-comp="${esc(c.id)}" data-cout="${c.cout}"${prerequis ? ` data-prereq="${esc(prerequis.id)}"` : ''}${coche ? ' checked' : ''}${lectureSeule ? ' disabled' : ''}>
     <span class="competence-corps">
       <span class="competence-titre"><strong>${esc(c.nom)}</strong><span class="cout">${c.cout} pt${c.cout > 1 ? 's' : ''}</span></span>
       ${c.description ? `<span class="competence-desc">${esc(c.description)}</span>` : ''}
       ${c.effet ? `<span class="competence-effet"><em>Effet :</em> ${esc(c.effet)}</span>` : ''}
+      ${prerequis ? `<span class="competence-prereq">🔗 Nécessite : ${esc(prerequis.nom)}</span>` : ''}
     </span>
   </label>`;
 }
@@ -270,13 +296,21 @@ function rendreCompetences(zone, regles, archetypeId, choisies, { lectureSeule =
     <div class="points" aria-live="polite">Points utilisés : <strong data-utilises>0</strong> / ${budget}
       <span class="points-reste" data-reste></span></div>
     <h3>Compétences générales</h3>
-    <div class="competences">${generales.map((c) => competenceHtml(c, coches.has(c.id), lectureSeule)).join('') || '<p class="vide">Aucune.</p>'}</div>
+    <div class="competences">${generales.map((c) => competenceHtml(c, coches.has(c.id), lectureSeule, comps)).join('') || '<p class="vide">Aucune.</p>'}</div>
     ${archetype ? `<h3>Compétences de ${esc(archetype.nom)}</h3>
-      <div class="competences">${speciales.map((c) => competenceHtml(c, coches.has(c.id), lectureSeule)).join('') || '<p class="vide">Aucune pour l\'instant.</p>'}</div>`
+      <div class="competences">${speciales.map((c) => competenceHtml(c, coches.has(c.id), lectureSeule, comps)).join('') || '<p class="vide">Aucune pour l\'instant.</p>'}</div>`
     : '<p class="encart encart-discret">Les compétences d\'archétype apparaîtront quand les MJ auront attribué un archétype.</p>'}`;
 
   const cases = [...zone.querySelectorAll('[data-comp]')];
+  const parId = Object.fromEntries(cases.map((x) => [x.dataset.comp, x]));
+  const prerequisOk = (x) => !x.dataset.prereq || parId[x.dataset.prereq]?.checked;
   const maj = () => {
+    // décocher en cascade ce qui n'a plus sa compétence préalable
+    let change = true;
+    while (change) {
+      change = false;
+      cases.forEach((x) => { if (x.checked && !prerequisOk(x)) { x.checked = false; change = true; } });
+    }
     const total = cases.filter((x) => x.checked).reduce((t, x) => t + Number(x.dataset.cout), 0);
     const reste = budget - total;
     zone.querySelector('[data-utilises]').textContent = total;
@@ -285,7 +319,8 @@ function rendreCompetences(zone, regles, archetypeId, choisies, { lectureSeule =
     zone.querySelector('.points').classList.toggle('depasse', reste < 0);
     cases.forEach((x) => {
       x.closest('.competence').classList.toggle('choisie', x.checked);
-      if (!lectureSeule && limiter) x.disabled = !x.checked && Number(x.dataset.cout) > reste;
+      if (!lectureSeule) x.disabled = !x.checked && (!prerequisOk(x) || (limiter && Number(x.dataset.cout) > reste));
+      x.closest('.competence').classList.toggle('bloquee', !x.checked && !prerequisOk(x));
     });
   };
   cases.forEach((x) => { x.onchange = maj; });
@@ -498,6 +533,7 @@ async function vueJoueurs() {
   const { profils, joueurs, budget } = await chargerTout();
   const mjs = profils.filter((p) => p.role !== 'joueur');
   const plus = estMjPlus();
+  const photos = await api.photoUrls(joueurs).catch(() => ({}));
   vue.innerHTML = `
     <h1>${plus ? 'Joueurs' : 'Mes joueurs'} <span class="compteur">${joueurs.length}</span></h1>
     ${plus ? '' : '<p class="aide">Vous voyez les joueurs dont vous êtes MJ référent. Les MJ+ attribuent les joueurs aux MJ. Les coordonnées et infos personnelles sont réservées aux MJ+.</p>'}
@@ -540,7 +576,7 @@ async function vueJoueurs() {
       && (!f || [nomComplet(j), j.email, j.perso?.nom, j.perso?.archetype, ...j.referents.map(nomComplet)].join(' ').toLowerCase().includes(f)));
     tbody.innerHTML = liste.length ? liste.map((j) => `
       <tr>
-        <td><a href="#joueur/${encodeURIComponent(j.id)}">${esc(nomComplet(j))}</a></td>
+        <td><a class="nom-avatar" href="#joueur/${encodeURIComponent(j.id)}">${avatarHtml(photos[j.id], nomComplet(j))} ${esc(nomComplet(j))}</a></td>
         ${plus ? `<td>${esc(j.email)}<br><small>${esc(j.telephone || '')}${j.discord ? ` · Discord : ${esc(j.discord)}` : ''}</small></td>
         <td>${j.inscription_valide_le ? '<span class="badge badge-valide">Validée</span>'
     : profilComplet(j) ? '<span class="badge badge-soumis">À valider</span>' : '<span class="badge badge-brouillon">Incomplète</span>'}</td>` : ''}
@@ -598,6 +634,7 @@ async function vueFicheJoueur(id) {
   }
   const plus = estMjPlus();
   const voirInfos = plus && p.infos_visibles;
+  const photo = (await api.photoUrls([p]))[p.id];
   const refIds = referents.filter((r) => r.joueur_id === id).map((r) => r.mj_id);
   const refs = refIds.map((rid) => orgas.find((o) => o.id === rid)).filter(Boolean);
   const jeSuisReferent = refIds.includes(moi().id);
@@ -606,7 +643,7 @@ async function vueFicheJoueur(id) {
 
   vue.innerHTML = `
     <p><a href="#joueurs">← ${plus ? 'Tous les joueurs' : 'Mes joueurs'}</a></p>
-    <h1>${esc(nomComplet(p))} ${badgeRole(p.role)}</h1>
+    <h1 class="titre-avatar">${avatarHtml(photo, nomComplet(p), 'moyen')} ${esc(nomComplet(p))} ${badgeRole(p.role)}</h1>
     <p class="aide">${voirInfos ? esc(p.email) + ' · ' : ''}inscrit le ${esc(fmtDateCourte(p.created_at))}</p>
 
     ${p.role === 'joueur' ? `
@@ -976,6 +1013,9 @@ async function vueCompetences() {
         <div class="champ"><label for="c-nom">Nom</label><input id="c-nom" name="nom" required></div>
         <div class="champ"><label for="c-cout">Coût (points)</label><input id="c-cout" name="cout" type="number" min="0" value="1" required></div>
         <div class="champ"><label for="c-arch">Réservée à</label><select id="c-arch" name="archetype_id">${optionsArch(null)}</select></div>
+        <div class="champ"><label for="c-prereq">Compétence préalable (facultatif)</label>
+          <select id="c-prereq" name="prerequis_id"><option value="">— Aucune —</option>${comps.map((c) => `<option value="${esc(c.id)}">${esc(c.nom)}</option>`).join('')}</select>
+          <small>Le joueur devra d'abord avoir cette compétence.</small></div>
         <div class="champ pleine"><label for="c-desc">Description</label><textarea id="c-desc" name="description" rows="2"></textarea></div>
         <div class="champ pleine"><label for="c-effet">Effet en jeu</label><textarea id="c-effet" name="effet" rows="2"></textarea></div>
         <div class="actions pleine"><button type="button" class="bouton bouton-secondaire" id="annuler-comp" hidden>Annuler</button><button class="bouton" type="submit">Enregistrer la compétence</button></div>
@@ -991,7 +1031,7 @@ async function vueCompetences() {
         <tbody>${liste.map((c) => `<tr>
           <td><strong>${esc(c.nom)}</strong></td>
           <td><span class="cout">${c.cout} pt${c.cout > 1 ? 's' : ''}</span></td>
-          <td>${esc(c.description || '')}${c.effet ? `<br><small><em>Effet :</em> ${esc(c.effet)}</small>` : ''}</td>
+          <td>${esc(c.description || '')}${c.effet ? `<br><small><em>Effet :</em> ${esc(c.effet)}</small>` : ''}${c.prerequis_id ? `<br><small class="competence-prereq">🔗 Nécessite : ${esc(comps.find((x) => x.id === c.prerequis_id)?.nom || '?')}</small>` : ''}</td>
           ${gere ? `<td class="actions-ligne"><button type="button" class="lien" data-modif="${esc(c.id)}">Modifier</button><button type="button" class="lien lien-danger" data-suppr-comp="${esc(c.id)}">Supprimer</button></td>` : ''}
         </tr>`).join('') || `<tr><td colspan="${gere ? 4 : 3}" class="vide">Aucune compétence.</td></tr>`}</tbody>
       </table></div>
@@ -1034,6 +1074,14 @@ async function vueCompetences() {
     d.cout = Number(d.cout || 0);
     if (d.cid) d.id = d.cid;
     delete d.cid;
+    // éviter les boucles (A demande B qui demande A)
+    let suivant = d.prerequis_id;
+    const vus = new Set([d.id]);
+    while (suivant) {
+      if (vus.has(suivant)) { toast('Ce prérequis crée une boucle entre compétences.', 'erreur'); return; }
+      vus.add(suivant);
+      suivant = comps.find((x) => x.id === suivant)?.prerequis_id;
+    }
     action(e.submitter, async () => { await api.saveCompetence(d); await vueCompetences(); }, 'Compétence enregistrée.');
   };
   vue.querySelectorAll('[data-modif]').forEach((b) => {
@@ -1043,6 +1091,7 @@ async function vueCompetences() {
       formComp.nom.value = c.nom;
       formComp.cout.value = c.cout;
       formComp.archetype_id.value = c.archetype_id || '';
+      formComp.prerequis_id.value = c.prerequis_id || '';
       formComp.description.value = c.description || '';
       formComp.effet.value = c.effet || '';
       titreForm.textContent = `Modifier « ${c.nom} »`;

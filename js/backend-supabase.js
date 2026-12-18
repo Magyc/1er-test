@@ -131,6 +131,28 @@ export async function create(url, key) {
         valide_le: oui ? new Date().toISOString() : null, valide_par: oui ? await uid() : null,
       }).eq('id', joueurId));
     },
+    // ----- Photo de profil -----
+    async uploadPhoto(joueurId, blob) {
+      const ancien = check(await sb.from('profiles').select('photo_chemin').eq('id', joueurId).single()).photo_chemin;
+      const chemin = `${joueurId}/${Date.now()}.jpg`;
+      check(await sb.storage.from('photos').upload(chemin, blob, { contentType: 'image/jpeg' }));
+      check(await sb.from('profiles').update({ photo_chemin: chemin }).eq('id', joueurId));
+      if (ancien) await sb.storage.from('photos').remove([ancien]);
+    },
+    async deletePhoto(joueurId) {
+      const ancien = check(await sb.from('profiles').select('photo_chemin').eq('id', joueurId).single()).photo_chemin;
+      check(await sb.from('profiles').update({ photo_chemin: null }).eq('id', joueurId));
+      if (ancien) await sb.storage.from('photos').remove([ancien]);
+    },
+    // Renvoie { id du profil: adresse de la photo } pour une liste de profils
+    async photoUrls(profils) {
+      const avec = profils.filter((p) => p.photo_chemin);
+      if (!avec.length) return {};
+      const liens = check(await sb.storage.from('photos').createSignedUrls(avec.map((p) => p.photo_chemin), 3600));
+      const r = {};
+      avec.forEach((p, i) => { if (liens[i]?.signedUrl) r[p.id] = liens[i].signedUrl; });
+      return r;
+    },
     async listReferents() {
       return check(await sb.from('referents').select('*'));
     },
