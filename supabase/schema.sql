@@ -833,6 +833,19 @@ create policy "equipe: lecture" on public.equipe for select using (public.gn_vis
 create policy "equipe: gestion MJ+" on public.equipe
   for all using (public.is_mjplus(gn_id)) with check (public.is_mjplus(gn_id));
 
+-- ---------- Index : chaque page lit les données d'un seul GN ----------
+create index if not exists annonces_gn on public.annonces(gn_id, created_at desc);
+create index if not exists competences_gn on public.competences(gn_id);
+create index if not exists bg_fichiers_gn on public.bg_fichiers(gn_id, joueur_id);
+create index if not exists bg_fichiers_joueur on public.bg_fichiers(joueur_id);
+create index if not exists documents_gn on public.documents(gn_id);
+create index if not exists mj_fichiers_gn on public.mj_fichiers(gn_id);
+create index if not exists taches_gn on public.taches(gn_id);
+create index if not exists taches_faites_gn on public.taches_faites(gn_id);
+create index if not exists equipe_gn on public.equipe(gn_id);
+create index if not exists referents_mj on public.referents(mj_id);
+create index if not exists personnages_joueur on public.personnages(joueur_id);
+
 -- ---------- Espaces de fichiers (Storage) ----------
 -- Chaque fichier est rangé dans le dossier de son GN : <id du GN>/...
 insert into storage.buckets (id, name, public) values ('bg', 'bg', false) on conflict (id) do nothing;

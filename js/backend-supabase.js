@@ -51,12 +51,15 @@ function fusion(profil, coord, part) {
   };
 }
 
+// Limite d'un fichier sur l'offre gratuite de Supabase
+const TAILLE_MAX = 50 * 1024 * 1024;
+
 function pageDuSite(page) {
   return location.origin + location.pathname.replace(/[^/]*$/, page);
 }
 
 export async function create(url, key) {
-  const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
+  const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/+esm');
   const sb = createClient(url, key);
   const uid = async () => (await sb.auth.getSession()).data.session?.user.id;
   // GN courant : choisi après la connexion, gardé dans le navigateur
@@ -67,6 +70,21 @@ export async function create(url, key) {
   const G = () => {
     if (!gn) throw new Error('Aucun GN choisi.');
     return gn;
+  };
+  // Le GN affiché est relu plusieurs fois par page : on le garde en mémoire
+  // jusqu'à ce qu'il change (choix d'un autre GN, modification).
+  let evCache = null;
+  const oublierEvent = () => { evCache = null; };
+  // Dépose un fichier puis enregistre sa ligne ; si l'enregistrement échoue, on retire le fichier
+  const deposer = async (bucket, chemin, fichier, enregistrer, options) => {
+    if (fichier.size > TAILLE_MAX) throw new Error('Fichier trop lourd : 50 Mo maximum.');
+    check(await sb.storage.from(bucket).upload(chemin, fichier, options));
+    try {
+      await enregistrer();
+    } catch (e) {
+      await sb.storage.from(bucket).remove([chemin]);
+      throw e;
+    }
   };
   const validation = async (type, oui) => ({
     [`valide_${type}_le`]: oui ? new Date().toISOString() : null,
@@ -114,6 +132,7 @@ export async function create(url, key) {
       return gn;
     },
     choisirGn(id) {
+      if ((id || null) !== gn) oublierEvent();
       gn = id || null;
       if (gn) localStorage.setItem(CLE_GN, gn);
       else localStorage.removeItem(CLE_GN);
@@ -152,19 +171,27 @@ export async function create(url, key) {
     },
     // GN courant ; sur les pages publiques sans GN choisi : le premier GN publié
     async getEvent() {
-      if (gn) {
-        const x = check(await sb.from('gns').select('*').eq('id', gn).maybeSingle());
-        if (x) return avecImages(x);
-      }
-      const premier = check(await sb.from('gns').select('*').eq('statut', 'publie').order('date_debut', { nullsFirst: false }).limit(1));
-      return avecImages(premier[0]) || {};
+      if (evCache && evCache.gn === gn) return { ...(await evCache.promesse) };
+      const promesse = (async () => {
+        if (gn) {
+          const x = check(await sb.from('gns').select('*').eq('id', gn).maybeSingle());
+          if (x) return avecImages(x);
+        }
+        const premier = check(await sb.from('gns').select('*').eq('statut', 'publie').order('date_debut', { nullsFirst: false }).limit(1));
+        return avecImages(premier[0]) || {};
+      })();
+      evCache = { gn, promesse };
+      promesse.catch(oublierEvent);
+      return { ...(await promesse) };
     },
     async saveEvent(d) {
       const { logo_url, banniere_url, ...champs } = d;
+      oublierEvent();
       check(await sb.from('gns').update(champs).eq('id', G()));
     },
     // Apparence du GN courant ; images : { logo, banniere } (Blob) ou null pour les retirer
     async saveApparence({ accent, ambiance }, images = {}) {
+      oublierEvent();
       const ancien = check(await sb.from('gns').select('logo_chemin, banniere_chemin').eq('id', G()).single());
       const maj = { accent: accent || null, ambiance: ambiance || null };
       const aRetirer = [];
@@ -204,11 +231,9 @@ export async function create(url, key) {
         sb.from('profiles').select('*').in('id', ids).order('nom', { ascending: true, nullsFirst: false }),
         sb.from('coordonnees').select('*').in('id', ids),
       ]);
-      const coords = check(c);
-      return check(p).map((x) => {
-        const r = fusion({ ...x, super_admin: false }, coords.find((y) => y.id === x.id), parts.find((y) => y.user_id === x.id));
-        return r;
-      });
+      const coords = new Map(check(c).map((y) => [y.id, y]));
+      const partDe = new Map(parts.map((y) => [y.user_id, y]));
+      return check(p).map((x) => fusion({ ...x, super_admin: false }, coords.get(x.id), partDe.get(x.id)));
     },
     async getProfile(id) {
       const [p, c, pa] = await Promise.all([
@@ -234,8 +259,7 @@ export async function create(url, key) {
     async uploadPhoto(joueurId, blob) {
       const ancien = check(await sb.from('profiles').select('photo_chemin').eq('id', joueurId).single()).photo_chemin;
       const chemin = `${joueurId}/${Date.now()}.jpg`;
-      check(await sb.storage.from('photos').upload(chemin, blob, { contentType: 'image/jpeg' }));
-      check(await sb.from('profiles').update({ photo_chemin: chemin }).eq('id', joueurId));
+      await deposer('photos', chemin, blob, async () => check(await sb.from('profiles').update({ photo_chemin: chemin }).eq('id', joueurId)), { contentType: 'image/jpeg' });
       if (ancien) await sb.storage.from('photos').remove([ancien]);
     },
     async deletePhoto(joueurId) {
@@ -285,6 +309,7 @@ export async function create(url, key) {
       return g;
     },
     async modifierGn(id, d) {
+      oublierEvent();
       check(await sb.from('gns').update(d).eq('id', id));
     },
     // Supprime un GN et tout son contenu, fichiers compris
@@ -294,6 +319,7 @@ export async function create(url, key) {
         if (chemins.length) check(await sb.storage.from(bucket).remove(chemins));
       }
       check(await sb.from('gns').delete().eq('id', id));
+      oublierEvent();
       if (gn === id) this.choisirGn(null);
     },
     async setSuperAdmin(userId, oui) {
@@ -327,8 +353,7 @@ export async function create(url, key) {
     },
     async uploadBg(joueurId, file) {
       const chemin = `${G()}/${joueurId}/${Date.now()}-${nomDeFichierSur(file.name)}`;
-      check(await sb.storage.from('bg').upload(chemin, file));
-      check(await sb.from('bg_fichiers').insert({ gn_id: G(), joueur_id: joueurId, nom: file.name, chemin }));
+      await deposer('bg', chemin, file, async () => check(await sb.from('bg_fichiers').insert({ gn_id: G(), joueur_id: joueurId, nom: file.name, chemin })));
     },
     async validerBg(item, type, oui) {
       check(await sb.from('bg_fichiers').update(await validation(type, oui)).eq('id', item.id));
@@ -378,8 +403,14 @@ export async function create(url, key) {
     },
 
     async deleteAccount(joueurId) {
-      const bgs = check(await sb.from('bg_fichiers').select('chemin').eq('joueur_id', joueurId));
-      if (bgs.length) check(await sb.storage.from('bg').remove(bgs.map((b) => b.chemin)));
+      const [bgs, profil] = await Promise.all([
+        sb.from('bg_fichiers').select('chemin').eq('joueur_id', joueurId),
+        sb.from('profiles').select('photo_chemin').eq('id', joueurId).maybeSingle(),
+      ]);
+      const chemins = check(bgs).map((b) => b.chemin);
+      if (chemins.length) check(await sb.storage.from('bg').remove(chemins));
+      const photo = check(profil)?.photo_chemin;
+      if (photo) await sb.storage.from('photos').remove([photo]);
       check(await sb.rpc('supprimer_compte', { cible: joueurId }));
     },
 
@@ -389,8 +420,7 @@ export async function create(url, key) {
     },
     async uploadMjFichier({ categorie, titre, description, auteur, file }) {
       const chemin = `${G()}/${nomDeFichierSur(categorie)}/${Date.now()}-${nomDeFichierSur(file.name)}`;
-      check(await sb.storage.from('mj').upload(chemin, file));
-      check(await sb.from('mj_fichiers').insert({ gn_id: G(), categorie, titre, description, auteur, nom: file.name, chemin }));
+      await deposer('mj', chemin, file, async () => check(await sb.from('mj_fichiers').insert({ gn_id: G(), categorie, titre, description, auteur, nom: file.name, chemin })));
     },
     async deleteMjFichier(item) {
       check(await sb.storage.from('mj').remove([item.chemin]));
@@ -432,12 +462,15 @@ export async function create(url, key) {
     },
     async saveEquipe(d, photo) {
       const { id, photo_url, ...champs } = d;
-      if (photo) {
-        champs.photo_chemin = `${G()}/equipe/${Date.now()}-${nomDeFichierSur(photo.name)}`;
-        check(await sb.storage.from('documents').upload(champs.photo_chemin, photo));
-      }
-      if (id) check(await sb.from('equipe').update(champs).eq('id', id));
-      else check(await sb.from('equipe').insert({ ...champs, gn_id: G() }));
+      const ancienne = photo && id ? check(await sb.from('equipe').select('photo_chemin').eq('id', id).single()).photo_chemin : null;
+      const enregistrer = async () => {
+        if (id) check(await sb.from('equipe').update(champs).eq('id', id));
+        else check(await sb.from('equipe').insert({ ...champs, gn_id: G() }));
+      };
+      if (!photo) return enregistrer();
+      champs.photo_chemin = `${G()}/equipe/${Date.now()}-${nomDeFichierSur(photo.name)}`;
+      await deposer('documents', champs.photo_chemin, photo, enregistrer);
+      if (ancienne) await sb.storage.from('documents').remove([ancienne]);
     },
     async deleteEquipe(item) {
       if (item.photo_chemin) await sb.storage.from('documents').remove([item.photo_chemin]);
@@ -452,8 +485,7 @@ export async function create(url, key) {
     },
     async uploadDocument({ titre, description, file }) {
       const chemin = `${G()}/${Date.now()}-${nomDeFichierSur(file.name)}`;
-      check(await sb.storage.from('documents').upload(chemin, file));
-      check(await sb.from('documents').insert({ gn_id: G(), titre, description, nom: file.name, chemin }));
+      await deposer('documents', chemin, file, async () => check(await sb.from('documents').insert({ gn_id: G(), titre, description, nom: file.name, chemin })));
     },
     async deleteDocument(item) {
       check(await sb.storage.from('documents').remove([item.chemin]));

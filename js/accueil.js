@@ -1,6 +1,6 @@
 // Page d'accueil de La Forge à GN : présentation de l'outil et liste des GN.
-import { getApi } from './api.js?v=18';
-import { esc, datesEvenement, compteARebours, joursAvant, bandeauDemo, toast, ROLES } from './ui.js?v=18';
+import { getApi } from './api.js?v=19';
+import { esc, datesEvenement, compteARebours, joursAvant, bandeauDemo, toast, ROLES } from './ui.js?v=19';
 
 const api = await getApi();
 bandeauDemo(api);

@@ -1,11 +1,11 @@
 // Espace connecté : joueurs et MJ.
-import { getApi } from './api.js?v=18';
+import { getApi } from './api.js?v=19';
 import {
   esc, fmtDateCourte, datesEvenement, compteARebours, joursAvant, texteEnParagraphes, toast, action,
   lireFormulaire, bandeauDemo, champsProfilHtml, profilComplet, nomComplet,
   badgeStatut, STATUTS_PERSO, age, boutonsFichierHtml, brancherBoutonsFichier, ROLES, ROLES_GN, STATUTS_GN, niveauRole, badgeRole, carteMembreHtml, redimensionnerImage, avatarHtml,
   AMBIANCES, MODULES, modulesActifs, appliquerApparence, marqueHtml,
-} from './ui.js?v=18';
+} from './ui.js?v=19';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -237,6 +237,18 @@ async function vueAccueilJoueur() {
   });
 }
 
+// Boutons « Supprimer » d'une liste : demande confirmation, supprime, puis recharge la vue.
+// trouver(valeur de data-suppr) renvoie l'élément ; question(élément) le texte de confirmation.
+function brancherSuppressions(zone, selecteur, { trouver, question, supprimer, recharger, message }) {
+  zone.querySelectorAll(selecteur).forEach((b) => {
+    b.onclick = () => {
+      const item = trouver(b.dataset.suppr);
+      if (!confirm(question(item))) return;
+      action(b, async () => { await supprimer(item); await recharger(); }, message);
+    };
+  });
+}
+
 function listeAnnoncesHtml(annonces, supprimable) {
   if (!annonces.length) return '<p class="vide">Aucune communication pour l\'instant.</p>';
   return annonces.map((a) => `
@@ -463,16 +475,28 @@ async function chargerTout() {
     x.archetype = nomArchetype(regles.archetypes, x.archetype_id);
     x.points = totalPoints(x, regles.comps);
   });
+  // tables rangées par joueur, pour ne pas reparcourir chaque liste pour chaque joueur
+  const parJoueur = (liste) => {
+    const m = new Map();
+    liste.forEach((x) => { if (!m.has(x.joueur_id)) m.set(x.joueur_id, []); m.get(x.joueur_id).push(x); });
+    return m;
+  };
+  const bgDe = parJoueur(bgs);
+  const refsDe = parJoueur(referents);
+  const persoDe = new Map(persos.map((x) => [x.joueur_id, x]));
+  const secretDe = new Map(secrets.map((x) => [x.joueur_id, x]));
+  const orgaDe = new Map(orgas.map((o) => [o.id, o]));
   const joueurs = profils.filter((p) => p.role === 'joueur').map((p) => {
-    const mesBg = bgs.filter((b) => b.joueur_id === p.id);
-    const refs = referents.filter((r) => r.joueur_id === p.id).map((r) => orgas.find((o) => o.id === r.mj_id)).filter(Boolean);
+    const mesBg = bgDe.get(p.id) || [];
+    const nbBgValides = mesBg.filter((b) => b.valide_referent_le && b.valide_mjplus_le).length;
+    const refs = (refsDe.get(p.id) || []).map((r) => orgaDe.get(r.mj_id)).filter(Boolean);
     return {
       ...p,
-      perso: persos.find((x) => x.joueur_id === p.id) || null,
+      perso: persoDe.get(p.id) || null,
       nbBg: mesBg.length,
-      bgAValider: mesBg.filter((b) => !(b.valide_referent_le && b.valide_mjplus_le)).length,
-      nbBgValides: mesBg.filter((b) => b.valide_referent_le && b.valide_mjplus_le).length,
-      secret: secrets.find((x) => x.joueur_id === p.id) || null,
+      bgAValider: mesBg.length - nbBgValides,
+      nbBgValides,
+      secret: secretDe.get(p.id) || null,
       referents: refs,
       jeSuisReferent: refs.some((o) => o.id === moi().id),
     };
@@ -922,12 +946,9 @@ async function vueFicheJoueur(id) {
         await recharger();
       }, b.dataset.oui === '1' ? 'Validation du BG enregistrée.' : 'Validation retirée.');
     });
-    vue.querySelectorAll('#liste-bg [data-suppr]').forEach((b) => {
-      b.onclick = () => {
-        const item = bgs[b.dataset.suppr];
-        if (!confirm(`Supprimer « ${item.nom} » ?`)) return;
-        action(b, async () => { await api.deleteBg(item); await recharger(); }, 'BG supprimé.');
-      };
+    brancherSuppressions(vue, '#liste-bg [data-suppr]', {
+      trouver: (i) => bgs[i], question: (item) => `Supprimer « ${item.nom} » ?`,
+      supprimer: api.deleteBg, recharger, message: 'BG supprimé.',
     });
   }
 }
@@ -949,11 +970,9 @@ async function vueAnnonces() {
     e.preventDefault();
     action(e.submitter, async () => { await api.createAnnonce(lireFormulaire(form)); await vueAnnonces(); }, 'Annonce publiée.');
   };
-  vue.querySelectorAll('[data-suppr]').forEach((b) => {
-    b.onclick = () => {
-      if (!confirm('Supprimer cette annonce ?')) return;
-      action(b, async () => { await api.deleteAnnonce(b.dataset.suppr); await vueAnnonces(); }, 'Annonce supprimée.');
-    };
+  brancherSuppressions(vue, '[data-suppr]', {
+    trouver: (id) => id, question: () => 'Supprimer cette annonce ?',
+    supprimer: api.deleteAnnonce, recharger: vueAnnonces, message: 'Annonce supprimée.',
   });
 }
 
@@ -992,12 +1011,9 @@ async function vueFichiersMj(categorieChoisie) {
     }, 'Document ajouté.');
   };
   brancherBoutonsFichier(vue, liste, api.mjFichierUrl);
-  vue.querySelectorAll('[data-suppr]').forEach((b) => {
-    b.onclick = () => {
-      const item = liste[b.dataset.suppr];
-      if (!confirm(`Supprimer « ${item.titre} » ?`)) return;
-      action(b, async () => { await api.deleteMjFichier(item); await vueFichiersMj(cat); }, 'Document supprimé.');
-    };
+  brancherSuppressions(vue, '[data-suppr]', {
+    trouver: (i) => liste[i], question: (item) => `Supprimer « ${item.titre} » ?`,
+    supprimer: api.deleteMjFichier, recharger: () => vueFichiersMj(cat), message: 'Document supprimé.',
   });
 }
 
@@ -1005,7 +1021,7 @@ async function vueDocuments() {
   const docs = await api.listDocuments();
   vue.innerHTML = `
     <h1>Documents publics</h1>
-    <p class="aide">Ces documents sont visibles par tout le monde sur la page d'accueil du site (règles, guide du joueur…).</p>
+    <p class="aide">Ces documents sont visibles par tout le monde sur la page publique du GN (règles, guide du joueur…).</p>
     <ul class="liste-fichiers">${docs.length ? docs.map((d, i) => `
       <li><div><strong>${esc(d.titre)}</strong>${d.description ? `<p>${esc(d.description)}</p>` : ''}<p class="aide">${esc(d.nom)}</p></div>
       ${boutonsFichierHtml(i, d.nom, { supprimer: estMjPlus() })}</li>`).join('') : '<li class="vide">Aucun document.</li>'}</ul>
@@ -1025,12 +1041,9 @@ async function vueDocuments() {
     }, 'Document publié.');
   };
   brancherBoutonsFichier(vue, docs, api.documentUrl);
-  vue.querySelectorAll('[data-suppr]').forEach((b) => {
-    b.onclick = () => {
-      const item = docs[b.dataset.suppr];
-      if (!confirm(`Supprimer « ${item.titre} » du site ?`)) return;
-      action(b, async () => { await api.deleteDocument(item); await vueDocuments(); }, 'Document supprimé.');
-    };
+  brancherSuppressions(vue, '[data-suppr]', {
+    trouver: (i) => docs[i], question: (item) => `Supprimer « ${item.titre} » du site ?`,
+    supprimer: api.deleteDocument, recharger: vueDocuments, message: 'Document supprimé.',
   });
 }
 
@@ -1327,12 +1340,9 @@ async function vueTaches() {
       document.getElementById('edition-tache').scrollIntoView({ behavior: 'smooth' });
     };
   });
-  vue.querySelectorAll('[data-suppr]').forEach((b) => {
-    b.onclick = () => {
-      const t = taches.find((x) => x.id === b.dataset.suppr);
-      if (!confirm(`Supprimer la tâche « ${t.titre} » ?`)) return;
-      action(b, async () => { await api.deleteTache(t.id); await vueTaches(); }, 'Tâche supprimée.');
-    };
+  brancherSuppressions(vue, '[data-suppr]', {
+    trouver: (id) => taches.find((x) => x.id === id), question: (t) => `Supprimer la tâche « ${t.titre} » ?`,
+    supprimer: (t) => api.deleteTache(t.id), recharger: vueTaches, message: 'Tâche supprimée.',
   });
 }
 
@@ -1383,12 +1393,9 @@ async function vueEquipe() {
       document.getElementById('edition-membre').scrollIntoView({ behavior: 'smooth' });
     };
   });
-  vue.querySelectorAll('[data-suppr]').forEach((b) => {
-    b.onclick = () => {
-      const m = equipe.find((x) => x.id === b.dataset.suppr);
-      if (!confirm(`Retirer « ${m.nom} » de la page équipe ?`)) return;
-      action(b, async () => { await api.deleteEquipe(m); await vueEquipe(); }, 'Membre retiré.');
-    };
+  brancherSuppressions(vue, '[data-suppr]', {
+    trouver: (id) => equipe.find((x) => x.id === id), question: (m) => `Retirer « ${m.nom} » de la page équipe ?`,
+    supprimer: api.deleteEquipe, recharger: vueEquipe, message: 'Membre retiré.',
   });
 }
 
