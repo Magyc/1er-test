@@ -8,6 +8,8 @@ Outil de gestion de GN : présentation publique, espace joueurs et espace MJ, po
 - Chaque personne a **un seul compte** : un profil général (nom, contacts, infos personnelles, photo) et, dans chaque GN où elle participe, son rôle, sa fiche de perso, ses BG, ses tâches et la validation de son inscription.
 - Les rôles **joueur, MJ et MJ+ sont donnés GN par GN** : on peut être MJ+ sur un jeu et joueur sur un autre.
 - Le **super admin** (global) gère tous les comptes, nomme l'équipe orga de chaque GN et a les droits MJ+ partout.
+- **Profil général** (menu La Forge > Mon profil) : identité, contacts, urgence, santé, Discord et photo, saisis une seule fois pour tous les GN. **Mon inscription** (menu du GN) : statut de l'inscription dans ce GN, MJ référents, remarques pour l'orga, quitter le GN.
+- Bouton **« S'inscrire à ce GN »** sur la page de chaque jeu (même sans compte : l'inscription se termine après la création du compte). Un **nombre de places** peut être fixé ; au-delà, les inscriptions passent en **liste d'attente**, et un MJ+ donne une place en validant l'inscription.
 - Après connexion, si l'on participe à plusieurs GN, on choisit son jeu ; le bouton « Changer de jeu » permet aussi de s'inscrire à un autre GN publié.
 - **Page d'accueil** (`index.html`) : présentation de La Forge à GN et liste des GN publiés (à venir et passés).
 - **Page publique d'un GN** : `gn.html?g=<adresse du GN>` (par exemple `?g=chronophages`).

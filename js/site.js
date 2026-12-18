@@ -1,6 +1,6 @@
 // Page publique : présentation du GN et documents de jeu.
-import { getApi } from './api.js?v=14';
-import { esc, datesEvenement, compteARebours, texteEnParagraphes, bandeauDemo, toast, boutonsFichierHtml, brancherBoutonsFichier, niveauRole, gnDeLAdresse } from './ui.js?v=14';
+import { getApi } from './api.js?v=16';
+import { esc, datesEvenement, compteARebours, texteEnParagraphes, bandeauDemo, toast, boutonsFichierHtml, brancherBoutonsFichier, niveauRole, gnDeLAdresse } from './ui.js?v=16';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -22,6 +22,44 @@ try {
   if (session) {
     const lien = document.getElementById('lien-espace');
     lien.textContent = niveauRole(session.profile.role) >= 1 ? 'Espace MJ' : 'Mon espace';
+  }
+
+  // Inscription à ce GN : places restantes, liste d'attente, déjà inscrit
+  if (ev.id && ev.statut === 'publie') {
+    const bouton = document.getElementById('btn-inscription');
+    const info = document.getElementById('hero-places');
+    const nb = await api.nbJoueurs(ev.id);
+    const complet = ev.places_max && nb >= ev.places_max;
+    if (ev.places_max) {
+      info.textContent = complet
+        ? `Complet (${ev.places_max} places) : les nouvelles inscriptions passent en liste d'attente.`
+        : `${ev.places_max - nb} place(s) restante(s) sur ${ev.places_max}`;
+    }
+    const moiDansGn = session ? (await api.listGns()).find((g) => g.id === ev.id) : null;
+    bouton.hidden = false;
+    if (moiDansGn?.inscrit) {
+      bouton.textContent = moiDansGn.mon_role === 'joueur' ? 'Vous êtes inscrit · Mon espace' : 'Vous êtes dans l\'équipe · Mon espace';
+      bouton.onclick = () => { api.choisirGn(ev.id); location.href = 'espace.html'; };
+    } else {
+      bouton.textContent = complet ? 'Rejoindre la liste d\'attente' : 'S\'inscrire à ce GN';
+      bouton.onclick = async () => {
+        if (!session) {
+          // l'inscription se termine après la connexion ou la création du compte
+          localStorage.setItem('forge-inscrire', ev.id);
+          api.choisirGn(ev.id);
+          location.href = `connexion.html?inscription=${encodeURIComponent(ev.nom)}`;
+          return;
+        }
+        if (!confirm(`Vous inscrire comme joueur à ${ev.nom} ? Un MJ+ validera votre inscription.${complet ? ' Le GN est complet : vous serez en liste d\'attente.' : ''}`)) return;
+        try {
+          await api.rejoindreGn(ev.id);
+          api.choisirGn(ev.id);
+          location.href = 'espace.html#inscription';
+        } catch (e) {
+          toast(e.message, 'erreur');
+        }
+      };
+    }
   }
 
   const docs = await api.listDocuments();

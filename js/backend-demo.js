@@ -1,7 +1,7 @@
 // MODE DÉMO : fausses données enregistrées dans le navigateur (localStorage).
 // Sert à essayer le site sans rien configurer. Rien n'est envoyé sur Internet.
 
-const CLE_DB = 'forge-demo-db-v1';
+const CLE_DB = 'forge-demo-db-v2';
 const CLE_GN = 'forge-gn';
 const CLE_SESSION = 'gn-demo-session';
 const TAILLE_MAX = 1.5 * 1024 * 1024; // le navigateur a peu de place en démo
@@ -170,7 +170,7 @@ function versMultiGn(db) {
     delete p.role; delete p.inscription_valide_le; delete p.inscription_valide_par;
   });
   TABLES_GN.forEach((t) => (db[t] || []).forEach((x) => { x.gn_id ||= CHRONO; }));
-  db.gns = [{ ...db.evenement, id: CHRONO, slug: 'chronophages', statut: 'publie' }];
+  db.gns = [{ ...db.evenement, id: CHRONO, slug: 'chronophages', statut: 'publie', places_max: 60 }];
   delete db.evenement;
 }
 
@@ -182,7 +182,7 @@ function autresGn(db) {
   db.gns.push(
     {
       id: BRUMES, slug: 'brumes-arvel', statut: 'publie', nom: 'Les Brumes d\'Arvel', sous_titre: 'GN médiéval-fantastique',
-      date_debut: dansNJours(200), date_fin: dansNJours(202), lieu: 'Forêt de Brocéliande', points_competences: 8,
+      date_debut: dansNJours(200), date_fin: dansNJours(202), lieu: 'Forêt de Brocéliande', points_competences: 8, places_max: 6,
       presentation: 'Le royaume d\'Arvel s\'endort sous une brume qui efface les souvenirs. Chevaliers et herboristes partent à la recherche de sa source.\n\n(GN fictif du mode démo, pour essayer La Forge à GN avec plusieurs jeux.)',
       infos_pratiques: 'Camp médiéval, tentes fournies.',
     },
@@ -208,8 +208,9 @@ function autresGn(db) {
   const part = (user_id, role, valide) => ({ gn_id: BRUMES, user_id, role, created_at: maintenant(), inscription_valide_le: valide ? maintenant() : null, inscription_valide_par: valide ? 'demo-mj' : null });
   db.participations.push(
     part('demo-mj', 'mjplus'), part('demo-mj2', 'mj'),
-    part(alice, 'joueur', true), part(dorian, 'joueur'),
+    { ...part(alice, 'joueur', true), remarques_gn: 'Je viens avec ma tente.' }, part(dorian, 'joueur'),
     part('demo-j01', 'joueur', true), part('demo-j02', 'joueur'), part('demo-j03', 'joueur', true), part('demo-j04', 'joueur'),
+    { ...part('demo-j05', 'joueur'), liste_attente: true, remarques_gn: 'Je peux venir en covoiturage depuis Nantes.' },
     { gn_id: OPUS2, user_id: 'demo-mjplus', role: 'mjplus', created_at: maintenant() },
   );
   db.referents.push(
@@ -407,7 +408,10 @@ export function create() {
   const roleDe = (db, p, g = gn) => (p.super_admin ? 'admin' : participation(db, p.id, g)?.role || null);
   const avecGn = (db, p) => {
     const part = participation(db, p.id);
-    return { ...p, role: roleDe(db, p), inscription_valide_le: part?.inscription_valide_le || null, inscription_valide_par: part?.inscription_valide_par || null };
+    return {
+      ...p, role: roleDe(db, p), inscription_valide_le: part?.inscription_valide_le || null, inscription_valide_par: part?.inscription_valide_par || null,
+      liste_attente: !!part?.liste_attente, remarques_gn: part?.remarques_gn || '', inscrit_le: part?.created_at || null,
+    };
   };
   const moi = () => {
     const p = moiBrut();
@@ -446,7 +450,8 @@ export function create() {
     obj[`valide_${type}_par`] = oui ? moi().id : null;
   };
   const bgVisible = (b) => duGn(b) && (peutGerer(b.joueur_id) || (b.joueur_id === moi()?.id && b.valide_referent_le && b.valide_mjplus_le));
-  const PERSONNEL = ['email', 'date_naissance', 'telephone', 'discord', 'urgence_nom', 'urgence_telephone', 'regime', 'sante', 'remarques', 'inscription_valide_le', 'inscription_valide_par'];
+  const PERSONNEL = ['email', 'date_naissance', 'telephone', 'discord', 'urgence_nom', 'urgence_telephone', 'regime', 'sante', 'remarques'];
+  const nbJoueurs = (db, g) => db.participations.filter((x) => x.gn_id === g && x.role === 'joueur' && !x.liste_attente).length;
   // Comme dans la vraie base : seuls la personne et les MJ+ du GN voient les infos personnelles
   const filtrer = (p) => {
     if (!p) return p;
@@ -549,8 +554,30 @@ export function create() {
       if (!p) throw new Error('Connectez-vous d\'abord.');
       const g = db.gns.find((x) => x.id === gid);
       if (!g || g.statut !== 'publie') throw new Error('Ce GN n\'est pas ouvert aux inscriptions.');
-      if (!participation(db, p.id, gid)) db.participations.push({ gn_id: gid, user_id: p.id, role: 'joueur', created_at: maintenant() });
+      let part = participation(db, p.id, gid);
+      if (!part) {
+        part = { gn_id: gid, user_id: p.id, role: 'joueur', created_at: maintenant(), liste_attente: !!g.places_max && nbJoueurs(db, gid) >= g.places_max };
+        db.participations.push(part);
+      }
       ecrireDb(db);
+      return { liste_attente: !!part.liste_attente };
+    },
+    async quitterGn() {
+      const db = lireDb();
+      const uid = moiBrut()?.id;
+      db.participations = db.participations.filter((x) => !(x.gn_id === G() && x.user_id === uid));
+      ecrireDb(db);
+      this.choisirGn(null);
+    },
+    async saveMaParticipation(d) {
+      const db = lireDb();
+      const part = participation(db, moiBrut()?.id);
+      if (!part) throw new Error('Vous ne participez pas à ce GN.');
+      part.remarques_gn = d.remarques_gn || '';
+      ecrireDb(db);
+    },
+    async nbJoueurs(g) {
+      return nbJoueurs(lireDb(), g);
     },
     // GN courant ; sur les pages publiques sans GN choisi : le premier GN publié
     async getEvent() {
@@ -609,6 +636,7 @@ export function create() {
       if (!part) throw new Error('Cette personne ne participe pas à ce GN.');
       part.inscription_valide_le = oui ? maintenant() : null;
       part.inscription_valide_par = oui ? moi().id : null;
+      if (oui) part.liste_attente = false; // une inscription validée sort de la liste d'attente
       ecrireDb(db);
     },
     // ----- Photo de profil -----
@@ -737,7 +765,7 @@ export function create() {
       if (!p) throw new Error('Profil introuvable.');
       if (pid !== moi()?.id && niveau() < 2) throw new Error('Réservé aux MJ+.');
       const champs = { ...d };
-      ['role', 'super_admin', 'inscription_valide_le', 'inscription_valide_par', 'email'].forEach((k) => delete champs[k]);
+      ['role', 'super_admin', 'inscription_valide_le', 'inscription_valide_par', 'liste_attente', 'remarques_gn', 'inscrit_le', 'email'].forEach((k) => delete champs[k]);
       const modifiePerso = PERSONNEL.some((k) => k in champs && champs[k] !== p[k]);
       Object.assign(p, champs);
       // si la personne modifie elle-même ses infos, ses inscriptions repassent à valider dans tous ses GN

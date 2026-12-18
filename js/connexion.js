@@ -1,6 +1,6 @@
 // Page de connexion / inscription.
-import { getApi } from './api.js?v=14';
-import { esc, action, toast, bandeauDemo } from './ui.js?v=14';
+import { getApi } from './api.js?v=16';
+import { esc, action, toast, bandeauDemo } from './ui.js?v=16';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -24,6 +24,13 @@ if (params.has('nouveau')) {
   formN.hidden = false;
 } else if (await api.getSession()) {
   location.replace('espace.html');
+} else if (params.has('inscription')) {
+  // venu du bouton « S'inscrire à ce GN » : on propose de créer un compte
+  montrer('inscription');
+  const note = document.createElement('p');
+  note.className = 'encart';
+  note.textContent = `Pour vous inscrire à ${params.get('inscription')}, créez votre compte (ou connectez-vous si vous en avez déjà un). Votre inscription sera enregistrée juste après.`;
+  document.querySelector('.onglets').before(note);
 }
 
 formC.onsubmit = (e) => {

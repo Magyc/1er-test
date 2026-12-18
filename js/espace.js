@@ -1,10 +1,10 @@
 // Espace connecté : joueurs et MJ.
-import { getApi } from './api.js?v=14';
+import { getApi } from './api.js?v=16';
 import {
   esc, fmtDateCourte, datesEvenement, compteARebours, joursAvant, texteEnParagraphes, toast, action,
   lireFormulaire, bandeauDemo, champsProfilHtml, profilComplet, nomComplet,
   badgeStatut, STATUTS_PERSO, age, boutonsFichierHtml, brancherBoutonsFichier, ROLES, ROLES_GN, STATUTS_GN, niveauRole, badgeRole, carteMembreHtml, redimensionnerImage, avatarHtml,
-} from './ui.js?v=14';
+} from './ui.js?v=16';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -35,7 +35,7 @@ const moi = () => session.profile;
 // ---------------------------------------------------------------------
 const MENU_JOUEUR = [
   ['accueil', 'Accueil'],
-  ['profil', 'Mon profil'],
+  ['inscription', 'Mon inscription'],
   ['personnage', 'Ma fiche de perso'],
   ['bg', 'Mon BG'],
   ['envois', 'Envoyer un document'],
@@ -51,12 +51,11 @@ const MENU_MJ = [
   ['taches', 'Tâches des joueurs', 2],
   ['equipe', 'Équipe orga', 2],
   ['evenement', 'Événement & site', 2],
-  ['profil', 'Mon profil', 1],
 ];
 
 const VUES = {
   accueil: () => (estMj() ? vueTableauDeBord() : vueAccueilJoueur()),
-  profil: vueProfil,
+  inscription: vueInscription,
   personnage: vuePersonnage,
   bg: vueBg,
   envois: vueEnvois,
@@ -75,10 +74,11 @@ const NIVEAU_VUE = { taches: 2, equipe: 2, competences: 1, joueurs: 1, joueur: 1
 // Pages de la plateforme, hors de tout GN : [vue, libellé, réservé au super admin]
 const MENU_FORGE = [
   ['jeux', 'Mes jeux', false],
+  ['profil', 'Mon profil', false],
   ['gns', 'Gestion des GN', true],
   ['comptes', 'Comptes', true],
 ];
-const VUES_FORGE = { jeux: () => ecranChoixGn(gns), gns: vueGns, comptes: vueAdmin };
+const VUES_FORGE = { jeux: () => ecranChoixGn(gns), profil: vueProfil, gns: vueGns, comptes: vueAdmin };
 
 const estSuperAdmin = () => !!session.profile.super_admin;
 
@@ -88,13 +88,11 @@ function dessinerMenu(courante) {
     return `<a href="#${id}"${actif ? ' class="actif" aria-current="page"' : ''}>${esc(libelle)}</a>`;
   };
   let html = '';
-  // Menu de la plateforme : seulement pour le super admin (les autres ont le bouton « Changer de jeu »)
-  if (estSuperAdmin()) {
-    html += `<p class="menu-titre">La Forge à GN</p>${MENU_FORGE.map(lien).join('')}`;
-  }
+  // Menu de la plateforme (commun à tous les GN), puis menu du GN ouvert
+  html += `<p class="menu-titre">La Forge à GN</p>${MENU_FORGE.filter(([, , sa]) => !sa || estSuperAdmin()).map(lien).join('')}`;
   if (gnCourant) {
     const items = estMj() ? MENU_MJ.filter(([, , n]) => niveau() >= n) : MENU_JOUEUR;
-    html += `${estSuperAdmin() ? `<p class="menu-titre">${esc(gnCourant.nom)}</p>` : ''}${items.map(lien).join('')}`;
+    html += `<p class="menu-titre">${esc(gnCourant.nom)}</p>${items.map(lien).join('')}`;
   }
   document.getElementById('menu').innerHTML = html;
   document.querySelector('.espace-corps').classList.toggle('sans-menu', !html);
@@ -151,7 +149,7 @@ async function rafraichirSession() {
 const VERIFICATIONS = {
   manuelle: ['Le joueur coche lui-même', null],
   profil_complet: ['Automatique : profil complet', '#profil'],
-  inscription_validee: ['Automatique : inscription validée par un MJ+', '#profil'],
+  inscription_validee: ['Automatique : inscription validée par un MJ+', '#inscription'],
   fiche_envoyee: ['Automatique : fiche envoyée aux MJ', '#personnage'],
   fiche_validee: ['Automatique : fiche PJ validée', '#personnage'],
   bg_recu: ['Automatique : BG reçu (validé)', '#bg'],
@@ -244,8 +242,8 @@ async function vueProfil() {
   const photo = (await api.photoUrls([p]))[p.id];
   vue.innerHTML = `
     <h1>Mon profil</h1>
-    ${estMj() ? '' : `<p>Inscription : ${p.inscription_valide_le ? '<span class="badge badge-valide">Validée ✔</span>' : '<span class="badge badge-soumis">En attente de validation par un MJ+</span>'}</p>`}
-    <p class="aide">Ces informations ne sont visibles que par vous et les MJ+. Les champs marqués <span class="requis">*</span> sont obligatoires.${estMj() ? '' : ' Toute modification remet votre inscription en attente de validation.'}</p>
+    <p class="encart">Ce profil est <strong>commun à tous vos GN</strong> : vous le remplissez une seule fois. Votre personnage, votre BG et vos tâches sont propres à chaque jeu.</p>
+    <p class="aide">Vos infos personnelles ne sont visibles que par vous et les MJ+ des GN où vous êtes inscrit. Les champs marqués <span class="requis">*</span> sont obligatoires. Si vous les modifiez, vos inscriptions repassent en attente de validation.</p>
     <section class="carte bloc-photo">
       ${avatarHtml(photo, nomComplet(p), 'grand')}
       <div>
@@ -612,6 +610,7 @@ async function vueJoueurs() {
         <option value="miens">Mes joueurs (dont je suis référent)</option>
         <option value="sans-ref">Sans MJ référent</option>
         <option value="inscription">Inscription à valider</option>
+        <option value="attente">Liste d'attente</option>
         <option value="perso">Fiche à valider</option>
         <option value="bg">BG à valider</option>
         <option value="points">Dépassement de points</option>
@@ -634,6 +633,7 @@ async function vueJoueurs() {
     miens: (j) => j.jeSuisReferent,
     'sans-ref': (j) => !j.referents.length,
     inscription: (j) => !j.inscription_valide_le,
+    attente: (j) => j.liste_attente,
     perso: (j) => j.perso && j.perso.statut !== 'brouillon' && j.perso.statut !== 'valide',
     bg: (j) => j.bgAValider > 0,
     points: (j) => j.perso && j.perso.points > budget,
@@ -648,7 +648,7 @@ async function vueJoueurs() {
       <tr>
         <td><a class="nom-avatar" href="#joueur/${encodeURIComponent(j.id)}">${avatarHtml(photos[j.id], nomComplet(j))} ${esc(nomComplet(j))}</a></td>
         ${plus ? `<td>${esc(j.email)}<br><small>${esc(j.telephone || '')}${j.discord ? ` · Discord : ${esc(j.discord)}` : ''}</small></td>
-        <td>${j.inscription_valide_le ? '<span class="badge badge-valide">Validée</span>'
+        <td>${j.liste_attente ? '<span class="badge badge-attente">Liste d\'attente</span><br>' : ''}${j.inscription_valide_le ? '<span class="badge badge-valide">Validée</span>'
     : profilComplet(j) ? '<span class="badge badge-soumis">À valider</span>' : '<span class="badge badge-brouillon">Incomplète</span>'}</td>` : ''}
         <td>${j.referents.length ? j.referents.map((o) => esc(nomComplet(o))).join('<br>') : '<span class="vide">—</span>'}</td>
         <td>${j.perso?.nom ? esc(j.perso.nom) + '<br>' : ''}${j.perso?.archetype ? `<small>${esc(j.perso.archetype)}</small><br>` : ''}${badgeStatut(j.perso?.statut)}
@@ -736,7 +736,10 @@ async function vueFicheJoueur(id) {
 
     ${voirInfos ? `<section class="carte">
       <h2>Inscription et infos personnelles
-        ${p.inscription_valide_le ? '<span class="badge badge-valide">Validée ✔</span>' : '<span class="badge badge-soumis">À valider</span>'}</h2>
+        ${p.inscription_valide_le ? '<span class="badge badge-valide">Validée ✔</span>' : '<span class="badge badge-soumis">À valider</span>'}
+        ${p.liste_attente ? '<span class="badge badge-attente">Liste d\'attente</span>' : ''}</h2>
+      ${p.liste_attente ? '<p class="aide">Ce joueur s\'est inscrit alors que le GN était complet. Valider son inscription lui donne une place.</p>' : ''}
+      ${p.remarques_gn ? `<p class="encart encart-discret"><strong>Remarques du joueur pour ce GN :</strong> ${esc(p.remarques_gn)}</p>` : ''}
       <form id="form-profil" class="formulaire grille">
         ${champsProfilHtml(p)}
         <div class="actions pleine">
@@ -1026,7 +1029,8 @@ async function vueEvenement() {
       <div class="champ"><label for="e-st">Sous-titre</label><input id="e-st" name="sous_titre" value="${esc(ev.sous_titre)}"></div>
       <div class="champ"><label for="e-deb">Date de début</label><input id="e-deb" name="date_debut" type="date" value="${esc(ev.date_debut)}"></div>
       <div class="champ"><label for="e-fin">Date de fin</label><input id="e-fin" name="date_fin" type="date" value="${esc(ev.date_fin)}"></div>
-      <div class="champ pleine"><label for="e-lieu">Lieu</label><input id="e-lieu" name="lieu" value="${esc(ev.lieu)}"></div>
+      <div class="champ"><label for="e-lieu">Lieu</label><input id="e-lieu" name="lieu" value="${esc(ev.lieu)}"></div>
+      <div class="champ"><label for="e-places">Nombre de places joueurs</label><input id="e-places" name="places_max" type="number" min="1" value="${esc(ev.places_max ?? '')}" placeholder="Illimité"><small>Au-delà, les inscriptions passent en liste d'attente.</small></div>
       <div class="champ pleine"><label for="e-pres">Présentation du jeu (page d'accueil)</label><textarea id="e-pres" name="presentation" rows="8">${esc(ev.presentation)}</textarea><small>Laissez une ligne vide entre deux paragraphes.</small></div>
       <div class="champ pleine"><label for="e-infos">Infos pratiques</label><textarea id="e-infos" name="infos_pratiques" rows="6">${esc(ev.infos_pratiques)}</textarea></div>
       <div class="actions pleine"><a class="bouton bouton-secondaire" href="gn.html?g=${encodeURIComponent(gnCourant.slug)}" target="_blank">Voir la page du GN</a><button class="bouton" type="submit">Enregistrer</button></div>
@@ -1035,6 +1039,7 @@ async function vueEvenement() {
   form.onsubmit = (e) => {
     e.preventDefault();
     const d = lireFormulaire(form);
+    d.places_max = d.places_max ? Number(d.places_max) : null;
     if (d.date_debut && d.date_fin && d.date_fin < d.date_debut) {
       toast('La date de fin est avant la date de début.', 'erreur');
       return;
@@ -1330,6 +1335,49 @@ async function vueEquipe() {
 //  Administration (admin uniquement)
 // ---------------------------------------------------------------------
 // ---------------------------------------------------------------------
+//  Mon inscription (le « profil » du joueur propre à ce GN)
+// ---------------------------------------------------------------------
+async function vueInscription() {
+  await rafraichirSession();
+  const p = moi();
+  const refs = await mesReferents();
+  const statut = p.liste_attente
+    ? '<span class="badge badge-attente">Liste d\'attente</span> Le GN était complet lors de votre inscription. Un MJ+ vous préviendra si une place se libère.'
+    : p.inscription_valide_le
+      ? '<span class="badge badge-valide">Validée ✔</span> Un MJ+ a validé votre inscription.'
+      : `<span class="badge badge-soumis">En attente</span> Un MJ+ doit valider votre inscription.${profilComplet(p) ? '' : ' Pensez d\'abord à <a href="#profil">compléter votre profil</a>.'}`;
+  vue.innerHTML = `
+    <h1>Mon inscription à ${esc(gnCourant.nom)}</h1>
+    <section class="carte">
+      <h2>Statut</h2>
+      <p>${statut}</p>
+      ${p.inscrit_le ? `<p class="aide">Inscrit le ${esc(fmtDateCourte(p.inscrit_le))}.</p>` : ''}
+      <p>Vos MJ référents : ${nomsReferents(refs)}</p>
+      <p class="aide">Vos infos personnelles (contacts, urgence, santé…) sont dans <a href="#profil">Mon profil</a>, commun à tous vos GN.</p>
+    </section>
+    <form id="form-inscription" class="formulaire carte">
+      <h2>Remarques pour l'orga de ce GN</h2>
+      <div class="champ"><label for="i-rem">Covoiturage, contraintes, envies de jeu, personnes avec qui vous venez…</label>
+        <textarea id="i-rem" name="remarques_gn" rows="4">${esc(p.remarques_gn || '')}</textarea></div>
+      <div class="actions"><button class="bouton" type="submit">Enregistrer</button></div>
+    </form>
+    <section class="carte">
+      <h2>Quitter ce GN</h2>
+      <p class="aide">Vous ne serez plus inscrit à ${esc(gnCourant.nom)}. Votre profil et vos autres GN ne changent pas.</p>
+      <button type="button" class="bouton bouton-danger" id="quitter">Quitter ${esc(gnCourant.nom)}</button>
+    </section>`;
+  const form = document.getElementById('form-inscription');
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    action(form.querySelector('[type=submit]'), () => api.saveMaParticipation(lireFormulaire(form)), 'Remarques enregistrées.');
+  };
+  document.getElementById('quitter').onclick = (e) => {
+    if (!confirm(`Quitter ${gnCourant.nom} ? Votre fiche de personnage dans ce GN ne sera plus accessible.`)) return;
+    action(e.target, async () => { await api.quitterGn(); location.hash = 'jeux'; location.reload(); });
+  };
+}
+
+// ---------------------------------------------------------------------
 //  Gestion des GN (super admin)
 // ---------------------------------------------------------------------
 const versAdresse = (t) => (t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
@@ -1355,7 +1403,7 @@ async function vueGns(ouvert) {
             <td><a href="gn.html?g=${encodeURIComponent(g.slug)}" target="_blank">${esc(g.slug)}</a></td>
             <td>${esc(g.date_debut ? fmtDateCourte(g.date_debut) : '—')}</td>
             <td><select class="choix-statut" aria-label="Statut de ${esc(g.nom)}">${options(g.statut)}</select></td>
-            <td>${p.filter((x) => x.role === 'joueur').length}</td>
+            <td>${p.filter((x) => x.role === 'joueur').length}${g.places_max ? ` / ${g.places_max}` : ''}</td>
             <td>${orga.length ? orga.map((x) => `${esc(nom(x.user_id))} ${badgeRole(x.role)}`).join('<br>') : '<span class="vide">personne</span>'}</td>
             <td class="actions-ligne">
               <button type="button" class="lien" data-entrer>Entrer</button>
@@ -1379,6 +1427,7 @@ async function vueGns(ouvert) {
         <div class="champ"><label for="g-debut">Début</label><input id="g-debut" name="date_debut" type="date"></div>
         <div class="champ"><label for="g-fin">Fin</label><input id="g-fin" name="date_fin" type="date"></div>
         <div class="champ"><label for="g-lieu">Lieu</label><input id="g-lieu" name="lieu"></div>
+        <div class="champ"><label for="g-places">Places joueurs</label><input id="g-places" name="places_max" type="number" min="1" placeholder="Illimité"></div>
         <div class="champ"><label for="g-statut">Statut</label><select id="g-statut" name="statut">${options('brouillon')}</select></div>
         <div class="champ"><label for="g-modele">Reprendre les règles de</label>
           <select id="g-modele" name="modele"><option value="">— partir de zéro</option>${tous.map((g) => `<option value="${esc(g.id)}">${esc(g.nom)}</option>`).join('')}</select>
@@ -1399,6 +1448,7 @@ async function vueGns(ouvert) {
     const d = lireFormulaire(form);
     const { modele, responsable, ...champs } = d;
     Object.keys(champs).forEach((k) => { if (champs[k] === '') champs[k] = null; });
+    if (champs.places_max) champs.places_max = Number(champs.places_max);
     action(form.querySelector('[type=submit]'), async () => {
       const g = await api.creerGn(champs, modele || null);
       if (responsable) await api.setRoleGn(responsable, 'mjplus', g.id);
@@ -1631,16 +1681,21 @@ function telechargerCsv(csv, nom) {
 // ---------------------------------------------------------------------
 //  Choix du GN (une personne peut participer à plusieurs jeux)
 // ---------------------------------------------------------------------
-function ecranChoixGn(gns) {
+async function ecranChoixGn(gns) {
   const miens = gns.filter((g) => g.mon_role);
   const ouverts = gns.filter((g) => !g.mon_role && g.statut === 'publie');
+  const inscrits = Object.fromEntries(await Promise.all(ouverts.map(async (g) => [g.id, await api.nbJoueurs(g.id)])));
+  const complet = (g) => g.places_max && inscrits[g.id] >= g.places_max;
+  const places = (g) => (!g.places_max ? '' : complet(g)
+    ? '<p><span class="badge badge-attente">Complet</span> Inscription en liste d\'attente</p>'
+    : `<p class="aide">${g.places_max - inscrits[g.id]} place(s) restante(s) sur ${g.places_max}</p>`);
   const carte = (g, bouton) => `
     <article class="carte carte-gn">
       <div>
         <h2>${esc(g.nom)} ${g.statut !== 'publie' ? `<span class="badge">${esc(STATUTS_GN[g.statut] || g.statut)}</span>` : ''}</h2>
         ${g.sous_titre ? `<p class="aide">${esc(g.sous_titre)}</p>` : ''}
         <p>${esc(datesEvenement(g) || 'Dates à venir')}${g.lieu ? ` · ${esc(g.lieu)}` : ''}</p>
-        ${g.mon_role ? `<p>Votre rôle : <strong>${esc(ROLES[g.mon_role])}</strong></p>` : ''}
+        ${g.mon_role ? `<p>Votre rôle : <strong>${esc(ROLES[g.mon_role])}</strong></p>` : places(g)}
       </div>
       ${bouton}
     </article>`;
@@ -1650,22 +1705,39 @@ function ecranChoixGn(gns) {
       : '<p class="encart">Vous ne participez encore à aucun GN. Inscrivez-vous à l\'un des jeux ci-dessous.</p>'}
     ${ouverts.length ? `
       <h2>Autres GN ouverts aux inscriptions</h2>
-      <div class="grille-gn">${ouverts.map((g) => carte(g, `<button type="button" class="bouton bouton-secondaire" data-rejoindre="${esc(g.id)}">S'inscrire</button>`)).join('')}</div>` : ''}`;
+      <div class="grille-gn">${ouverts.map((g) => carte(g, `<button type="button" class="bouton bouton-secondaire" data-rejoindre="${esc(g.id)}">${complet(g) ? 'Rejoindre la liste d\'attente' : 'S\'inscrire'}</button>`)).join('')}</div>` : ''}`;
   vue.querySelectorAll('[data-entrer]').forEach((b) => {
     b.onclick = () => { api.choisirGn(b.dataset.entrer); location.hash = ''; location.reload(); };
   });
   vue.querySelectorAll('[data-rejoindre]').forEach((b) => {
     b.onclick = () => {
       const g = ouverts.find((x) => x.id === b.dataset.rejoindre);
-      if (!confirm(`Vous inscrire comme joueur à ${g.nom} ? Un MJ+ de ce GN validera votre inscription.`)) return;
+      if (!confirm(`Vous inscrire comme joueur à ${g.nom} ? Un MJ+ de ce GN validera votre inscription.${complet(g) ? ' Le GN est complet : vous serez en liste d\'attente.' : ''}`)) return;
       action(b, async () => {
         await api.rejoindreGn(g.id);
         api.choisirGn(g.id);
-        location.hash = 'profil';
+        location.hash = 'inscription';
         location.reload();
       });
     };
   });
+}
+
+// Inscription demandée depuis la page publique d'un GN avant de se connecter
+const aInscrire = localStorage.getItem('forge-inscrire');
+if (aInscrire) {
+  localStorage.removeItem('forge-inscrire');
+  try {
+    const deja = (await api.listGns()).find((g) => g.id === aInscrire);
+    if (deja && !deja.inscrit && deja.statut === 'publie') {
+      const r = await api.rejoindreGn(aInscrire);
+      toast(r?.liste_attente ? `Inscription à ${deja.nom} enregistrée en liste d'attente.` : `Vous êtes inscrit à ${deja.nom} ! Un MJ+ validera votre inscription.`);
+      location.hash = 'inscription';
+    }
+    if (deja) api.choisirGn(aInscrire);
+  } catch (e) {
+    toast(e.message, 'erreur');
+  }
 }
 
 const gns = await api.listGns();

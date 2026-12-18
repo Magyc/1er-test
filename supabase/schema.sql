@@ -30,6 +30,8 @@ create table if not exists public.gns (
   presentation text,
   infos_pratiques text,
   points_competences int not null default 10,
+  -- nombre de places joueurs (vide = illimité) ; au-delà, liste d'attente
+  places_max int check (places_max > 0),
   -- brouillon : visible des seuls membres ; publie : page publique + inscriptions ; archive : terminé
   statut text not null default 'brouillon' check (statut in ('brouillon', 'publie', 'archive')),
   created_at timestamptz not null default now(),
@@ -70,9 +72,18 @@ create table if not exists public.participations (
   -- inscription validée par un MJ+ de ce GN
   inscription_valide_le timestamptz,
   inscription_valide_par uuid references public.profiles(id) on delete set null,
+  -- inscrit alors que le GN était complet : en attente d'une place
+  liste_attente boolean not null default false,
+  -- message du joueur à l'orga de ce GN (covoiturage, contraintes, envies de jeu…)
+  remarques_gn text,
   created_at timestamptz not null default now(),
   primary key (gn_id, user_id)
 );
+
+-- Pour une base créée avec une version précédente
+alter table public.gns add column if not exists places_max int check (places_max > 0);
+alter table public.participations add column if not exists liste_attente boolean not null default false;
+alter table public.participations add column if not exists remarques_gn text;
 
 create index if not exists participations_user on public.participations(user_id);
 
@@ -98,6 +109,14 @@ returns boolean
 language sql stable security definer set search_path = public
 as $$
   select exists (select 1 from public.participations where gn_id = g and user_id = u);
+$$;
+
+-- Nombre de joueurs inscrits à un GN (hors liste d'attente), lisible par tous
+create or replace function public.nb_joueurs(g uuid)
+returns int
+language sql stable security definer set search_path = public
+as $$
+  select count(*)::int from public.participations where gn_id = g and role = 'joueur' and not liste_attente;
 $$;
 
 create or replace function public.is_membre(g uuid)
@@ -250,14 +269,29 @@ create or replace function public.protect_participation()
 returns trigger
 language plpgsql security definer set search_path = public
 as $$
+declare
+  places int;
 begin
+  -- une inscription validée par un MJ+ sort de la liste d'attente
+  if tg_op = 'UPDATE' and new.inscription_valide_le is not null and old.inscription_valide_le is null then
+    new.liste_attente := false;
+  end if;
   if auth.uid() is null or public.is_super_admin() then
     return new;
   end if;
   if tg_op = 'INSERT' then
     new.inscription_valide_le := null;
     new.inscription_valide_par := null;
+    -- GN complet : le joueur passe en liste d'attente
+    select places_max into places from public.gns where id = new.gn_id;
+    new.liste_attente := new.role = 'joueur' and places is not null and public.nb_joueurs(new.gn_id) >= places;
     return new;
+  end if;
+  if new.liste_attente is distinct from old.liste_attente and not public.is_mjplus(new.gn_id) then
+    raise exception 'Seul un MJ+ sort un joueur de la liste d''attente';
+  end if;
+  if new.remarques_gn is distinct from old.remarques_gn and new.user_id <> auth.uid() then
+    raise exception 'Seule la personne inscrite écrit ses remarques';
   end if;
   if new.role is distinct from old.role then
     raise exception 'Seul un super admin attribue les rôles d''un GN';
@@ -337,7 +371,7 @@ create policy "participations: inscription" on public.participations
     or (user_id = auth.uid() and role = 'joueur' and exists (select 1 from public.gns where id = gn_id and statut = 'publie'))
   );
 create policy "participations: modification" on public.participations
-  for update using (public.is_mjplus(gn_id));
+  for update using (public.is_mjplus(gn_id) or user_id = auth.uid());
 create policy "participations: retrait" on public.participations
   for delete using (public.is_super_admin() or user_id = auth.uid());
 

@@ -44,6 +44,9 @@ function fusion(profil, coord, part) {
     role: profil.super_admin ? 'admin' : (part?.role || null),
     inscription_valide_le: part?.inscription_valide_le || null,
     inscription_valide_par: part?.inscription_valide_par || null,
+    liste_attente: !!part?.liste_attente,
+    remarques_gn: part?.remarques_gn || '',
+    inscrit_le: part?.created_at || null,
     infos_visibles: !!coord,
   };
 }
@@ -127,8 +130,22 @@ export async function create(url, key) {
     async trouverGn(slug) {
       return check(await sb.from('gns').select('*').eq('slug', slug).maybeSingle());
     },
+    // Renvoie { liste_attente } : vrai si le GN était complet
     async rejoindreGn(id) {
-      check(await sb.from('participations').insert({ gn_id: id, user_id: await uid(), role: 'joueur' }));
+      const u = await uid();
+      check(await sb.from('participations').insert({ gn_id: id, user_id: u, role: 'joueur' }));
+      return check(await sb.from('participations').select('liste_attente').eq('gn_id', id).eq('user_id', u).single());
+    },
+    async quitterGn() {
+      check(await sb.from('participations').delete().eq('gn_id', G()).eq('user_id', await uid()));
+      this.choisirGn(null);
+    },
+    async saveMaParticipation(d) {
+      check(await sb.from('participations').update({ remarques_gn: d.remarques_gn ?? null }).eq('gn_id', G()).eq('user_id', await uid()));
+    },
+    // Nombre de joueurs inscrits (hors liste d'attente), lisible par tous
+    async nbJoueurs(g) {
+      return check(await sb.rpc('nb_joueurs', { g }));
     },
     // GN courant ; sur les pages publiques sans GN choisi : le premier GN publié
     async getEvent() {
