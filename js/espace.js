@@ -1,10 +1,10 @@
 // Espace connecté : joueurs et MJ.
-import { getApi } from './api.js?v=10';
+import { getApi } from './api.js?v=11';
 import {
   esc, fmtDateCourte, datesEvenement, compteARebours, joursAvant, texteEnParagraphes, toast, action,
   lireFormulaire, bandeauDemo, champsProfilHtml, profilComplet, nomComplet,
   badgeStatut, STATUTS_PERSO, age, boutonsFichierHtml, brancherBoutonsFichier, ROLES, ROLES_GN, STATUTS_GN, niveauRole, badgeRole, carteMembreHtml, redimensionnerImage, avatarHtml,
-} from './ui.js?v=10';
+} from './ui.js?v=11';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -998,7 +998,7 @@ async function vueEvenement() {
       <div class="champ pleine"><label for="e-lieu">Lieu</label><input id="e-lieu" name="lieu" value="${esc(ev.lieu)}"></div>
       <div class="champ pleine"><label for="e-pres">Présentation du jeu (page d'accueil)</label><textarea id="e-pres" name="presentation" rows="8">${esc(ev.presentation)}</textarea><small>Laissez une ligne vide entre deux paragraphes.</small></div>
       <div class="champ pleine"><label for="e-infos">Infos pratiques</label><textarea id="e-infos" name="infos_pratiques" rows="6">${esc(ev.infos_pratiques)}</textarea></div>
-      <div class="actions pleine"><a class="bouton bouton-secondaire" href="index.html" target="_blank">Voir le site</a><button class="bouton" type="submit">Enregistrer</button></div>
+      <div class="actions pleine"><a class="bouton bouton-secondaire" href="gn.html?g=${encodeURIComponent(gnCourant.slug)}" target="_blank">Voir la page du GN</a><button class="bouton" type="submit">Enregistrer</button></div>
     </form>`;
   const form = document.getElementById('form-ev');
   form.onsubmit = (e) => {
@@ -1511,7 +1511,7 @@ if (!gnCourant) {
   ecranChoixGn(gns);
 } else {
   document.getElementById('marque').textContent = gnCourant.nom;
-  document.getElementById('marque').href = `index.html?g=${encodeURIComponent(gnCourant.slug)}`;
+  document.getElementById('marque').href = `gn.html?g=${encodeURIComponent(gnCourant.slug)}`;
   document.title = `Mon espace · ${gnCourant.nom}`;
   router();
 }

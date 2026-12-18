@@ -355,7 +355,7 @@ export async function gnDeLAdresse(api) {
   }
   const ev = await api.getEvent();
   if (ev.slug) {
-    document.querySelectorAll('a[href^="index.html"], a[href^="equipe.html"]').forEach((a) => {
+    document.querySelectorAll('a[href^="gn.html"], a[href^="equipe.html"]').forEach((a) => {
       const [base, ancre] = a.getAttribute('href').split('#');
       a.setAttribute('href', `${base.split('?')[0]}?g=${encodeURIComponent(ev.slug)}${ancre ? '#' + ancre : ''}`);
     });

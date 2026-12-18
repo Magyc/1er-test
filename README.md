@@ -9,12 +9,13 @@ Outil de gestion de GN : présentation publique, espace joueurs et espace MJ, po
 - Les rôles **joueur, MJ et MJ+ sont donnés GN par GN** : on peut être MJ+ sur un jeu et joueur sur un autre.
 - Le **super admin** (global) gère tous les comptes, nomme l'équipe orga de chaque GN et a les droits MJ+ partout.
 - Après connexion, si l'on participe à plusieurs GN, on choisit son jeu ; le bouton « Changer de jeu » permet aussi de s'inscrire à un autre GN publié.
-- Page publique d'un GN : `index.html?g=<adresse du GN>` (par exemple `?g=chronophages`).
+- **Page d'accueil** (`index.html`) : présentation de La Forge à GN et liste des GN publiés (à venir et passés).
+- **Page publique d'un GN** : `gn.html?g=<adresse du GN>` (par exemple `?g=chronophages`).
 - Un GN est en **brouillon** (visible de son équipe seulement), **publié** (page publique et inscriptions ouvertes) ou **archivé**.
 
 ## Ce que fait le site
 
-**Page publique** (`index.html`) : présentation du jeu, date et lieu, compte à rebours, infos pratiques, documents de jeu à télécharger. Tout ce contenu se modifie depuis l'espace MJ, sans toucher au code.
+**Page publique de chaque GN** (`gn.html`) : présentation du jeu, date et lieu, compte à rebours, infos pratiques, documents de jeu à télécharger. Tout ce contenu se modifie depuis l'espace MJ, sans toucher au code.
 
 **Page « L'équipe »** (`equipe.html`) : présentation publique de l'équipe orga (photo, rôle, présentation), gérée par les MJ+.
 
@@ -100,7 +101,8 @@ Dans le dépôt GitHub : **Settings > Pages > Source : Deploy from a branch**, b
 
 | Fichier | Rôle |
 |---|---|
-| `index.html`, `js/site.js` | Page publique |
+| `index.html`, `js/accueil.js` | Accueil de La Forge à GN (liste des GN) |
+| `gn.html`, `js/site.js` | Page publique d'un GN |
 | `equipe.html`, `js/equipe.js` | Page publique de l'équipe orga |
 | `connexion.html`, `js/connexion.js` | Connexion, inscription, mot de passe oublié |
 | `espace.html`, `js/espace.js` | Espace joueur et espace MJ |

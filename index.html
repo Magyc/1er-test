@@ -3,51 +3,82 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>GN</title>
-  <link rel="stylesheet" href="css/style.css?v=10">
+  <title>La Forge à GN</title>
+  <meta name="description" content="La Forge à GN : l'outil des organisateurs de jeux de rôle grandeur nature. Inscriptions, fiches de personnage, BG, suivi des joueurs.">
+  <link rel="stylesheet" href="css/style.css?v=11">
 </head>
-<body>
+<body class="forge">
   <header class="entete">
-    <a class="marque" href="index.html" id="marque">GN</a>
+    <a class="marque" href="index.html">La Forge à GN</a>
     <nav>
-      <a href="#presentation">Le jeu</a>
-      <a href="#infos">Infos pratiques</a>
-      <a href="#documents">Documents</a>
-      <a href="equipe.html">L'équipe</a>
-      <a class="bouton bouton-petit" href="espace.html" id="lien-espace">Espace joueur</a>
+      <a href="#gns">Les GN</a>
+      <a href="#outil">L'outil</a>
+      <a class="bouton bouton-petit" href="connexion.html" id="lien-espace">Se connecter</a>
     </nav>
   </header>
 
-  <section class="hero">
+  <section class="hero hero-forge">
     <div class="hero-contenu">
-      <p class="surtitre" id="hero-compte"></p>
-      <h1 id="hero-nom">Chargement…</h1>
-      <p class="sous-titre" id="hero-sous-titre"></p>
-      <p class="hero-date" id="hero-date"></p>
-      <p class="hero-lieu" id="hero-lieu"></p>
-      <a class="bouton" href="connexion.html">Rejoindre l'aventure</a>
+      <p class="surtitre">Jeux de rôle grandeur nature</p>
+      <h1>La Forge à GN</h1>
+      <p class="sous-titre">L'outil qui accompagne joueurs et organisateurs, de l'inscription jusqu'au jour du jeu.</p>
+      <p class="hero-texte">Un seul compte pour tous vos GN : profil, fiche de personnage, compétences, BG, tâches à faire avant le jeu. Côté orga : suivi de chaque joueur, double validation des fiches, documents partagés et tableaux d'avancement.</p>
+      <div class="hero-actions">
+        <a class="bouton" href="#gns">Voir les GN</a>
+        <a class="bouton bouton-secondaire" href="connexion.html" id="hero-connexion">Créer un compte</a>
+      </div>
     </div>
   </section>
 
   <main class="page">
-    <section id="presentation" class="bloc">
-      <h2>Le jeu</h2>
-      <div id="presentation-texte" class="texte"></div>
+    <section id="gns" class="bloc">
+      <h2>Les GN à venir</h2>
+      <div id="liste-gns" class="grille-gn"><p class="chargement">Chargement…</p></div>
+      <div id="bloc-passes" hidden>
+        <h2>GN passés</h2>
+        <div id="liste-passes" class="grille-gn"></div>
+      </div>
     </section>
 
-    <section id="infos" class="bloc">
-      <h2>Infos pratiques</h2>
-      <div id="infos-texte" class="texte"></div>
-    </section>
-
-    <section id="documents" class="bloc">
-      <h2>Documents de jeu</h2>
-      <ul id="liste-documents" class="liste-fichiers"></ul>
+    <section id="outil" class="bloc">
+      <h2>Ce que fait l'outil</h2>
+      <div class="grille-atouts">
+        <article class="atout">
+          <h3>Pour les joueurs</h3>
+          <ul>
+            <li>Un seul compte et un seul profil (contacts, urgence, santé) pour tous ses GN</li>
+            <li>Une fiche de personnage par GN, avec le choix des compétences et un budget de points</li>
+            <li>Son BG à lire en ligne, sans téléchargement</li>
+            <li>La liste des choses à faire avant le jeu, avec les échéances</li>
+            <li>Les annonces des MJ et ses MJ référents</li>
+          </ul>
+        </article>
+        <article class="atout">
+          <h3>Pour les MJ</h3>
+          <ul>
+            <li>Chaque MJ suit ses joueurs ; les MJ+ voient tout le monde</li>
+            <li>Double validation des fiches et des BG (MJ référent puis MJ+)</li>
+            <li>Fiche secrète par joueur, invisible pour lui</li>
+            <li>Jauges d'avancement : profils, inscriptions, fiches, BG, tâches</li>
+            <li>Espace privé pour le lore, la logistique et les BG de travail</li>
+          </ul>
+        </article>
+        <article class="atout">
+          <h3>Pour l'organisation</h3>
+          <ul>
+            <li>Plusieurs GN sur la même plateforme, chacun avec ses règles et ses compétences</li>
+            <li>Rôles donnés GN par GN : on peut être MJ sur un jeu et joueur sur un autre</li>
+            <li>Une page publique par GN : présentation, infos pratiques, documents, équipe</li>
+            <li>Données cloisonnées : rien ne passe d'un GN à l'autre</li>
+            <li>Les infos personnelles ne sont visibles que des MJ+ concernés</li>
+          </ul>
+        </article>
+      </div>
     </section>
   </main>
 
-  <footer class="pied">Site du GN · <a href="espace.html">Espace joueurs et MJ</a></footer>
+  <footer class="pied">La Forge à GN · <a href="espace.html">Mon espace</a></footer>
 
-  <script type="module" src="js/site.js?v=10"></script>
+  <script type="module" src="js/accueil.js?v=11"></script>
 </body>
 </html>

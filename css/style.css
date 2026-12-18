@@ -375,3 +375,21 @@ label.bouton { cursor: pointer; }
 .carte-gn p { margin: .2rem 0; }
 .carte-gn .bouton { align-self: flex-start; }
 #changer-gn { margin-right: .3rem; }
+
+/* ---------- Page d'accueil La Forge à GN ---------- */
+.hero-forge { background: radial-gradient(ellipse at 50% 110%, rgba(217, 120, 40, .35) 0%, rgba(217, 164, 65, .08) 35%, transparent 65%), var(--hero); }
+.hero-texte { max-width: 640px; margin: 1rem auto 2rem; opacity: .9; line-height: 1.6; }
+.hero-actions { display: flex; gap: .8rem; justify-content: center; flex-wrap: wrap; }
+.carte-gn-publique h3 { margin: .1rem 0 .3rem; font-size: 1.35rem; }
+.carte-gn-publique .surtitre { margin: 0; color: var(--accent); font-weight: 600; font-size: .85rem; letter-spacing: .08em; text-transform: uppercase; }
+.gn-date { font-weight: 600; }
+.gn-date::first-letter { text-transform: uppercase; }
+.gn-lieu { color: var(--texte-doux); }
+.gn-extrait { color: var(--texte-doux); font-size: .95rem; line-height: 1.5; }
+.grille-atouts { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 1rem; }
+.atout { background: var(--fond-carte); border: 1px solid var(--bordure); border-radius: var(--rayon); padding: 1.2rem 1.4rem; }
+.atout h3 { margin-top: 0; color: var(--accent); }
+.atout ul { margin: 0; padding-left: 1.1rem; }
+.atout li { margin: .35rem 0; }
+.lien-forge { color: var(--texte-doux) !important; font-size: .9rem; }
+.forge .page { max-width: 1100px; }
