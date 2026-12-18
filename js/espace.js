@@ -1,11 +1,11 @@
 // Espace connecté : joueurs et ORGA.
-import { getApi } from './api.js?v=20';
+import { getApi } from './api.js?v=21';
 import {
   esc, fmtDateCourte, datesEvenement, compteARebours, joursAvant, texteEnParagraphes, toast, action,
   lireFormulaire, bandeauDemo, champsProfilHtml, profilComplet, nomComplet,
   badgeStatut, STATUTS_PERSO, age, boutonsFichierHtml, brancherBoutonsFichier, ROLES, ROLES_GN, STATUTS_GN, niveauRole, badgeRole, carteMembreHtml, redimensionnerImage, avatarHtml,
   AMBIANCES, MODULES, modulesActifs, appliquerApparence, marqueHtml,
-} from './ui.js?v=20';
+} from './ui.js?v=21';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -526,8 +526,6 @@ async function vueTableauDeBord() {
   const regimes = {};
   joueurs.forEach((j) => { if (j.regime) regimes[j.regime] = (regimes[j.regime] || 0) + 1; });
   const sante = joueurs.filter((j) => j.sante).length;
-  const SEUIL_DANGER = 10;
-  const enDanger = joueurs.filter((j) => j.secret?.annees_vie != null && j.secret.annees_vie <= SEUIL_DANGER);
   const archetypes = {};
   joueurs.forEach((j) => { if (j.perso) { const a = j.perso.archetype || 'Sans archétype'; archetypes[a] = (archetypes[a] || 0) + 1; } });
 
@@ -557,7 +555,6 @@ async function vueTableauDeBord() {
       <div class="tuile"><span class="tuile-valeur">${parStatut.soumis}</span><span class="tuile-libelle">persos à relire</span></div>
       <div class="tuile"><span class="tuile-valeur">${avecBg}/${n}</span><span class="tuile-libelle">joueurs avec un BG</span></div>
       ${perso ? `<div class="tuile"><span class="tuile-valeur">${mineurs}</span><span class="tuile-libelle">mineurs le jour J</span></div>` : ''}
-      <div class="tuile"><span class="tuile-valeur">${enDanger.length}</span><span class="tuile-libelle">persos à ${SEUIL_DANGER} ans de vie ou moins</span></div>
     </div>
     <div class="grille-2">
       <section class="carte">
@@ -572,7 +569,6 @@ async function vueTableauDeBord() {
       <section class="carte">
         <h2>Archétypes</h2>
         ${Object.keys(archetypes).length ? barres(Object.entries(archetypes).sort((a, b) => b[1] - a[1])) : '<p class="vide">Pas encore de personnages.</p>'}
-        ${enDanger.length ? `<p class="aide">En fin de vie : ${enDanger.map((j) => `<a href="#joueur/${encodeURIComponent(j.id)}">${esc(j.perso?.nom || nomComplet(j))}</a> (${j.secret.annees_vie} ans)`).join(', ')}</p>` : ''}
       </section>
       ${perso ? `<section class="carte">
         <h2>Âges</h2>
@@ -714,7 +710,7 @@ function exporterCsv(joueurs) {
     ['Remarques', (j) => j.remarques], ['Personnage', (j) => j.perso?.nom], ['Archétype', (j) => j.perso?.archetype],
     ['ORGA référents', (j) => j.referents.map(nomComplet).join(', ')], ['Inscription validée', (j) => (j.inscription_valide_le ? 'oui' : 'non')],
     ['Statut perso', (j) => STATUTS_PERSO[j.perso?.statut] || ''], ['Points utilisés', (j) => j.perso?.points ?? ''], ['Note dépassement', (j) => j.secret?.note_points],
-    ['BG fournis', (j) => j.nbBg], ['Années de vie (secret)', (j) => j.secret?.annees_vie],
+    ['BG fournis', (j) => j.nbBg],
   ];
   const cell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const csv = [cols.map(([t]) => cell(t)).join(';'), ...joueurs.map((j) => cols.map(([, f]) => cell(f(j))).join(';'))].join('\r\n');
@@ -821,8 +817,7 @@ async function vueFicheJoueur(id) {
       <h2>Fiche secrète ORGA</h2>
       <p class="aide">Invisible pour le joueur.</p>
       <form id="form-secret" class="formulaire grille">
-        <div class="champ"><label for="s-annees">Années de vie restantes</label><input id="s-annees" name="annees_vie" type="number" min="0" value="${esc(secret?.annees_vie)}"></div>
-        <div class="champ pleine"><label for="s-traits">Traits secrets (anomalie temporelle, ascendant primordial…)</label><textarea id="s-traits" name="traits_secrets" rows="3">${esc(secret?.traits_secrets)}</textarea></div>
+        <div class="champ pleine"><label for="s-traits">Secrets du personnage (ce que le joueur ignore)</label><textarea id="s-traits" name="traits_secrets" rows="3">${esc(secret?.traits_secrets)}</textarea></div>
         <div class="champ pleine"><label for="s-notes">Notes des ORGA</label><textarea id="s-notes" name="notes" rows="3">${esc(secret?.notes)}</textarea></div>
         <div class="actions pleine"><button class="bouton" type="submit">Enregistrer la fiche secrète</button></div>
       </form>
@@ -922,7 +917,6 @@ async function vueFicheJoueur(id) {
     formSecret.onsubmit = (e) => {
       e.preventDefault();
       const d = lireFormulaire(formSecret);
-      d.annees_vie = d.annees_vie == null ? null : Number(d.annees_vie);
       action(e.submitter, () => api.saveSecret(id, d), 'Fiche secrète enregistrée.');
     };
   }

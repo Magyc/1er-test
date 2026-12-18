@@ -1,6 +1,6 @@
 // Page de connexion / inscription.
-import { getApi } from './api.js?v=20';
-import { esc, action, toast, bandeauDemo } from './ui.js?v=20';
+import { getApi } from './api.js?v=21';
+import { esc, action, toast, bandeauDemo } from './ui.js?v=21';
 
 const api = await getApi();
 bandeauDemo(api);
