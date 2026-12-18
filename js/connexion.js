@@ -1,6 +1,7 @@
 // Page de connexion / inscription.
-import { getApi } from './api.js?v=25';
-import { esc, action, toast, bandeauDemo } from './ui.js?v=25';
+import { getApi } from './api.js?v=27';
+import { esc, action, toast, bandeauDemo } from './ui.js?v=27';
+import { erreurMotDePasse, brancherIndicateurMdp } from './motdepasse.js?v=27';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -9,6 +10,8 @@ const formC = document.getElementById('form-connexion');
 const formI = document.getElementById('form-inscription');
 const formN = document.getElementById('form-nouveau');
 const onglets = document.querySelectorAll('[data-onglet]');
+brancherIndicateurMdp(formI.password);
+brancherIndicateurMdp(formN.password);
 
 function montrer(nom) {
   onglets.forEach((o) => o.classList.toggle('actif', o.dataset.onglet === nom));
@@ -43,8 +46,9 @@ formC.onsubmit = (e) => {
 
 formI.onsubmit = (e) => {
   e.preventDefault();
-  if (formI.password.value !== formI.password2.value) {
-    toast('Les deux mots de passe ne sont pas identiques.', 'erreur');
+  const faible = erreurMotDePasse(formI.password.value);
+  if (faible || formI.password.value !== formI.password2.value) {
+    toast(faible || 'Les deux mots de passe ne sont pas identiques.', 'erreur');
     return;
   }
   action(formI.querySelector('[type=submit]'), async () => {
@@ -59,6 +63,11 @@ formI.onsubmit = (e) => {
 
 formN.onsubmit = (e) => {
   e.preventDefault();
+  const faible = erreurMotDePasse(formN.password.value);
+  if (faible) {
+    toast(faible, 'erreur');
+    return;
+  }
   action(formN.querySelector('[type=submit]'), async () => {
     await api.updatePassword(formN.password.value);
     toast('Mot de passe modifié.');

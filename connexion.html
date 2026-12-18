@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Connexion</title>
-  <link rel="stylesheet" href="css/style.css?v=25">
+  <link rel="stylesheet" href="css/style.css?v=27">
 </head>
 <body class="fond-connexion">
   <main class="carte-connexion">
@@ -25,14 +25,14 @@
 
     <form id="form-inscription" class="formulaire" hidden>
       <div class="champ"><label for="i-email">Email</label><input id="i-email" name="email" type="email" autocomplete="email" required></div>
-      <div class="champ"><label for="i-mdp">Mot de passe (6 caractères minimum)</label><input id="i-mdp" name="password" type="password" minlength="6" autocomplete="new-password" required></div>
-      <div class="champ"><label for="i-mdp2">Confirmer le mot de passe</label><input id="i-mdp2" name="password2" type="password" minlength="6" autocomplete="new-password" required></div>
+      <div class="champ"><label for="i-mdp">Mot de passe</label><input id="i-mdp" name="password" type="password" minlength="10" autocomplete="new-password" required></div>
+      <div class="champ"><label for="i-mdp2">Confirmer le mot de passe</label><input id="i-mdp2" name="password2" type="password" minlength="10" autocomplete="new-password" required></div>
       <button class="bouton" type="submit">Créer mon compte</button>
     </form>
 
     <form id="form-nouveau" class="formulaire" hidden>
       <p>Choisissez votre nouveau mot de passe.</p>
-      <div class="champ"><label for="n-mdp">Nouveau mot de passe</label><input id="n-mdp" name="password" type="password" minlength="6" autocomplete="new-password" required></div>
+      <div class="champ"><label for="n-mdp">Nouveau mot de passe</label><input id="n-mdp" name="password" type="password" minlength="10" autocomplete="new-password" required></div>
       <button class="bouton" type="submit">Enregistrer</button>
     </form>
 
@@ -42,6 +42,6 @@
       <div id="demo-comptes" class="demo-comptes"></div>
     </div>
   </main>
-  <script type="module" src="js/connexion.js?v=25"></script>
+  <script type="module" src="js/connexion.js?v=27"></script>
 </body>
 </html>

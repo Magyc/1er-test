@@ -1,12 +1,14 @@
 // Espace connecté : joueurs et ORGA.
-import { getApi } from './api.js?v=25';
+import { getApi } from './api.js?v=27';
 import {
   esc, fmtDateCourte, datesEvenement, compteARebours, joursAvant, texteEnParagraphes, toast, action,
   lireFormulaire, bandeauDemo, champsProfilHtml, profilComplet, nomComplet,
   badgeStatut, STATUTS_PERSO, age, boutonsFichierHtml, brancherBoutonsFichier, ROLES, ROLES_GN, STATUTS_GN, niveauRole, badgeRole, carteMembreHtml, redimensionnerImage, avatarHtml,
   AMBIANCES, MODULES, modulesActifs, appliquerApparence, marqueHtml, estOrgaRole, demanderInscription, textePlaces, tarifsHtml,
   champsPersoHtml, donneesPerso, champsFiche, TYPES_CHAMP, champsFichePnj, champsHtml, lireChamps, recrutePnj, CHAMPS_DEFAUT, CHAMPS_PNJ_DEFAUT,
-} from './ui.js?v=25';
+  demanderMotDePasse, SEXES,
+} from './ui.js?v=27';
+import { brancherIndicateurMdp, erreurMotDePasse } from './motdepasse.js?v=27';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -62,6 +64,7 @@ const MENU_MJ = [
   ['documents', 'Documents publics', 1],
   ['taches', 'Tâches des joueurs', 2],
   ['attente', 'Liste d\'attente', 2],
+  ['journal', 'Journal', 2],
   ['equipe', 'Équipe orga', 2],
   ['evenement', 'Événement & site', 2],
 ];
@@ -87,11 +90,12 @@ const VUES = {
   'config-pnj': () => vueConfigFiche('pnj'),
   pnjs: vuePnjs,
   'ma-fiche-pnj': vueMaFichePnj,
+  journal: vueJournal,
 };
 // Vues qui dépendent d'un module du GN (désactivable dans « Événement & site »)
 const MODULE_VUE = { competences: 'competences', taches: 'taches', equipe: 'equipe', documents: 'documents', bg: 'bg', pnjs: 'pnj', 'config-pnj': 'pnj', 'ma-fiche-pnj': 'pnj' };
 const mod = (m) => modulesActifs(gnCourant)[m];
-const NIVEAU_VUE = { pnjs: 1, 'config-pnj': 2, fiche: 2, attente: 2, taches: 2, equipe: 2, competences: 1, joueurs: 1, joueur: 1, annonces: 1, 'fichiers-mj': 1, documents: 1, evenement: 2 };
+const NIVEAU_VUE = { journal: 2, pnjs: 1, 'config-pnj': 2, fiche: 2, attente: 2, taches: 2, equipe: 2, competences: 1, joueurs: 1, joueur: 1, annonces: 1, 'fichiers-mj': 1, documents: 1, evenement: 2 };
 // Pages de la plateforme, hors de tout GN : [vue, libellé, réservé au super admin]
 const MENU_FORGE = [
   ['jeux', 'Mes jeux', false],
@@ -304,7 +308,42 @@ async function vueProfil() {
       <div class="champ pleine"><label>Email du compte</label><input value="${esc(p.email)}" disabled></div>
       ${champsProfilHtml(p)}
       <div class="actions pleine"><button class="bouton" type="submit">Enregistrer</button></div>
-    </form>`;
+    </form>
+    <section class="carte">
+      <h2>Changer de mot de passe</h2>
+      <form id="form-mdp" class="formulaire">
+        <div class="champ"><label for="mdp-nouveau">Nouveau mot de passe</label><input id="mdp-nouveau" name="password" type="password" minlength="10" autocomplete="new-password" required></div>
+        <div class="champ"><label for="mdp-nouveau2">Confirmer le mot de passe</label><input id="mdp-nouveau2" name="password2" type="password" autocomplete="new-password" required></div>
+        <div class="actions"><button class="bouton" type="submit">Changer le mot de passe</button></div>
+      </form>
+    </section>
+    <section class="carte zone-danger">
+      <h2>Supprimer mon compte</h2>
+      <p>Votre profil, vos infos personnelles, vos personnages, vos fiches PNJ et vos inscriptions dans tous les GN seront <strong>effacés définitivement</strong>.</p>
+      <p class="aide">Si vous êtes le seul ORGA+ d'un GN en cours, demandez d'abord au super admin de nommer un autre ORGA+.</p>
+      <button type="button" class="bouton bouton-danger" id="suppr-compte">Supprimer mon compte</button>
+    </section>`;
+  const fm = document.getElementById('form-mdp');
+  brancherIndicateurMdp(fm.password);
+  fm.onsubmit = (e) => {
+    e.preventDefault();
+    const faible = erreurMotDePasse(fm.password.value);
+    if (faible || fm.password.value !== fm.password2.value) {
+      toast(faible || 'Les deux mots de passe ne sont pas identiques.', 'erreur');
+      return;
+    }
+    action(e.submitter, async () => { await api.updatePassword(fm.password.value); fm.reset(); fm.password.dispatchEvent(new Event('input')); }, 'Mot de passe modifié.');
+  };
+  document.getElementById('suppr-compte').onclick = async (e) => {
+    if (!confirm('Supprimer définitivement votre compte ? Cette action ne peut pas être annulée.')) return;
+    const mdp = await demanderMotDePasse('Supprimer mon compte', 'Dernière vérification : retapez votre mot de passe.');
+    if (mdp == null) return;
+    action(e.target, async () => {
+      await api.verifierMotDePasse(mdp);
+      await api.supprimerMonCompte();
+      location.href = 'index.html';
+    }, 'Compte supprimé.');
+  };
   const form = document.getElementById('form-profil');
   form.onsubmit = (e) => {
     e.preventDefault();
@@ -536,8 +575,27 @@ async function chargerTout() {
   return { profils, joueurs: joueurs.filter((j) => !j.estPnj), pnjs: joueurs.filter((j) => j.estPnj), budget: regles.budget };
 }
 
+// Jauge de remplissage : inscrits (hors liste d'attente) sur places, et attente
+function jaugeHtml(titre, inscrits, places, attente) {
+  const pc = places ? Math.min(100, Math.round((inscrits / places) * 100)) : 0;
+  return `<div class="carte jauge-remplissage${places && inscrits >= places ? ' pleine' : ''}">
+    <h3>${esc(titre)}</h3>
+    <div class="chiffre">${inscrits}${places ? ` <small>/ ${places}</small>` : ''}</div>
+    ${places ? `<div class="barre" role="progressbar" aria-valuemin="0" aria-valuemax="${places}" aria-valuenow="${inscrits}" aria-label="${esc(titre)}"><span style="width:${pc}%"></span></div>
+    <small>${inscrits >= places ? 'Complet' : `${places - inscrits} place(s) libre(s)`} · ${pc} %</small>` : '<small>Places non limitées</small>'}
+    ${attente != null ? `<br><small>${attente ? `<a href="#attente">${attente} en liste d'attente</a>` : 'Personne en liste d\'attente'}</small>` : ''}
+  </div>`;
+}
+
 async function vueTableauDeBord() {
-  const [{ joueurs, budget }, ev] = await Promise.all([chargerTout(), api.getEvent()]);
+  const pnjActif = recrutePnj(gnCourant);
+  const [{ joueurs, budget }, ev, nbJ, nbP] = await Promise.all([chargerTout(), api.getEvent(),
+    api.nbJoueurs(gnCourant.id, 'joueur'), pnjActif ? api.nbJoueurs(gnCourant.id, 'pnj') : 0]);
+  const attenteDe = (role) => (estMjPlus() ? joueurs.filter((j) => j.role === role && j.liste_attente).length : null);
+  const jauges = `<div class="jauges-remplissage">
+    ${jaugeHtml('Joueurs inscrits', nbJ, ev.places_max, attenteDe('joueur'))}
+    ${pnjActif ? jaugeHtml('PNJ inscrits', nbP, ev.places_pnj, attenteDe('pnj')) : ''}
+  </div>`;
   const n = joueurs.length;
   const plus = estMjPlus();
   const envoyee = (j) => j.perso && j.perso.statut !== 'brouillon';
@@ -576,6 +634,7 @@ async function vueTableauDeBord() {
   vue.innerHTML = `
     <h1>Tableau de bord</h1>
     <p class="aide">${esc(ev.nom || 'Le GN')} · ${esc(datesEvenement(ev))} · ${esc(compteARebours(ev))}${plus ? '' : ' · statistiques de vos joueurs'}</p>
+    ${jauges}
     <section class="carte">
       <h2>À faire</h2>
       <ul class="a-traiter">${aFaire.map(([liste, libelle]) => `<li class="${liste.length ? '' : 'fait'}">
@@ -793,7 +852,7 @@ function exporterCsv(joueurs) {
     ['Prénom', (j) => j.prenom], ['Nom', (j) => j.nom], ['Email', (j) => j.email], ['Téléphone', (j) => j.telephone], ['Discord', (j) => j.discord],
     ['Date de naissance', (j) => j.date_naissance], ['Contact urgence', (j) => j.urgence_nom],
     ['Tél. urgence', (j) => j.urgence_telephone], ['Régime', (j) => j.regime], ['Santé', (j) => j.sante],
-    ['Remarques', (j) => j.remarques], ['Personnage', (j) => j.perso?.nom], ['Âge du perso', (j) => j.perso?.age],
+    ['Remarques', (j) => j.remarques], ['Personnage', (j) => j.perso?.nom], ['Âge du perso', (j) => j.perso?.age], ['Sexe du perso', (j) => SEXES[j.perso?.sexe] || ''],
     ['Vivant', (j) => (j.perso ? (j.perso.vivant === false ? 'non' : 'oui') : '')], ['Archétype', (j) => j.perso?.archetype],
     ...champsFiche(gnCourant).map((c) => [c.libelle, (j) => j.perso?.champs?.[c.cle] ?? j.perso?.[c.cle]]),
     ['ORGA référents', (j) => j.referents.map(nomComplet).join(', ')], ['Inscription validée', (j) => (j.inscription_valide_le ? 'oui' : 'non')],
@@ -1163,6 +1222,7 @@ async function vueEvenement() {
       <div class="champ"><label for="e-lieu">Lieu</label><input id="e-lieu" name="lieu" value="${esc(ev.lieu)}"></div>
       <div class="champ"><label for="e-places">Nombre de places joueurs</label><input id="e-places" name="places_max" type="number" min="1" value="${esc(ev.places_max ?? '')}" placeholder="Illimité"><small>Au-delà, les inscriptions passent en liste d'attente.</small></div>
       <div class="champ"><label for="e-pnj">Nombre de places PNJ</label><input id="e-pnj" name="places_pnj" type="number" min="1" value="${esc(ev.places_pnj ?? '')}" placeholder="Pas de PNJ"><small>Vide : pas d'inscription comme PNJ.</small></div>
+      <div class="champ"><label for="e-age">Âge minimum</label><input id="e-age" name="age_min" type="number" min="0" max="99" value="${esc(ev.age_min ?? '')}" placeholder="Pas de limite"><small>Âge à avoir le premier jour du jeu pour s'inscrire.</small></div>
       <div class="champ"><label for="e-prix-j">Prix joueur</label><input id="e-prix-j" name="prix_joueur" value="${esc(ev.prix_joueur)}" placeholder="Ex. : 60 € (repas compris)"></div>
       <div class="champ"><label for="e-prix-p">Prix PNJ</label><input id="e-prix-p" name="prix_pnj" value="${esc(ev.prix_pnj)}" placeholder="Ex. : 25 €"></div>
       <div class="champ"><label for="e-billet">Lien de la billetterie</label><input id="e-billet" name="billetterie_url" type="url" value="${esc(ev.billetterie_url)}" placeholder="https://…"><small>HelloAsso, Weezevent… Affiché sur la page du GN.</small></div>
@@ -1175,7 +1235,7 @@ async function vueEvenement() {
           <option value="directe"${ev.inscription_mode !== 'invitation' ? ' selected' : ''}>Directe : tout le monde s'inscrit, un ORGA+ valide</option>
           <option value="invitation"${ev.inscription_mode === 'invitation' ? ' selected' : ''}>Sur invitation : il faut un code</option>
         </select></div>
-      <div class="champ" id="zone-code"${ev.inscription_mode === 'invitation' ? '' : ' hidden'}><label for="e-code">Code d'invitation <span class="requis">*</span></label><input id="e-code" name="code" value="${esc(code)}" minlength="4" autocomplete="off"><small>À donner aux personnes invitées. Visible des seuls ORGA+.</small></div>
+      <div class="champ" id="zone-code"${ev.inscription_mode === 'invitation' ? '' : ' hidden'}><label for="e-code">Code d'invitation</label><input id="e-code" name="code" value="${esc(code)}" minlength="4" autocomplete="off"${ev.inscription_mode === 'invitation' ? ' required' : ''}><small>À donner aux personnes invitées. Visible des seuls ORGA+.</small></div>
       <div class="champ pleine"><label for="e-pres">Présentation du jeu (page d'accueil)</label><textarea id="e-pres" name="presentation" rows="8">${esc(ev.presentation)}</textarea><small>Laissez une ligne vide entre deux paragraphes.</small></div>
       <div class="champ pleine"><label for="e-infos">Infos pratiques</label><textarea id="e-infos" name="infos_pratiques" rows="6">${esc(ev.infos_pratiques)}</textarea></div>
       <div class="actions pleine"><a class="bouton bouton-secondaire" href="gn.html?g=${encodeURIComponent(gnCourant.slug)}" target="_blank">Voir la page du GN</a><button class="bouton" type="submit">Enregistrer</button></div>
@@ -1202,7 +1262,23 @@ async function vueEvenement() {
         <small>Un module désactivé disparaît des menus et des pages ; ses données sont gardées.</small>
       </fieldset>
       <div class="actions pleine"><button class="bouton" type="submit">Enregistrer l'apparence</button></div>
-    </form>`;
+    </form>
+
+    <section class="carte zone-danger">
+      <h2>Désactiver ce GN</h2>
+      <p>Le GN disparaît de La Forge pour tout le monde (joueurs, PNJ et ORGA). <strong>Rien n'est effacé</strong> : seul le super admin peut le réactiver ou le supprimer définitivement.</p>
+      <button type="button" class="bouton bouton-danger" id="desactiver-gn">Désactiver ce GN</button>
+    </section>`;
+  document.getElementById('desactiver-gn').onclick = (e) => {
+    if (!confirm(`Désactiver « ${ev.nom} » ? Il ne sera plus visible de personne, vous compris. Seul le super admin pourra le réactiver.`)) return;
+    action(e.target, async () => {
+      await api.desactiverGn(ev.id, true);
+      if (estSuperAdmin()) { await vueEvenement(); return; }
+      quitterEspaceGn();
+      gns = await api.listGns();
+      location.hash = '#jeux';
+    }, 'GN désactivé.');
+  };
   let accentDefaut = !ev.accent;
   const fa = document.getElementById('form-apparence');
   fa.accent.oninput = () => { accentDefaut = false; };
@@ -1227,7 +1303,11 @@ async function vueEvenement() {
     }, 'Apparence enregistrée.');
   };
   const form = document.getElementById('form-ev');
-  form.inscription_mode.onchange = () => { document.getElementById('zone-code').hidden = form.inscription_mode.value !== 'invitation'; };
+  form.inscription_mode.onchange = () => {
+    const invit = form.inscription_mode.value === 'invitation';
+    document.getElementById('zone-code').hidden = !invit;
+    form.code.required = invit;
+  };
   form.onsubmit = (e) => {
     e.preventDefault();
     const d = lireFormulaire(form);
@@ -1235,6 +1315,7 @@ async function vueEvenement() {
     delete d.code;
     d.places_max = d.places_max ? Number(d.places_max) : null;
     d.places_pnj = d.places_pnj ? Number(d.places_pnj) : null;
+    d.age_min = d.age_min === '' || d.age_min == null ? null : Number(d.age_min);
     d.annees_ecoulees = Number(d.annees_ecoulees || 0);
     d.billetterie_url = d.billetterie_url || null;
     if (d.inscription_mode === 'invitation' && codeSaisi.length < 4) {
@@ -1638,6 +1719,63 @@ async function vueMaFichePnj() {
 // ---------------------------------------------------------------------
 //  Liste d'attente (ORGA+) : par ordre d'arrivée
 // ---------------------------------------------------------------------
+// ---------------------------------------------------------------------
+//  Journal des actions des orgas (ORGA+)
+// ---------------------------------------------------------------------
+const TABLES_JOURNAL = {
+  participations: 'Inscription', personnages: 'Fiche perso', bg_fichiers: 'BG', secrets_mj: 'Fiche secrète ORGA', referents: 'ORGA référent',
+  annonces: 'Annonce', documents: 'Document public', mj_fichiers: 'Espace ORGA', competences: 'Compétence', archetypes: 'Archétype',
+  taches: 'Tâche', equipe: 'Équipe orga', gns: 'Réglages du GN', fiches_pnj: 'Fiche PNJ',
+};
+const OPERATIONS_JOURNAL = { INSERT: 'Ajout', UPDATE: 'Modification', DELETE: 'Suppression' };
+const CHAMPS_JOURNAL = {
+  role: 'rôle', liste_attente: 'liste d\'attente', inscription_valide_le: 'validation de l\'inscription', inscription_valide_par: null,
+  remarques_gn: 'remarques', nom: 'nom', age: 'âge', sexe: 'sexe', vivant: 'vivant / mort', champs: 'champs de la fiche', competences: 'compétences',
+  archetype_id: 'archétype', statut: 'statut', commentaire_mj: 'message des ORGA', valide_referent_le: 'validation référent', valide_referent_par: null,
+  valide_mjplus_le: 'validation ORGA+', valide_mjplus_par: null, annees_vie: 'années de vie', traits_secrets: 'secrets', notes: 'notes',
+  note_points: 'note de dépassement', titre: 'titre', contenu: 'contenu', description: 'description', effet: 'effet', cout: 'coût',
+  prerequis_id: 'prérequis', echeance: 'échéance', ordre: 'ordre', verification: 'vérification', bio: 'présentation', role_orga: 'rôle dans l\'orga',
+  photo_chemin: 'photo', date_debut: 'date de début', date_fin: 'date de fin', lieu: 'lieu', presentation: 'présentation', infos_pratiques: 'infos pratiques',
+  places_max: 'places joueurs', places_pnj: 'places PNJ', prix_joueur: 'prix joueur', prix_pnj: 'prix PNJ', billetterie_url: 'billetterie',
+  inscription_mode: 'mode d\'inscription', age_min: 'âge minimum', modules: 'modules', accent: 'couleur', ambiance: 'ambiance',
+  logo_chemin: 'logo', banniere_chemin: 'bannière', logo_url: 'logo', banniere_url: 'bannière', champs_fiche: 'champs de la fiche perso',
+  champs_pnj: 'champs de la fiche PNJ', points_competences: 'points de compétences', desactive_le: 'désactivation', desactive_par: null,
+  suite_de: 'suite de', annees_ecoulees: 'années écoulées', sous_titre: 'sous-titre', categorie: 'catégorie', auteur: 'auteur',
+};
+
+async function vueJournal() {
+  const [lignes, profils] = await Promise.all([api.listJournal(), api.listProfiles()]);
+  const noms = new Map(profils.map((p) => [p.id, nomComplet(p)]));
+  const qui = (uid) => (uid ? noms.get(uid) || 'Super admin ou ancien membre' : '—');
+  const champsTexte = (champs) => [...new Set((champs || []).map((c) => (c in CHAMPS_JOURNAL ? CHAMPS_JOURNAL[c] : c)).filter(Boolean))].join(', ');
+  const types = [...new Set(lignes.map((l) => l.table_nom))];
+  vue.innerHTML = `
+    <h1>Journal <span class="compteur">${lignes.length}</span></h1>
+    <p class="aide">Ce que les ORGA, les ORGA+ et le super admin ont fait dans ce GN, du plus récent au plus ancien (500 dernières actions). Rempli automatiquement, il ne peut pas être modifié.</p>
+    <div class="filtres">
+      <select id="j-type" aria-label="Type d'action"><option value="">Tout</option>${types.map((t) => `<option value="${esc(t)}">${esc(TABLES_JOURNAL[t] || t)}</option>`).join('')}</select>
+      <select id="j-auteur" aria-label="Auteur"><option value="">Tous les orgas</option>${[...new Set(lignes.map((l) => l.auteur))].map((a) => `<option value="${esc(a || '')}">${esc(qui(a))}</option>`).join('')}</select>
+    </div>
+    <div class="tableau-conteneur"><table class="tableau journal">
+      <thead><tr><th>Quand</th><th>Qui</th><th>Action</th><th>Concerne</th><th>Détail</th></tr></thead>
+      <tbody id="j-lignes"></tbody>
+    </table></div>`;
+  const fType = document.getElementById('j-type'), fAuteur = document.getElementById('j-auteur');
+  const dessiner = () => {
+    const vues = lignes.filter((l) => (!fType.value || l.table_nom === fType.value) && (!fAuteur.value || (l.auteur || '') === fAuteur.value));
+    document.getElementById('j-lignes').innerHTML = vues.length ? vues.map((l) => `<tr>
+      <td>${esc(new Date(l.created_at).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }))}</td>
+      <td>${esc(qui(l.auteur))}</td>
+      <td>${esc(OPERATIONS_JOURNAL[l.operation] || l.operation)} · ${esc(TABLES_JOURNAL[l.table_nom] || l.table_nom)}</td>
+      <td>${l.cible ? (noms.has(l.cible) ? `<a href="#joueur/${encodeURIComponent(l.cible)}">${esc(noms.get(l.cible))}</a>` : '<small>compte supprimé</small>') : '—'}</td>
+      <td><small>${esc(champsTexte(l.champs))}</small></td></tr>`).join('')
+      : '<tr><td colspan="5" class="vide">Aucune action pour l\'instant.</td></tr>';
+  };
+  fType.onchange = dessiner;
+  fAuteur.onchange = dessiner;
+  dessiner();
+}
+
 async function vueListeAttente() {
   const { joueurs, pnjs } = await chargerTout();
   const ev = gnCourant;
@@ -1812,7 +1950,7 @@ async function vueGns(ouvert) {
 
   vue.innerHTML = `
     <h1>Gestion des GN <span class="compteur">${tous.length}</span></h1>
-    <p class="aide">Un GN en <strong>brouillon</strong> n'est visible que de son équipe. <strong>Publié</strong>, il apparaît sur l'accueil de La Forge et accepte les inscriptions. <strong>Archivé</strong>, il disparaît de l'accueil mais ses données sont gardées.</p>
+    <p class="aide">Un GN <strong>désactivé</strong> par son ORGA+ n'est plus visible que de vous : réactivez-le ou supprimez-le. Un GN en <strong>brouillon</strong> n'est visible que de son équipe. <strong>Publié</strong>, il apparaît sur l'accueil de La Forge et accepte les inscriptions. <strong>Archivé</strong>, il disparaît de l'accueil mais ses données sont gardées.</p>
     <div class="tableau-conteneur">
       <table class="tableau">
         <thead><tr><th>GN</th><th>Adresse</th><th>Dates</th><th>Statut</th><th>Joueurs</th><th>Équipe orga</th><th>Actions</th></tr></thead>
@@ -1823,10 +1961,11 @@ async function vueGns(ouvert) {
             <td><strong>${esc(g.nom)}</strong>${g.id === gnCourant?.id ? ' <small>(ouvert)</small>' : ''}${g.sous_titre ? `<br><small>${esc(g.sous_titre)}</small>` : ''}</td>
             <td><a href="gn.html?g=${encodeURIComponent(g.slug)}" target="_blank">${esc(g.slug)}</a></td>
             <td>${esc(g.date_debut ? fmtDateCourte(g.date_debut) : '—')}</td>
-            <td><select class="choix-statut" aria-label="Statut de ${esc(g.nom)}">${options(g.statut)}</select></td>
+            <td><select class="choix-statut" aria-label="Statut de ${esc(g.nom)}">${options(g.statut)}</select>${g.desactive_le ? `<br><span class="badge badge-desactive" title="Désactivé le ${esc(fmtDateCourte(g.desactive_le))}">Désactivé</span>` : ''}</td>
             <td>${p.filter((x) => x.role === 'joueur').length}${g.places_max ? ` / ${g.places_max}` : ''}${g.places_pnj ? `<br><small>PNJ : ${p.filter((x) => x.role === 'pnj').length} / ${g.places_pnj}</small>` : ''}</td>
             <td>${orga.length ? orga.map((x) => `${esc(nom(x.user_id))} ${badgeRole(x.role)}`).join('<br>') : '<span class="vide">personne</span>'}</td>
             <td class="actions-ligne">
+              ${g.desactive_le ? '<button type="button" class="lien" data-reactiver>Réactiver</button>' : ''}
               <button type="button" class="lien" data-entrer>Entrer</button>
               <button type="button" class="lien" data-equipe>Équipe orga</button>
               <button type="button" class="lien" data-dupliquer>Dupliquer</button>
@@ -1893,6 +2032,13 @@ async function vueGns(ouvert) {
     };
     tr.querySelector('[data-entrer]').onclick = () => { api.choisirGn(g.id); location.hash = 'accueil'; location.reload(); };
     tr.querySelector('[data-equipe]').onclick = () => dessinerEquipe(g);
+    const reactiver = tr.querySelector('[data-reactiver]');
+    if (reactiver) {
+      reactiver.onclick = () => {
+        if (!confirm(`Réactiver ${g.nom} ? Il redevient visible de son équipe et, s'il est publié, de tout le monde.`)) return;
+        action(reactiver, async () => { await api.desactiverGn(g.id, false); await vueGns(g.id); }, 'GN réactivé.');
+      };
+    }
     tr.querySelector('[data-dupliquer]').onclick = () => {
       form.reset();
       form.nom.value = `${g.nom} (copie)`;
@@ -1907,11 +2053,14 @@ async function vueGns(ouvert) {
       document.getElementById('carte-creation').scrollIntoView({ behavior: 'smooth' });
       form.nom.focus();
     };
-    tr.querySelector('[data-supprimer]').onclick = (e) => {
+    tr.querySelector('[data-supprimer]').onclick = async (e) => {
       const tape = prompt(`Supprimer définitivement ${g.nom} avec ses fiches, BG, documents, tâches et annonces ? Les comptes des joueurs sont gardés.\n\nPour confirmer, tapez le nom du GN :`);
       if (tape == null) return;
       if (tape.trim() !== g.nom) { toast('Le nom ne correspond pas : rien n\'a été supprimé.', 'erreur'); return; }
+      const mdp = await demanderMotDePasse(`Supprimer ${g.nom}`, 'Cette suppression est définitive. Retapez votre mot de passe pour confirmer.');
+      if (mdp == null) return;
       action(e.target, async () => {
+        await api.verifierMotDePasse(mdp);
         await api.supprimerGn(g.id);
         if (g.id === gnCourant?.id) { location.hash = ''; location.reload(); return; }
         await vueGns();
@@ -2077,9 +2226,15 @@ async function vueAdmin(recherche) {
       };
       const btn = tr.querySelector('[data-supprimer]');
       if (btn) {
-        btn.onclick = () => {
+        btn.onclick = async () => {
           if (!confirm(`Supprimer définitivement le compte de ${nomComplet(c)} (${c.email}) ? Son profil, ses personnages et ses BG dans tous les GN seront effacés.`)) return;
-          action(btn, async () => { await api.deleteAccount(c.id); await vueAdmin(champRecherche.value); }, 'Compte supprimé.');
+          const mdp = await demanderMotDePasse(`Supprimer le compte de ${nomComplet(c)}`, 'Cette suppression est définitive. Retapez votre mot de passe pour confirmer.');
+          if (mdp == null) return;
+          action(btn, async () => {
+            await api.verifierMotDePasse(mdp);
+            await api.deleteAccount(c.id);
+            await vueAdmin(champRecherche.value);
+          }, 'Compte supprimé.');
         };
       }
     });

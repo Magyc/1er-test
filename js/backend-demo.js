@@ -1,7 +1,9 @@
 // MODE DÉMO : fausses données enregistrées dans le navigateur (localStorage).
 // Sert à essayer le site sans rien configurer. Rien n'est envoyé sur Internet.
 
-const CLE_DB = 'forge-demo-db-v7';
+import { erreurMotDePasse } from './motdepasse.js?v=27';
+
+const CLE_DB = 'forge-demo-db-v8';
 const CLE_GN = 'forge-gn';
 const CLE_SESSION = 'gn-demo-session';
 const TAILLE_MAX = 1.5 * 1024 * 1024; // le navigateur a peu de place en démo
@@ -153,7 +155,7 @@ function cinquanteJoueurs(comps, orgas, mjplus) {
 const CHRONO = 'gn-chrono';
 const BRUMES = 'gn-brumes';
 const OPUS2 = 'gn-opus2';
-const TABLES_GN = ['annonces', 'archetypes', 'competences', 'personnages', 'bg_fichiers', 'mj_fichiers', 'taches', 'taches_faites', 'equipe', 'referents', 'secrets_mj', 'documents'];
+const TABLES_GN = ['annonces', 'archetypes', 'competences', 'personnages', 'bg_fichiers', 'mj_fichiers', 'taches', 'taches_faites', 'equipe', 'referents', 'secrets_mj', 'documents', 'fiches_pnj', 'gn_codes', 'journal'];
 
 // Passe les données « un seul GN » au format multi-GN :
 // rôle et validation d'inscription vont dans participations, chaque donnée reçoit son gn_id.
@@ -186,7 +188,7 @@ function autresGn(db) {
       presentation: 'Le royaume d\'Arvel s\'endort sous une brume qui efface les souvenirs. Chevaliers et herboristes partent à la recherche de sa source.\n\n(GN fictif du mode démo, pour essayer La Forge avec plusieurs jeux.)',
       infos_pratiques: 'Camp médiéval, tentes fournies.',
       accent: '#7fb77e', ambiance: 'foret', modules: { taches: false },
-      places_pnj: 3, prix_joueur: '45 €', prix_pnj: 'Gratuit', inscription_mode: 'invitation',
+      places_pnj: 3, prix_joueur: '45 €', prix_pnj: 'Gratuit', inscription_mode: 'invitation', age_min: 18,
       champs_fiche: [
         { cle: 'origine', libelle: 'Région d\'origine', type: 'choix', options: 'Arvel, Marches du Nord, Îles de sel' },
         { cle: 'concept', libelle: 'Concept en une phrase', type: 'texte', obligatoire: true },
@@ -389,8 +391,41 @@ function lireDb() {
   return db;
 }
 
+// Journal des actions des orgas (comme le déclencheur de la vraie base) : on compare
+// l'ancienne et la nouvelle version de chaque table et on note ce qu'un ORGA ou le super admin a changé
+const TABLES_JOURNAL = ['participations', 'personnages', 'bg_fichiers', 'secrets_mj', 'referents', 'annonces',
+  'documents', 'mj_fichiers', 'competences', 'archetypes', 'taches', 'equipe', 'gns', 'fiches_pnj'];
+function journaliser(avant, db) {
+  const uid = localStorage.getItem(CLE_SESSION);
+  if (!uid || !avant) return;
+  const sa = !!db.profiles.find((p) => p.id === uid)?.super_admin;
+  const estOrga = (g) => sa || db.participations.some((x) => x.gn_id === g && x.user_id === uid && ['mj', 'mjplus'].includes(x.role));
+  const egal = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  db.journal = db.journal || [];
+  TABLES_JOURNAL.forEach((t) => {
+    const cle = (x) => (t === 'gns' ? x.id : [x.gn_id, x.id || '', x.joueur_id || '', x.mj_id || '', x.user_id || ''].join('|'));
+    const anciens = new Map((avant[t] || []).map((x) => [cle(x), x]));
+    const nouveaux = new Map((db[t] || []).map((x) => [cle(x), x]));
+    const noter = (operation, x, champs = null) => {
+      const g = t === 'gns' ? x.id : x.gn_id;
+      if (!g || !db.gns.some((y) => y.id === g) || !estOrga(g)) return;
+      db.journal.push({ id: id(), gn_id: g, auteur: uid, table_nom: t, operation, cible: x.joueur_id || x.user_id || null, champs, created_at: maintenant() });
+    };
+    nouveaux.forEach((x, k) => {
+      const o = anciens.get(k);
+      if (!o) { noter('INSERT', x); return; }
+      const champs = [...new Set([...Object.keys(x), ...Object.keys(o)])].filter((c) => c !== 'updated_at' && !egal(x[c], o[c])).sort();
+      if (champs.length) noter('UPDATE', x, champs);
+    });
+    anciens.forEach((x, k) => { if (!nouveaux.has(k)) noter('DELETE', x); });
+  });
+  if (db.journal.length > 500) db.journal = db.journal.slice(-500); // la démo a peu de place
+}
+
 function ecrireDb(db) {
   try {
+    const brut = localStorage.getItem(CLE_DB);
+    if (brut) journaliser(JSON.parse(brut), db);
     localStorage.setItem(CLE_DB, JSON.stringify(db));
   } catch (e) {
     throw new Error('Le navigateur n\'a plus de place pour la démo. Utilisez un fichier plus petit.');
@@ -409,6 +444,12 @@ function lireFichier(file) {
   });
 }
 
+// Âge (en années révolues) à une date donnée (aujourd'hui si vide)
+function ageA(naissance, date) {
+  const n = new Date(naissance), d = date ? new Date(date) : new Date();
+  return d.getFullYear() - n.getFullYear() - (d.getMonth() < n.getMonth() || (d.getMonth() === n.getMonth() && d.getDate() < n.getDate()) ? 1 : 0);
+}
+
 const copie = (x) => (x == null ? x : JSON.parse(JSON.stringify(x)));
 
 export function create() {
@@ -423,7 +464,9 @@ export function create() {
     const uid = localStorage.getItem(CLE_SESSION);
     return uid ? lireDb().profiles.find((p) => p.id === uid) : null;
   };
-  const participation = (db, uid, g = gn) => (db.participations || []).find((x) => x.gn_id === g && x.user_id === uid);
+  // un GN désactivé n'est plus accessible à ses membres (seul le super admin y entre encore)
+  const participation = (db, uid, g = gn) => (db.gns?.find((x) => x.id === g)?.desactive_le ? null
+    : (db.participations || []).find((x) => x.gn_id === g && x.user_id === uid));
   // Rôle de quelqu'un dans le GN courant (« admin » pour le super admin, null s'il n'y participe pas)
   const roleDe = (db, p, g = gn) => (p.super_admin ? 'admin' : participation(db, p.id, g)?.role || null);
   const avecGn = (db, p) => {
@@ -485,12 +528,12 @@ export function create() {
   // Un GN publié est visible de tous ; un brouillon ou une archive, de ses seuls membres
   const gnVisible = (db, g) => {
     const p = moiBrut();
-    return g.statut === 'publie' || p?.super_admin || (p && participation(db, p.id, g.id));
+    return (g.statut === 'publie' && !g.desactive_le) || p?.super_admin || (p && participation(db, p.id, g.id));
   };
   const gnPublic = () => {
     const db = lireDb();
     const courant = db.gns.find((g) => g.id === gn && gnVisible(db, g));
-    return courant || db.gns.filter((g) => g.statut === 'publie').sort((a, b) => (a.date_debut || '').localeCompare(b.date_debut || ''))[0] || null;
+    return courant || db.gns.filter((g) => g.statut === 'publie' && !g.desactive_le).sort((a, b) => (a.date_debut || '').localeCompare(b.date_debut || ''))[0] || null;
   };
   const liste = (table) => (lireDb()[table] || []).filter(duGn);
 
@@ -530,7 +573,8 @@ export function create() {
       const db = lireDb();
       email = email.trim().toLowerCase();
       if (db.users.some((x) => x.email === email)) throw new Error('Un compte existe déjà avec cet email.');
-      if (password.length < 6) throw new Error('Le mot de passe doit faire au moins 6 caractères.');
+      const faible = erreurMotDePasse(password);
+      if (faible) throw new Error(faible);
       const uid = id();
       db.users.push({ id: uid, email, password });
       db.profiles.push({ id: uid, email, created_at: maintenant() });
@@ -543,7 +587,41 @@ export function create() {
       void email;
       throw new Error('En mode démo, aucun email n\'est envoyé. Les comptes démo utilisent le mot de passe « demo ».');
     },
-    async updatePassword() {},
+    async updatePassword(password) {
+      const faible = erreurMotDePasse(password);
+      if (faible) throw new Error(faible);
+      const db = lireDb();
+      const u = db.users.find((x) => x.id === moiBrut()?.id);
+      if (u) u.password = password;
+      ecrireDb(db);
+    },
+    // Redemande le mot de passe avant une action définitive
+    async verifierMotDePasse(password) {
+      const u = lireDb().users.find((x) => x.id === moiBrut()?.id);
+      if (!u || u.password !== password) throw new Error('Mot de passe incorrect.');
+    },
+    // Supprime son propre compte, sauf si l'on est le seul ORGA+ d'un GN en cours
+    async supprimerMonCompte() {
+      const db = lireDb();
+      const p = moiBrut();
+      if (!p) throw new Error('Connectez-vous d\'abord.');
+      if (p.super_admin && !db.profiles.some((x) => x.super_admin && x.id !== p.id)) {
+        throw new Error('Vous êtes le seul super admin : nommez-en un autre avant de supprimer votre compte.');
+      }
+      const auj = new Date().toISOString().slice(0, 10);
+      const bloquant = db.gns.find((g) => g.statut !== 'archive' && !g.desactive_le && (g.date_fin || g.date_debut || '9999') >= auj
+        && db.participations.some((x) => x.gn_id === g.id && x.user_id === p.id && x.role === 'mjplus')
+        && !db.participations.some((x) => x.gn_id === g.id && x.user_id !== p.id && x.role === 'mjplus'));
+      if (bloquant) throw new Error(`Vous êtes l'ORGA+ principal de « ${bloquant.nom} », un GN en cours : demandez au super admin de nommer un autre ORGA+ avant de supprimer votre compte.`);
+      const garder = (x) => x.joueur_id !== p.id && x.user_id !== p.id;
+      db.users = db.users.filter((u) => u.id !== p.id);
+      db.profiles = db.profiles.filter((x) => x.id !== p.id);
+      ['participations', 'personnages', 'bg_fichiers', 'secrets_mj', 'taches_faites', 'fiches_pnj'].forEach((t) => { db[t] = (db[t] || []).filter(garder); });
+      db.referents = (db.referents || []).filter((r) => r.joueur_id !== p.id && r.mj_id !== p.id);
+      ecrireDb(db);
+      localStorage.removeItem(CLE_SESSION);
+      this.choisirGn(null);
+    },
     async signOut() {
       localStorage.removeItem(CLE_SESSION);
       this.choisirGn(null);
@@ -574,7 +652,11 @@ export function create() {
       const p = moiBrut();
       if (!p) throw new Error('Connectez-vous d\'abord.');
       const g = db.gns.find((x) => x.id === gid);
-      if (!g || g.statut !== 'publie') throw new Error('Ce GN n\'est pas ouvert aux inscriptions.');
+      if (!g || g.statut !== 'publie' || g.desactive_le) throw new Error('Ce GN n\'est pas ouvert aux inscriptions.');
+      if (g.age_min) {
+        if (!p.date_naissance) throw new Error('Ce GN a un âge minimum : renseignez votre date de naissance dans votre profil avant de vous inscrire.');
+        if (ageA(p.date_naissance, g.date_debut) < g.age_min) throw new Error(`Ce GN est réservé aux personnes d'au moins ${g.age_min} ans le jour du jeu.`);
+      }
       if (!['joueur', 'pnj'].includes(role)) throw new Error('Rôle invalide.');
       if (role === 'pnj' && (!g.places_pnj || g.modules?.pnj === false)) throw new Error('Ce GN ne recrute pas de PNJ.');
       if (g.inscription_mode === 'invitation') {
@@ -810,6 +892,22 @@ export function create() {
       ecrireDb(db);
       if (gn === gid) this.choisirGn(null);
     },
+    // Un ORGA+ désactive son GN (invisible de tous) ; seul le super admin le réactive
+    async desactiverGn(gid, oui = true) {
+      const db = lireDb();
+      const p = moiBrut();
+      if (oui && !p?.super_admin && participation(db, p?.id, gid)?.role !== 'mjplus') throw new Error('Réservé aux ORGA+ de ce GN.');
+      if (!oui && !p?.super_admin) throw new Error('Seul le super admin réactive un GN.');
+      const g = db.gns.find((x) => x.id === gid);
+      g.desactive_le = oui ? maintenant() : null;
+      g.desactive_par = oui ? p.id : null;
+      ecrireDb(db);
+      if (oui && gn === gid && !p.super_admin) this.choisirGn(null);
+    },
+    async listJournal() {
+      exigerMjPlus();
+      return copie((lireDb().journal || []).filter(duGn)).sort((a, b) => b.created_at.localeCompare(a.created_at));
+    },
     async setSuperAdmin(userId, oui) {
       exigerAdmin();
       if (userId === moi().id) throw new Error('Vous ne pouvez pas changer votre propre statut de super admin.');
@@ -901,6 +999,7 @@ export function create() {
       d = { ...d };
       ['valide_referent_le', 'valide_referent_par', 'valide_mjplus_le', 'valide_mjplus_par', 'gn_id', 'joueur_id'].forEach((k) => delete d[k]);
       if (d.statut === 'valide') d.statut = 'soumis'; // « validée » ne s'obtient que par la double validation
+      if (d.sexe && !['homme', 'femme', 'non_genre'].includes(d.sexe)) throw new Error('Sexe du personnage invalide.');
       if (d.archetype_id && !db.archetypes.some((a) => a.id === d.archetype_id && duGn(a))) throw new Error('Archétype d\'un autre GN.');
       if (d.competences && d.competences.some((cid) => !comps.some((c) => c.id === cid))) throw new Error('Une compétence choisie n\'appartient pas à ce GN.');
       if (!estMj && !p) {

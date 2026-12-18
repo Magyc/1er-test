@@ -456,3 +456,27 @@ th.triable[data-sens="desc"]::after { content: ' ▼'; opacity: 1; color: var(--
 .tuile-lien { text-decoration: none; color: inherit; transition: border-color .15s; }
 .tuile-lien:hover { border-color: var(--accent); }
 .choix-gn { width: auto; padding: .35rem .6rem; font-size: .9rem; }
+
+/* Champs obligatoires : astérisque rouge (ajouté automatiquement aux champs « required ») */
+.requis { color: var(--danger); font-weight: 700; }
+.champ:has(> :is(input, select, textarea)[required]) > label:not(:has(.requis))::after { content: ' *'; color: var(--danger); font-weight: 700; }
+
+/* Règles du mot de passe, cochées pendant la saisie */
+.regles-mdp { list-style: none; margin: .4rem 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: .3rem .9rem; font-size: .85rem; color: var(--texte-doux); }
+.regles-mdp li::before { content: '○ '; }
+.regles-mdp li.ok { color: var(--ok); }
+.regles-mdp li.ok::before { content: '✓ '; }
+
+/* Jauges de remplissage (tableau de bord) */
+.jauges-remplissage { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem; margin: 1rem 0; }
+.jauge-remplissage .barre { height: 12px; border-radius: 6px; background: var(--fond-champ); border: 1px solid var(--bordure); overflow: hidden; margin: .4rem 0; }
+.jauge-remplissage .barre > span { display: block; height: 100%; background: var(--accent); }
+.jauge-remplissage.pleine .barre > span { background: var(--danger); }
+.jauge-remplissage .chiffre { font-size: 1.6rem; font-weight: 700; }
+
+/* Zone sensible (suppression de compte, désactivation de GN) */
+.zone-danger { border: 1px solid var(--danger); }
+.zone-danger h2 { color: var(--danger); }
+.badge-desactive { background: var(--danger-clair); color: var(--danger); }
+.journal td small { color: var(--texte-doux); }
+.filtres select { width: auto; }

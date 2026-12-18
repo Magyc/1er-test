@@ -1,6 +1,6 @@
 // Page publique : présentation du GN et documents de jeu.
-import { getApi } from './api.js?v=25';
-import { esc, datesEvenement, compteARebours, texteEnParagraphes, bandeauDemo, toast, boutonsFichierHtml, brancherBoutonsFichier, niveauRole, gnDeLAdresse, demanderInscription, textePlaces, tarifsHtml, recrutePnj } from './ui.js?v=25';
+import { getApi } from './api.js?v=27';
+import { esc, datesEvenement, compteARebours, texteEnParagraphes, bandeauDemo, toast, boutonsFichierHtml, brancherBoutonsFichier, niveauRole, gnDeLAdresse, demanderInscription, textePlaces, tarifsHtml, recrutePnj } from './ui.js?v=27';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -32,6 +32,7 @@ try {
     const lignes = [];
     if (ev.places_max) lignes.push(`Joueurs : ${textePlaces(ev.places_max, nb)}`);
     if (recrutePnj(ev)) lignes.push(`PNJ : ${textePlaces(ev.places_pnj, nbPnj)}`);
+    if (ev.age_min) lignes.push(`Âge minimum : ${ev.age_min} ans le jour du jeu`);
     if (ev.inscription_mode === 'invitation') lignes.push('Inscription sur invitation (code donné par l\'orga)');
     info.innerHTML = lignes.map(esc).join('<br>') + tarifsHtml(ev);
     const moiDansGn = session ? (await api.listGns()).find((g) => g.id === ev.id) : null;

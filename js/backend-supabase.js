@@ -1,4 +1,5 @@
 // Accès aux données via Supabase (mode réel).
+import { erreurMotDePasse } from './motdepasse.js?v=27';
 
 const MESSAGES = {
   'Invalid login credentials': 'Email ou mot de passe incorrect.',
@@ -8,7 +9,8 @@ const MESSAGES = {
 
 function traduire(message) {
   if (MESSAGES[message]) return MESSAGES[message];
-  if (/Password should be at least/i.test(message)) return 'Le mot de passe doit faire au moins 6 caractères.';
+  if (/Password should be at least/i.test(message)) return 'Mot de passe trop court : 10 caractères minimum, avec une minuscule, une majuscule et un chiffre.';
+  if (/weak|pwned|leaked/i.test(message)) return 'Ce mot de passe est trop faible ou figure dans des listes de mots de passe piratés : choisissez-en un autre.';
   if (/rate limit/i.test(message)) return 'Trop de tentatives, réessayez dans quelques minutes.';
   if (/gns_slug_key/.test(message)) return 'Cette adresse est déjà prise par un autre GN.';
   if (/billetterie_url_check/.test(message)) return 'Le lien de billetterie doit commencer par https://';
@@ -113,6 +115,8 @@ export async function create(url, key) {
       check(await sb.auth.signInWithPassword({ email, password }));
     },
     async signUp(email, password) {
+      const faible = erreurMotDePasse(password);
+      if (faible) throw new Error(faible);
       const data = check(await sb.auth.signUp({
         email, password, options: { emailRedirectTo: pageDuSite('espace.html') },
       }));
@@ -122,7 +126,24 @@ export async function create(url, key) {
       check(await sb.auth.resetPasswordForEmail(email, { redirectTo: pageDuSite('connexion.html?nouveau=1') }));
     },
     async updatePassword(password) {
+      const faible = erreurMotDePasse(password);
+      if (faible) throw new Error(faible);
       check(await sb.auth.updateUser({ password }));
+    },
+    // Redemande le mot de passe avant une action définitive (en se reconnectant avec son propre email)
+    async verifierMotDePasse(password) {
+      const { data: { session } } = await sb.auth.getSession();
+      const { error } = await sb.auth.signInWithPassword({ email: session?.user?.email || '', password });
+      if (error) throw new Error('Mot de passe incorrect.');
+    },
+    // Supprime son propre compte (refusé si l'on est le seul ORGA+ d'un GN en cours)
+    async supprimerMonCompte() {
+      const { data: { session } } = await sb.auth.getSession();
+      const photo = check(await sb.from('profiles').select('photo_chemin').eq('id', session.user.id).maybeSingle())?.photo_chemin;
+      check(await sb.rpc('supprimer_mon_compte'));
+      if (photo) await sb.storage.from('photos').remove([photo]);
+      await sb.auth.signOut();
+      this.choisirGn(null);
     },
     async signOut() {
       await sb.auth.signOut();
@@ -331,6 +352,15 @@ export async function create(url, key) {
       check(await sb.from('gns').delete().eq('id', id));
       oublierEvent();
       if (gn === id) this.choisirGn(null);
+    },
+    // Un ORGA+ désactive son GN (invisible de tous) ; seul le super admin le réactive
+    async desactiverGn(id, oui = true) {
+      check(await sb.rpc('desactiver_gn', { g: id, oui }));
+      oublierEvent();
+      if (oui && gn === id) this.choisirGn(null);
+    },
+    async listJournal() {
+      return check(await sb.from('journal').select('*').eq('gn_id', G()).order('created_at', { ascending: false }).limit(500));
     },
     async setSuperAdmin(userId, oui) {
       check(await sb.from('profiles').update({ super_admin: oui }).eq('id', userId));

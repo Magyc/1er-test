@@ -45,6 +45,11 @@ create table if not exists public.gns (
   champs_fiche jsonb,
   -- champs de la fiche PNJ (même format ; vide = fiche PNJ par défaut)
   champs_pnj jsonb,
+  -- âge minimum des joueurs le premier jour du jeu (vide = pas de limite)
+  age_min int check (age_min between 0 and 99),
+  -- GN désactivé par un ORGA+ : invisible de tous sauf du super admin, qui peut le réactiver
+  desactive_le timestamptz,
+  desactive_par uuid,
   -- GN qui fait suite à un autre : les persos vivants peuvent être repris, avec les années passées en jeu
   suite_de uuid references public.gns(id) on delete set null,
   annees_ecoulees int not null default 0 check (annees_ecoulees >= 0),
@@ -117,6 +122,9 @@ alter table public.gns add column if not exists billetterie_url text check (bill
 alter table public.gns add column if not exists inscription_mode text not null default 'directe' check (inscription_mode in ('directe', 'invitation'));
 alter table public.gns add column if not exists champs_fiche jsonb;
 alter table public.gns add column if not exists champs_pnj jsonb;
+alter table public.gns add column if not exists age_min int check (age_min between 0 and 99);
+alter table public.gns add column if not exists desactive_le timestamptz;
+alter table public.gns add column if not exists desactive_par uuid;
 alter table public.gns add column if not exists suite_de uuid references public.gns(id) on delete set null;
 alter table public.gns add column if not exists annees_ecoulees int not null default 0 check (annees_ecoulees >= 0);
 alter table public.participations drop constraint if exists participations_role_check;
@@ -134,12 +142,14 @@ as $$
   select coalesce((select super_admin from public.profiles where id = auth.uid()), false);
 $$;
 
--- Rôle de la personne connectée dans un GN (null si elle n'y participe pas)
+-- Rôle de la personne connectée dans un GN (null si elle n'y participe pas,
+-- ou si le GN est désactivé : seul le super admin y a encore accès)
 create or replace function public.role_dans(g uuid)
 returns text
 language sql stable security definer set search_path = public
 as $$
-  select role from public.participations where gn_id = g and user_id = auth.uid();
+  select p.role from public.participations p join public.gns on gns.id = p.gn_id
+  where p.gn_id = g and p.user_id = auth.uid() and gns.desactive_le is null;
 $$;
 
 -- Vrai si la personne u participe au GN g
@@ -185,7 +195,7 @@ create or replace function public.gn_visible(g uuid)
 returns boolean
 language sql stable security definer set search_path = public
 as $$
-  select exists (select 1 from public.gns where id = g and statut = 'publie') or public.is_membre(g);
+  select exists (select 1 from public.gns where id = g and statut = 'publie' and desactive_le is null) or public.is_membre(g);
 $$;
 
 -- ---------- MJ référents : quel MJ suit quel joueur, GN par GN ----------
@@ -376,7 +386,7 @@ drop policy if exists "gn: lecture" on public.gns;
 drop policy if exists "gn: création super admin" on public.gns;
 drop policy if exists "gn: modification MJ+" on public.gns;
 drop policy if exists "gn: suppression super admin" on public.gns;
-create policy "gn: lecture" on public.gns for select using (statut = 'publie' or public.is_membre(id));
+create policy "gn: lecture" on public.gns for select using ((statut = 'publie' and desactive_le is null) or public.is_membre(id));
 create policy "gn: création super admin" on public.gns for insert with check (public.is_super_admin());
 create policy "gn: modification MJ+" on public.gns for update using (public.is_mjplus(id));
 create policy "gn: suppression super admin" on public.gns for delete using (public.is_super_admin());
@@ -390,6 +400,11 @@ begin
   if auth.uid() is not null and not public.is_super_admin()
      and (new.statut is distinct from old.statut or new.slug is distinct from old.slug) then
     raise exception 'Seul un super admin publie, archive ou renomme l''adresse d''un GN';
+  end if;
+  if auth.uid() is not null and not public.is_super_admin()
+     and coalesce(current_setting('forge.desactivation', true), '') <> 'ok'
+     and (new.desactive_le, new.desactive_par) is distinct from (old.desactive_le, old.desactive_par) then
+    raise exception 'Pour désactiver un GN, utilisez le bouton prévu ; seul le super admin le réactive';
   end if;
   new.updated_at := now();
   return new;
@@ -539,6 +554,7 @@ create table if not exists public.personnages (
 alter table public.personnages add column if not exists champs jsonb not null default '{}'::jsonb;
 alter table public.personnages add column if not exists age int check (age >= 0);
 alter table public.personnages add column if not exists vivant boolean not null default true;
+alter table public.personnages add column if not exists sexe text check (sexe in ('homme', 'femme', 'non_genre'));
 alter table public.personnages add column if not exists importe_de uuid references public.personnages(id) on delete set null;
 -- reprise des anciens champs « concept » et « description » dans les champs du GN
 update public.personnages
@@ -932,6 +948,7 @@ language plpgsql security definer set search_path = public
 as $$
 declare
   attente boolean;
+  naissance date;
 begin
   if auth.uid() is null then
     raise exception 'Connectez-vous d''abord';
@@ -939,8 +956,19 @@ begin
   if r not in ('joueur', 'pnj') then
     raise exception 'Rôle invalide';
   end if;
-  if not exists (select 1 from public.gns where id = g and statut = 'publie') then
+  if not exists (select 1 from public.gns where id = g and statut = 'publie' and desactive_le is null) then
     raise exception 'Ce GN n''est pas ouvert aux inscriptions';
+  end if;
+  -- âge minimum le premier jour du jeu
+  if exists (select 1 from public.gns where id = g and age_min is not null) then
+    select date_naissance into naissance from public.coordonnees where id = auth.uid();
+    if naissance is null then
+      raise exception 'Ce GN a un âge minimum : renseignez votre date de naissance dans votre profil avant de vous inscrire';
+    end if;
+    if exists (select 1 from public.gns where id = g and age_min is not null
+               and extract(year from age(coalesce(date_debut, current_date), naissance)) < age_min) then
+      raise exception 'Ce GN est réservé aux personnes d''au moins % ans le jour du jeu', (select age_min from public.gns where id = g);
+    end if;
   end if;
   if exists (select 1 from public.gns where id = g and inscription_mode = 'invitation') then
     if not exists (select 1 from public.gn_codes c where c.gn_id = g and lower(trim(c.code)) = lower(trim(coalesce(code_saisi, '')))) then
@@ -1074,6 +1102,113 @@ begin
   delete from auth.users where id = cible;
 end;
 $$;
+
+-- Suppression de son propre compte, sauf si l'on est le seul ORGA+ d'un GN en cours
+create or replace function public.supprimer_mon_compte()
+returns void
+language plpgsql security definer set search_path = public
+as $$
+declare
+  nom_gn text;
+begin
+  if auth.uid() is null then
+    raise exception 'Connectez-vous d''abord';
+  end if;
+  select g.nom into nom_gn from public.participations p join public.gns g on g.id = p.gn_id
+    where p.user_id = auth.uid() and p.role = 'mjplus' and g.statut <> 'archive' and g.desactive_le is null
+      and coalesce(g.date_fin, g.date_debut, 'infinity'::date) >= current_date
+      and not exists (select 1 from public.participations o where o.gn_id = g.id and o.role = 'mjplus' and o.user_id <> auth.uid())
+    limit 1;
+  if nom_gn is not null then
+    raise exception 'Vous êtes l''ORGA+ principal de « % », un GN en cours : demandez au super admin de nommer un autre ORGA+ avant de supprimer votre compte', nom_gn;
+  end if;
+  delete from auth.users where id = auth.uid();
+end;
+$$;
+revoke execute on function public.supprimer_mon_compte() from public, anon;
+grant execute on function public.supprimer_mon_compte() to authenticated;
+
+-- Désactivation d'un GN par un ORGA+ (réversible par le super admin seulement)
+create or replace function public.desactiver_gn(g uuid, oui boolean default true)
+returns void
+language plpgsql security definer set search_path = public
+as $$
+begin
+  if oui and not public.is_mjplus(g) then
+    raise exception 'Réservé aux ORGA+ de ce GN';
+  end if;
+  if not oui and not public.is_super_admin() then
+    raise exception 'Seul le super admin réactive un GN';
+  end if;
+  perform set_config('forge.desactivation', 'ok', true);
+  update public.gns set desactive_le = case when oui then now() end, desactive_par = case when oui then auth.uid() end where id = g;
+  perform set_config('forge.desactivation', '', true);
+end;
+$$;
+revoke execute on function public.desactiver_gn(uuid, boolean) from public, anon;
+grant execute on function public.desactiver_gn(uuid, boolean) to authenticated;
+
+-- ---------- Journal des actions des orgas (rempli automatiquement) ----------
+create table if not exists public.journal (
+  id bigint generated always as identity primary key,
+  gn_id uuid references public.gns(id) on delete cascade,
+  auteur uuid references public.profiles(id) on delete set null,
+  table_nom text not null,
+  operation text not null,
+  cible uuid,
+  champs text[],
+  created_at timestamptz not null default now()
+);
+create index if not exists journal_gn on public.journal(gn_id, created_at desc);
+alter table public.journal enable row level security;
+drop policy if exists "journal: lecture ORGA+" on public.journal;
+create policy "journal: lecture ORGA+" on public.journal for select using (public.is_mjplus(gn_id));
+
+create or replace function public.journaliser()
+returns trigger
+language plpgsql security definer set search_path = public
+as $$
+declare
+  r_new jsonb := case when tg_op <> 'DELETE' then to_jsonb(new) end;
+  r_old jsonb := case when tg_op <> 'INSERT' then to_jsonb(old) end;
+  r jsonb := coalesce(r_new, r_old);
+  g uuid;
+  modifies text[];
+begin
+  if auth.uid() is null then
+    return null;
+  end if;
+  g := case when tg_table_name = 'gns' then (r ->> 'id')::uuid else (r ->> 'gn_id')::uuid end;
+  if g is null or not exists (select 1 from public.gns where id = g) then
+    return null;  -- GN supprimé : ses données partent avec lui
+  end if;
+  if not public.is_super_admin() and coalesce(public.role_dans(g), '') not in ('mj', 'mjplus')
+     and not (tg_table_name = 'gns' and current_setting('forge.desactivation', true) = 'ok') then
+    return null;
+  end if;
+  if tg_op = 'UPDATE' then
+    select array_agg(k order by k) into modifies from jsonb_object_keys(r_new) k
+      where k not in ('updated_at') and r_new -> k is distinct from r_old -> k;
+    if modifies is null then
+      return null;
+    end if;
+  end if;
+  insert into public.journal (gn_id, auteur, table_nom, operation, cible, champs)
+    values (g, auth.uid(), tg_table_name, tg_op,
+            coalesce(r ->> 'joueur_id', r ->> 'user_id')::uuid, modifies);
+  return null;
+end;
+$$;
+
+do $$
+declare t text;
+begin
+  foreach t in array array['participations', 'personnages', 'bg_fichiers', 'secrets_mj', 'referents', 'annonces',
+                           'documents', 'mj_fichiers', 'competences', 'archetypes', 'taches', 'equipe', 'gns', 'fiches_pnj'] loop
+    execute format('drop trigger if exists journal on public.%I', t);
+    execute format('create trigger journal after insert or update or delete on public.%I for each row execute function public.journaliser()', t);
+  end loop;
+end $$;
 
 revoke execute on function public.supprimer_compte(uuid) from public, anon;
 grant execute on function public.supprimer_compte(uuid) to authenticated;

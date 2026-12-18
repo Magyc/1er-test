@@ -469,6 +469,7 @@ export async function demanderInscription(api, g) {
       : `<p>Inscription comme joueur${g.prix_joueur ? ` · ${esc(g.prix_joueur)}` : ''}. <small class="aide">${esc(textePlaces(g.places_max, nbJ))}</small></p>`}
       ${g.inscription_mode === 'invitation' ? `<div class="champ"><label for="ins-code">Code d'invitation <span class="requis">*</span></label>
         <input id="ins-code" name="code" required autocomplete="off"><small>Les inscriptions à ce GN se font sur invitation : demandez le code à l'orga.</small></div>` : ''}
+      ${g.age_min ? `<p class="aide">Âge minimum : <strong>${g.age_min} ans</strong> le premier jour du jeu (votre date de naissance doit être dans votre profil).</p>` : ''}
       <p class="aide">Un ORGA+ du GN validera votre inscription.</p>
       <div class="actions"><button type="button" class="bouton bouton-secondaire" value="annuler">Annuler</button><button class="bouton" value="ok">Confirmer</button></div>
     </form>`;
@@ -542,11 +543,15 @@ export const valeurChamp = (perso, cle) => perso?.champs?.[cle] ?? perso?.[cle] 
 
 // Formulaire de la fiche : nom, âge, puis les champs du GN.
 // orga : pas de champ obligatoire bloquant (l'orga peut enregistrer une fiche incomplète)
+export const SEXES = { homme: 'Homme', femme: 'Femme', non_genre: 'Non genré' };
+
 export function champsPersoHtml(g, perso, { lectureSeule = false, orga = false } = {}) {
   const dis = lectureSeule ? ' disabled' : '';
   return `
-    <div class="champ"><label for="p-nom">Nom du personnage <span class="requis">*</span></label><input id="p-nom" name="nom" value="${esc(perso?.nom)}"${orga ? '' : ' required'}${dis}></div>
+    <div class="champ"><label for="p-nom">Nom du personnage</label><input id="p-nom" name="nom" value="${esc(perso?.nom)}"${orga ? '' : ' required'}${dis}></div>
     <div class="champ"><label for="p-age">Âge du personnage</label><input id="p-age" name="age" type="number" min="0" value="${esc(perso?.age ?? '')}"${dis}></div>
+    <div class="champ"><label for="p-sexe">Sexe du personnage</label><select id="p-sexe" name="sexe"${dis}>
+      <option value="">— Non précisé</option>${Object.entries(SEXES).map(([k, l]) => `<option value="${k}"${perso?.sexe === k ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
     ${champsHtml(champsFiche(g), (cle) => valeurChamp(perso, cle), { lectureSeule, orga, prefixe: 'p-ch' })}`;
 }
 
@@ -561,4 +566,33 @@ export function donneesPerso(form, persoActuel) {
   d.age = d.age == null ? null : Number(d.age);
   if ('vivant' in d) d.vivant = d.vivant !== 'non';
   return d;
+}
+
+// Redemande le mot de passe avant une action définitive. Renvoie le mot de passe saisi, ou null si annulé.
+export function demanderMotDePasse(titre, message) {
+  const d = document.createElement('dialog');
+  d.className = 'dialogue';
+  d.innerHTML = `
+    <form method="dialog" class="formulaire">
+      <h2>${esc(titre)}</h2>
+      <p>${esc(message)}</p>
+      <div class="champ"><label for="mdp-confirm">Votre mot de passe</label><input id="mdp-confirm" name="mdp" type="password" autocomplete="current-password" required></div>
+      <div class="actions"><button type="button" class="bouton bouton-secondaire" value="annuler">Annuler</button><button class="bouton bouton-danger" value="ok">Confirmer</button></div>
+    </form>`;
+  document.body.appendChild(d);
+  return new Promise((ok) => {
+    const form = d.querySelector('form');
+    d.querySelector('[value=annuler]').onclick = () => d.close('annuler');
+    form.onsubmit = (e) => {
+      if (e.submitter?.value !== 'ok') return;
+      e.preventDefault();
+      d.close('ok');
+    };
+    d.onclose = () => {
+      const r = d.returnValue === 'ok' ? form.mdp.value : null;
+      d.remove();
+      ok(r);
+    };
+    d.showModal();
+  });
 }
