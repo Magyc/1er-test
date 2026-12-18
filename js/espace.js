@@ -1,10 +1,10 @@
 // Espace connecté : joueurs et MJ.
-import { getApi } from './api.js?v=4';
+import { getApi } from './api.js?v=5';
 import {
   esc, fmtDateCourte, datesEvenement, compteARebours, texteEnParagraphes, toast, action,
   lireFormulaire, bandeauDemo, champsProfilHtml, profilComplet, nomComplet,
   badgeStatut, STATUTS_PERSO, age, boutonsFichierHtml, brancherBoutonsFichier, ROLES, niveauRole, badgeRole,
-} from './ui.js?v=4';
+} from './ui.js?v=5';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -36,7 +36,7 @@ const moi = () => session.profile;
 const MENU_JOUEUR = [
   ['accueil', 'Accueil'],
   ['profil', 'Mon profil'],
-  ['personnage', 'Mon personnage'],
+  ['personnage', 'Ma fiche de perso'],
   ['bg', 'Mon BG'],
   ['envois', 'Envoyer un document'],
 ];
@@ -45,6 +45,7 @@ const MENU_MJ = [
   ['accueil', 'Tableau de bord', 1],
   ['joueurs', 'Joueurs', 1],
   ['annonces', 'Annonces', 1],
+  ['competences', 'Compétences', 1],
   ['fichiers-mj', 'Espace MJ', 1],
   ['documents', 'Documents publics', 1],
   ['evenement', 'Événement & site', 2],
@@ -65,8 +66,9 @@ const VUES = {
   documents: vueDocuments,
   evenement: vueEvenement,
   admin: vueAdmin,
+  competences: vueCompetences,
 };
-const NIVEAU_VUE = { joueurs: 1, joueur: 1, annonces: 1, 'fichiers-mj': 1, documents: 1, evenement: 2, admin: 3 };
+const NIVEAU_VUE = { competences: 1, joueurs: 1, joueur: 1, annonces: 1, 'fichiers-mj': 1, documents: 1, evenement: 2, admin: 3 };
 
 function dessinerMenu(courante) {
   const items = estMj() ? MENU_MJ.filter(([, , n]) => niveau() >= n) : MENU_JOUEUR;
@@ -112,7 +114,8 @@ async function vueAccueilJoueur() {
   ]);
   const aFaire = [
     [profilComplet(moi()), 'Compléter mon profil', '#profil'],
-    [perso && perso.statut !== 'brouillon', 'Créer mon personnage et l\'envoyer aux MJ', '#personnage'],
+    [perso && perso.statut !== 'brouillon', 'Créer ma fiche de perso, choisir mes compétences et l\'envoyer aux MJ', '#personnage'],
+    [perso?.statut === 'valide', 'Faire valider ma fiche par les MJ', '#personnage'],
     [bgs.length > 0, 'Recevoir mon BG (les MJ s\'en chargent)', '#bg'],
   ];
   vue.innerHTML = `
@@ -166,45 +169,108 @@ async function vueProfil() {
   };
 }
 
-const ARCHETYPES = ['Guide', 'Généalogue', 'Autre'];
-
 function champsPersoHtml(perso, lectureSeule) {
   const dis = lectureSeule ? ' disabled' : '';
   return `
-    <div class="champ"><label for="p-nom">Nom du personnage</label><input id="p-nom" name="nom" value="${esc(perso?.nom)}" required${dis}></div>
-    <div class="champ"><label for="p-groupe">Archétype / spécialisation</label><input id="p-groupe" name="groupe" list="archetypes" value="${esc(perso?.groupe)}"${dis}>
-      <datalist id="archetypes">${ARCHETYPES.map((a) => `<option value="${esc(a)}">`).join('')}</datalist></div>
+    <div class="champ pleine"><label for="p-nom">Nom du personnage</label><input id="p-nom" name="nom" value="${esc(perso?.nom)}" required${dis}></div>
     <div class="champ pleine"><label for="p-concept">Concept en une phrase</label><input id="p-concept" name="concept" value="${esc(perso?.concept)}"${dis}></div>
     <div class="champ pleine"><label for="p-ancre">Ancre temporelle</label><input id="p-ancre" name="ancre" value="${esc(perso?.ancre)}"${dis}>
       <small>L'objet réel, apporté sur le jeu, qui vous maintient dans le non-temps. Protégez-le bien !</small></div>
     <div class="champ pleine"><label for="p-desc">Description, histoire, envies de jeu</label><textarea id="p-desc" name="description" rows="8"${dis}>${esc(perso?.description)}</textarea></div>`;
 }
 
+// ---------------------------------------------------------------------
+//  Choix des compétences (fiche perso)
+// ---------------------------------------------------------------------
+async function chargerReglesCompetences() {
+  const [comps, archetypes, ev] = await Promise.all([api.listCompetences(), api.listArchetypes(), api.getEvent()]);
+  return { comps, archetypes, budget: ev.points_competences ?? 10 };
+}
+
+const nomArchetype = (archetypes, aid) => archetypes.find((a) => a.id === aid)?.nom || '';
+
+function competenceHtml(c, coche, lectureSeule) {
+  return `<label class="competence${coche ? ' choisie' : ''}">
+    <input type="checkbox" data-comp="${esc(c.id)}" data-cout="${c.cout}"${coche ? ' checked' : ''}${lectureSeule ? ' disabled' : ''}>
+    <span class="competence-corps">
+      <span class="competence-titre"><strong>${esc(c.nom)}</strong><span class="cout">${c.cout} pt${c.cout > 1 ? 's' : ''}</span></span>
+      ${c.description ? `<span class="competence-desc">${esc(c.description)}</span>` : ''}
+      ${c.effet ? `<span class="competence-effet"><em>Effet :</em> ${esc(c.effet)}</span>` : ''}
+    </span>
+  </label>`;
+}
+
+// Affiche les compétences disponibles pour un archétype et le compteur de points
+function rendreCompetences(zone, regles, archetypeId, choisies, { lectureSeule = false, limiter = true } = {}) {
+  const { comps, archetypes, budget } = regles;
+  const generales = comps.filter((c) => !c.archetype_id);
+  const archetype = archetypes.find((a) => a.id === archetypeId);
+  const speciales = archetype ? comps.filter((c) => c.archetype_id === archetype.id) : [];
+  const dispo = new Set([...generales, ...speciales].map((c) => c.id));
+  const coches = new Set([...choisies].filter((cid) => dispo.has(cid)));
+  zone.innerHTML = `
+    <div class="points" aria-live="polite">Points utilisés : <strong data-utilises>0</strong> / ${budget}
+      <span class="points-reste" data-reste></span></div>
+    <h3>Compétences générales</h3>
+    <div class="competences">${generales.map((c) => competenceHtml(c, coches.has(c.id), lectureSeule)).join('') || '<p class="vide">Aucune.</p>'}</div>
+    ${archetype ? `<h3>Compétences de ${esc(archetype.nom)}</h3>
+      <div class="competences">${speciales.map((c) => competenceHtml(c, coches.has(c.id), lectureSeule)).join('') || '<p class="vide">Aucune pour l\'instant.</p>'}</div>`
+    : '<p class="encart encart-discret">Les compétences d\'archétype apparaîtront quand les MJ auront attribué un archétype.</p>'}`;
+
+  const cases = [...zone.querySelectorAll('[data-comp]')];
+  const maj = () => {
+    const total = cases.filter((x) => x.checked).reduce((t, x) => t + Number(x.dataset.cout), 0);
+    const reste = budget - total;
+    zone.querySelector('[data-utilises]').textContent = total;
+    const r = zone.querySelector('[data-reste]');
+    r.textContent = reste >= 0 ? `(${reste} restant${reste > 1 ? 's' : ''})` : `(${-reste} de trop !)`;
+    zone.querySelector('.points').classList.toggle('depasse', reste < 0);
+    cases.forEach((x) => {
+      x.closest('.competence').classList.toggle('choisie', x.checked);
+      if (!lectureSeule && limiter) x.disabled = !x.checked && Number(x.dataset.cout) > reste;
+    });
+  };
+  cases.forEach((x) => { x.onchange = maj; });
+  maj();
+}
+
+function competencesCochees(zone) {
+  return [...zone.querySelectorAll('[data-comp]:checked')].map((x) => x.dataset.comp);
+}
+
 async function vuePersonnage() {
-  const perso = await api.getPersonnage(moi().id);
+  const [perso, regles] = await Promise.all([api.getPersonnage(moi().id), chargerReglesCompetences()]);
+  const verrou = perso?.statut === 'valide';
+  const archetype = regles.archetypes.find((a) => a.id === perso?.archetype_id);
   vue.innerHTML = `
-    <h1>Mon personnage</h1>
+    <h1>Ma fiche de personnage</h1>
     <p>Statut : ${badgeStatut(perso?.statut)}</p>
     ${perso?.commentaire_mj ? `<div class="encart"><strong>Message des MJ :</strong> ${esc(perso.commentaire_mj)}</div>` : ''}
-    ${perso?.statut === 'valide' ? '<p class="aide">Votre personnage est validé. Si vous le modifiez, il repassera en « Envoyé aux MJ » pour une nouvelle validation.</p>' : ''}
-    <form id="form-perso" class="formulaire grille carte">
-      ${champsPersoHtml(perso, false)}
-      <div class="pleine encart encart-discret">
-        <strong>Compétences</strong> : le système de compétences arrive bientôt. Vous pourrez les choisir ici.
+    ${verrou ? '<div class="encart encart-ok">🔒 Votre fiche a été validée par les MJ. Elle est verrouillée : contactez-les pour toute modification.</div>' : ''}
+    <form id="form-perso" class="formulaire carte">
+      <div class="formulaire grille">
+        ${champsPersoHtml(perso, verrou)}
+        <div class="champ pleine"><label>Archétype</label>
+          <p class="archetype">${archetype ? `<strong>${esc(archetype.nom)}</strong>${archetype.description ? ` · ${esc(archetype.description)}` : ''}` : '<span class="vide">Pas encore attribué par les MJ.</span>'}</p></div>
       </div>
-      <div class="actions pleine">
+      <h2>Compétences</h2>
+      <div id="zone-competences"></div>
+      ${verrou ? '' : `<div class="actions">
         <button class="bouton bouton-secondaire" type="submit" data-statut="brouillon">Enregistrer le brouillon</button>
         <button class="bouton" type="submit" data-statut="soumis">Envoyer aux MJ</button>
-      </div>
+      </div>`}
     </form>`;
+  const zone = document.getElementById('zone-competences');
+  rendreCompetences(zone, regles, perso?.archetype_id, new Set(perso?.competences || []), { lectureSeule: verrou });
   const form = document.getElementById('form-perso');
   form.onsubmit = (e) => {
     e.preventDefault();
+    if (verrou) return;
     const statut = e.submitter?.dataset.statut || 'brouillon';
     action(e.submitter, async () => {
-      await api.savePersonnage(moi().id, { ...lireFormulaire(form), statut });
+      await api.savePersonnage(moi().id, { ...lireFormulaire(form), competences: competencesCochees(zone), statut });
       await vuePersonnage();
-    }, statut === 'soumis' ? 'Personnage envoyé aux MJ !' : 'Brouillon enregistré.');
+    }, statut === 'soumis' ? 'Fiche envoyée aux MJ !' : 'Brouillon enregistré.');
   };
 }
 
@@ -230,7 +296,10 @@ async function vueEnvois() {
 //  Vues MJ
 // ---------------------------------------------------------------------
 async function chargerTout() {
-  const [profils, persos, bgs, secrets] = await Promise.all([api.listProfiles(), api.listPersonnages(), api.listBg(), api.listSecrets()]);
+  const [profils, persos, bgs, secrets, archetypes] = await Promise.all([
+    api.listProfiles(), api.listPersonnages(), api.listBg(), api.listSecrets(), api.listArchetypes(),
+  ]);
+  persos.forEach((x) => { x.archetype = nomArchetype(archetypes, x.archetype_id); });
   const joueurs = profils.filter((p) => p.role === 'joueur').map((p) => ({
     ...p,
     perso: persos.find((x) => x.joueur_id === p.id) || null,
@@ -257,7 +326,7 @@ async function vueTableauDeBord() {
   const SEUIL_DANGER = 10;
   const enDanger = joueurs.filter((j) => j.secret?.annees_vie != null && j.secret.annees_vie <= SEUIL_DANGER);
   const archetypes = {};
-  joueurs.forEach((j) => { if (j.perso?.groupe) archetypes[j.perso.groupe] = (archetypes[j.perso.groupe] || 0) + 1; });
+  joueurs.forEach((j) => { if (j.perso) { const a = j.perso.archetype || 'Sans archétype'; archetypes[a] = (archetypes[a] || 0) + 1; } });
 
   const perso = estMjPlus(); // infos personnelles visibles
   const pct = (x) => (n ? Math.round((x / n) * 100) : 0);
@@ -334,13 +403,13 @@ async function vueJoueurs() {
   const tbody = document.getElementById('lignes');
   const dessiner = (filtre) => {
     const f = filtre.toLowerCase();
-    const liste = joueurs.filter((j) => !f || [nomComplet(j), j.email, j.perso?.nom, j.perso?.groupe].join(' ').toLowerCase().includes(f));
+    const liste = joueurs.filter((j) => !f || [nomComplet(j), j.email, j.perso?.nom, j.perso?.archetype].join(' ').toLowerCase().includes(f));
     tbody.innerHTML = liste.length ? liste.map((j) => `
       <tr>
         <td><a href="#joueur/${encodeURIComponent(j.id)}">${esc(nomComplet(j))}</a></td>
         ${perso ? `<td>${esc(j.email)}<br><small>${esc(j.telephone || '')}</small></td>
         <td>${profilComplet(j) ? '<span class="badge badge-valide">Complet</span>' : '<span class="badge badge-brouillon">Incomplet</span>'}</td>` : ''}
-        <td>${j.perso?.nom ? esc(j.perso.nom) + '<br>' : ''}${badgeStatut(j.perso?.statut)}</td>
+        <td>${j.perso?.nom ? esc(j.perso.nom) + '<br>' : ''}${j.perso?.archetype ? `<small>${esc(j.perso.archetype)}</small><br>` : ''}${badgeStatut(j.perso?.statut)}</td>
         <td>${j.nbBg ? `✔ ${j.nbBg}` : '—'}</td>
       </tr>`).join('') : `<tr><td colspan="${perso ? 5 : 3}" class="vide">Aucun joueur trouvé.</td></tr>`;
   };
@@ -354,7 +423,7 @@ function exporterCsv(joueurs) {
     ['Prénom', (j) => j.prenom], ['Nom', (j) => j.nom], ['Email', (j) => j.email], ['Téléphone', (j) => j.telephone],
     ['Date de naissance', (j) => j.date_naissance], ['Contact urgence', (j) => j.urgence_nom],
     ['Tél. urgence', (j) => j.urgence_telephone], ['Régime', (j) => j.regime], ['Santé', (j) => j.sante],
-    ['Remarques', (j) => j.remarques], ['Personnage', (j) => j.perso?.nom], ['Archétype', (j) => j.perso?.groupe], ['Ancre temporelle', (j) => j.perso?.ancre],
+    ['Remarques', (j) => j.remarques], ['Personnage', (j) => j.perso?.nom], ['Archétype', (j) => j.perso?.archetype], ['Ancre temporelle', (j) => j.perso?.ancre],
     ['Statut perso', (j) => STATUTS_PERSO[j.perso?.statut] || ''], ['BG fournis', (j) => j.nbBg], ['Années de vie (secret)', (j) => j.secret?.annees_vie],
   ];
   const cell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
@@ -363,7 +432,9 @@ function exporterCsv(joueurs) {
 }
 
 async function vueFicheJoueur(id) {
-  const [p, perso, bgs, secret] = await Promise.all([api.getProfile(id), api.getPersonnage(id), api.listBg(id), api.getSecret(id)]);
+  const [p, perso, bgs, secret, regles] = await Promise.all([
+    api.getProfile(id), api.getPersonnage(id), api.listBg(id), api.getSecret(id), chargerReglesCompetences(),
+  ]);
   if (!p) {
     vue.innerHTML = '<p class="vide">Ce compte n\'existe plus.</p><p><a href="#joueurs">← Retour</a></p>';
     return;
@@ -384,15 +455,27 @@ async function vueFicheJoueur(id) {
 
     ${p.role === 'joueur' ? `
     <section class="carte">
-      <h2>Personnage ${badgeStatut(perso?.statut)}</h2>
-      ${perso ? `
-      <form id="form-perso" class="formulaire grille">
-        ${champsPersoHtml(perso, false)}
-        <div class="champ"><label for="p-statut">Statut</label>
-          <select id="p-statut" name="statut">${Object.entries(STATUTS_PERSO).map(([k, l]) => `<option value="${k}"${perso.statut === k ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
-        <div class="champ pleine"><label for="p-com">Message des MJ au joueur (visible par le joueur)</label><textarea id="p-com" name="commentaire_mj" rows="3">${esc(perso.commentaire_mj)}</textarea></div>
-        <div class="actions pleine"><button class="bouton" type="submit">Enregistrer le personnage</button></div>
-      </form>` : '<p class="vide">Ce joueur n\'a pas encore créé de personnage.</p>'}
+      <h2>Fiche de personnage ${badgeStatut(perso?.statut)}</h2>
+      ${perso ? '' : '<p class="aide">Ce joueur n\'a pas encore créé sa fiche. Vous pouvez déjà lui attribuer un archétype.</p>'}
+      <form id="form-perso" class="formulaire">
+        <div class="formulaire grille">
+          ${champsPersoHtml(perso, false).replace(' required', '')}
+          <div class="champ"><label for="p-arch">Archétype (attribué par les MJ)</label>
+            <select id="p-arch" name="archetype_id"><option value="">— Aucun —</option>
+            ${regles.archetypes.map((a) => `<option value="${esc(a.id)}"${perso?.archetype_id === a.id ? ' selected' : ''}>${esc(a.nom)}</option>`).join('')}</select></div>
+          <div class="champ"><label for="p-statut">Statut</label>
+            <select id="p-statut" name="statut">${Object.entries(STATUTS_PERSO).map(([k, l]) => `<option value="${k}"${(perso?.statut || 'brouillon') === k ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
+          <div class="champ pleine"><label for="p-com">Message des MJ au joueur (visible par le joueur)</label><textarea id="p-com" name="commentaire_mj" rows="3">${esc(perso?.commentaire_mj)}</textarea></div>
+        </div>
+        <h3>Compétences</h3>
+        <div id="zone-competences"></div>
+        <div class="actions">
+          <button class="bouton bouton-secondaire" type="submit">Enregistrer</button>
+          ${perso?.statut === 'valide'
+    ? '<button class="bouton bouton-secondaire" type="submit" data-statut="soumis">🔓 Déverrouiller la fiche</button>'
+    : '<button class="bouton" type="submit" data-statut="valide">✔ Fiche PJ validée (verrouiller)</button>'}
+        </div>
+      </form>
     </section>
 
     <section class="carte carte-secrete">
@@ -430,12 +513,22 @@ async function vueFicheJoueur(id) {
 
   const formPerso = document.getElementById('form-perso');
   if (formPerso) {
+    const zone = document.getElementById('zone-competences');
+    let choisies = new Set(perso?.competences || []);
+    // Les MJ peuvent dépasser le budget (bonus), on affiche juste l'alerte
+    const dessinerComp = () => rendreCompetences(zone, regles, formPerso.archetype_id.value || null, choisies, { limiter: false });
+    dessinerComp();
+    formPerso.archetype_id.onchange = () => { choisies = new Set(competencesCochees(zone)); dessinerComp(); };
     formPerso.onsubmit = (e) => {
       e.preventDefault();
+      const d = { ...lireFormulaire(formPerso), competences: competencesCochees(zone) };
+      if (e.submitter?.dataset.statut) d.statut = e.submitter.dataset.statut;
+      const msg = d.statut === 'valide' ? 'Fiche PJ validée : le joueur ne peut plus la modifier.'
+        : e.submitter?.dataset.statut === 'soumis' ? 'Fiche déverrouillée : le joueur peut à nouveau la modifier.' : 'Fiche enregistrée.';
       action(e.submitter, async () => {
-        await api.savePersonnage(id, lireFormulaire(formPerso));
+        await api.savePersonnage(id, d);
         await vueFicheJoueur(id);
-      }, 'Personnage enregistré.');
+      }, msg);
     };
   }
 
@@ -599,10 +692,144 @@ async function vueEvenement() {
 }
 
 // ---------------------------------------------------------------------
+//  Compétences et archétypes (MJ : lecture, MJ+ : gestion)
+// ---------------------------------------------------------------------
+async function vueCompetences() {
+  const regles = await chargerReglesCompetences();
+  const { comps, archetypes, budget } = regles;
+  const gere = estMjPlus();
+  const groupes = [[null, 'Compétences générales'], ...archetypes.map((a) => [a.id, a.nom])];
+  const optionsArch = (sel) => `<option value="">Générale (tous les archétypes)</option>${archetypes.map((a) => `<option value="${esc(a.id)}"${sel === a.id ? ' selected' : ''}>${esc(a.nom)}</option>`).join('')}`;
+
+  vue.innerHTML = `
+    <h1>Compétences</h1>
+    ${gere ? '' : '<p class="aide">Seuls les MJ+ peuvent modifier les archétypes et les compétences.</p>'}
+
+    <section class="carte">
+      <h2>Points de départ</h2>
+      <form id="form-points" class="formulaire en-ligne">
+        <label for="pts">Chaque joueur dispose de</label>
+        <input id="pts" name="points_competences" type="number" min="0" max="999" value="${budget}" style="width:6rem"${gere ? '' : ' disabled'}>
+        <span>points pour choisir ses compétences.</span>
+        ${gere ? '<button class="bouton bouton-secondaire" type="submit">Enregistrer</button>' : ''}
+      </form>
+    </section>
+
+    <section class="carte">
+      <h2>Archétypes</h2>
+      <div class="archetypes">${archetypes.map((a) => `
+        <form class="archetype-carte" data-arch="${esc(a.id)}">
+          <input name="nom" value="${esc(a.nom)}" aria-label="Nom de l'archétype" required${gere ? '' : ' disabled'}>
+          <textarea name="description" rows="2" aria-label="Description"${gere ? '' : ' disabled'}>${esc(a.description)}</textarea>
+          <p class="aide">${comps.filter((c) => c.archetype_id === a.id).length} compétence(s) réservée(s)</p>
+          ${gere ? `<div class="actions"><button type="button" class="lien lien-danger" data-suppr-arch>Supprimer</button><button class="bouton bouton-petit" type="submit">Enregistrer</button></div>` : ''}
+        </form>`).join('') || '<p class="vide">Aucun archétype.</p>'}
+      </div>
+      ${gere ? `<form id="form-nouvel-arch" class="formulaire en-ligne">
+        <label for="na-nom">Nouvel archétype</label>
+        <input id="na-nom" name="nom" placeholder="Nom" required>
+        <input name="description" placeholder="Description (facultatif)" style="flex:1;min-width:200px">
+        <button class="bouton" type="submit">Créer</button>
+      </form>` : ''}
+    </section>
+
+    ${gere ? `<section class="carte" id="edition-comp">
+      <h2 id="titre-form-comp">Nouvelle compétence</h2>
+      <form id="form-comp" class="formulaire grille">
+        <input type="hidden" name="cid">
+        <div class="champ"><label for="c-nom">Nom</label><input id="c-nom" name="nom" required></div>
+        <div class="champ"><label for="c-cout">Coût (points)</label><input id="c-cout" name="cout" type="number" min="0" value="1" required></div>
+        <div class="champ"><label for="c-arch">Réservée à</label><select id="c-arch" name="archetype_id">${optionsArch(null)}</select></div>
+        <div class="champ pleine"><label for="c-desc">Description</label><textarea id="c-desc" name="description" rows="2"></textarea></div>
+        <div class="champ pleine"><label for="c-effet">Effet en jeu</label><textarea id="c-effet" name="effet" rows="2"></textarea></div>
+        <div class="actions pleine"><button type="button" class="bouton bouton-secondaire" id="annuler-comp" hidden>Annuler</button><button class="bouton" type="submit">Enregistrer la compétence</button></div>
+      </form>
+    </section>` : ''}
+
+    ${groupes.map(([aid, titre]) => {
+    const liste = comps.filter((c) => (c.archetype_id || null) === aid);
+    return `<section>
+      <h2>${esc(titre)} <span class="compteur">${liste.length}</span></h2>
+      <div class="tableau-conteneur"><table class="tableau">
+        <thead><tr><th>Compétence</th><th>Coût</th><th>Description et effet</th>${gere ? '<th></th>' : ''}</tr></thead>
+        <tbody>${liste.map((c) => `<tr>
+          <td><strong>${esc(c.nom)}</strong></td>
+          <td><span class="cout">${c.cout} pt${c.cout > 1 ? 's' : ''}</span></td>
+          <td>${esc(c.description || '')}${c.effet ? `<br><small><em>Effet :</em> ${esc(c.effet)}</small>` : ''}</td>
+          ${gere ? `<td class="actions-ligne"><button type="button" class="lien" data-modif="${esc(c.id)}">Modifier</button><button type="button" class="lien lien-danger" data-suppr-comp="${esc(c.id)}">Supprimer</button></td>` : ''}
+        </tr>`).join('') || `<tr><td colspan="${gere ? 4 : 3}" class="vide">Aucune compétence.</td></tr>`}</tbody>
+      </table></div>
+    </section>`;
+  }).join('')}`;
+
+  if (!gere) return;
+
+  const formPts = document.getElementById('form-points');
+  formPts.onsubmit = (e) => {
+    e.preventDefault();
+    action(e.submitter, () => api.saveEvent({ points_competences: Number(formPts.points_competences.value) }), 'Points de départ enregistrés.');
+  };
+
+  vue.querySelectorAll('[data-arch]').forEach((f) => {
+    f.onsubmit = (e) => {
+      e.preventDefault();
+      action(e.submitter, async () => { await api.saveArchetype({ id: f.dataset.arch, ...lireFormulaire(f) }); await vueCompetences(); }, 'Archétype enregistré.');
+    };
+    f.querySelector('[data-suppr-arch]').onclick = (e) => {
+      if (!confirm(`Supprimer l'archétype « ${f.nom.value} » ? Ses compétences deviendront générales et les joueurs concernés n'auront plus d'archétype.`)) return;
+      action(e.target, async () => { await api.deleteArchetype(f.dataset.arch); await vueCompetences(); }, 'Archétype supprimé.');
+    };
+  });
+
+  const formArch = document.getElementById('form-nouvel-arch');
+  formArch.onsubmit = (e) => {
+    e.preventDefault();
+    action(e.submitter, async () => { await api.saveArchetype(lireFormulaire(formArch)); await vueCompetences(); }, 'Archétype créé.');
+  };
+
+  const formComp = document.getElementById('form-comp');
+  const annuler = document.getElementById('annuler-comp');
+  const titreForm = document.getElementById('titre-form-comp');
+  const vider = () => { formComp.reset(); formComp.cid.value = ''; titreForm.textContent = 'Nouvelle compétence'; annuler.hidden = true; };
+  annuler.onclick = vider;
+  formComp.onsubmit = (e) => {
+    e.preventDefault();
+    const d = lireFormulaire(formComp);
+    d.cout = Number(d.cout || 0);
+    if (d.cid) d.id = d.cid;
+    delete d.cid;
+    action(e.submitter, async () => { await api.saveCompetence(d); await vueCompetences(); }, 'Compétence enregistrée.');
+  };
+  vue.querySelectorAll('[data-modif]').forEach((b) => {
+    b.onclick = () => {
+      const c = comps.find((x) => x.id === b.dataset.modif);
+      formComp.cid.value = c.id;
+      formComp.nom.value = c.nom;
+      formComp.cout.value = c.cout;
+      formComp.archetype_id.value = c.archetype_id || '';
+      formComp.description.value = c.description || '';
+      formComp.effet.value = c.effet || '';
+      titreForm.textContent = `Modifier « ${c.nom} »`;
+      annuler.hidden = false;
+      document.getElementById('edition-comp').scrollIntoView({ behavior: 'smooth' });
+    };
+  });
+  vue.querySelectorAll('[data-suppr-comp]').forEach((b) => {
+    b.onclick = () => {
+      const c = comps.find((x) => x.id === b.dataset.supprComp);
+      if (!confirm(`Supprimer la compétence « ${c.nom} » ? Elle sera retirée des fiches qui la contiennent.`)) return;
+      action(b, async () => { await api.deleteCompetence(c.id); await vueCompetences(); }, 'Compétence supprimée.');
+    };
+  });
+}
+
+// ---------------------------------------------------------------------
 //  Administration (admin uniquement)
 // ---------------------------------------------------------------------
 const DROITS = [
   ['Voir les persos, la fiche secrète, valider un perso', true, true, true],
+  ['Attribuer un archétype, valider et verrouiller une fiche PJ', true, true, true],
+  ['Créer archétypes et compétences, régler coûts et points', false, true, true],
   ['Ajouter des BG et des documents (espace MJ, documents publics)', true, true, true],
   ['Lire les annonces', true, true, true],
   ['Voir les coordonnées et infos personnelles des joueurs', false, true, true],

@@ -251,7 +251,37 @@ textarea { resize: vertical; }
 
 /* ---------- Administration ---------- */
 .tableau-droits td:not(:first-child), .tableau-droits th:not(:first-child) { text-align: center; width: 5.5rem; }
-.actions-ligne { display: flex; flex-direction: column; align-items: flex-start; gap: .3rem; }
+.actions-ligne .lien { display: block; margin-bottom: .35rem; white-space: nowrap; }
 .choix-role { width: auto; }
 .barre-outils select, .barre-outils .bouton { width: auto; flex: 0 0 auto; }
 .actions-ligne .lien { text-align: left; }
+
+/* ---------- Compétences ---------- */
+.points {
+  position: sticky; top: 0; z-index: 2; display: flex; gap: .5rem; align-items: baseline; flex-wrap: wrap;
+  background: var(--fond-menu); border: 1px solid var(--bordure); border-radius: var(--rayon);
+  padding: .6rem 1rem; margin-bottom: 1rem; font-size: 1.05rem;
+}
+.points strong { color: var(--accent); font-size: 1.3rem; }
+.points.depasse { border-color: var(--danger); }
+.points.depasse strong, .points.depasse .points-reste { color: var(--danger); }
+.points-reste { color: var(--texte-doux); }
+.competences { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: .7rem; margin-bottom: 1.2rem; }
+.competence {
+  display: flex; gap: .7rem; align-items: flex-start; cursor: pointer;
+  background: var(--fond-champ); border: 1px solid var(--bordure); border-radius: var(--rayon); padding: .8rem 1rem;
+}
+.competence:has(input:disabled:not(:checked)) { opacity: .5; cursor: not-allowed; }
+.competence.choisie { border-color: var(--accent); background: var(--accent-clair); }
+.competence input { width: auto; margin-top: .3rem; accent-color: var(--accent); }
+.competence-corps { display: flex; flex-direction: column; gap: .25rem; }
+.competence-titre { display: flex; justify-content: space-between; gap: .5rem; }
+.competence-desc { color: var(--texte); font-size: .93rem; }
+.competence-effet { color: var(--texte-doux); font-size: .88rem; }
+.cout { white-space: nowrap; font-weight: 700; color: var(--accent); font-size: .88rem; }
+.archetype { margin: 0; }
+.archetypes { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 1rem; margin-bottom: 1rem; }
+.archetype-carte { display: flex; flex-direction: column; gap: .5rem; background: var(--fond-champ); border: 1px solid var(--bordure); border-radius: var(--rayon); padding: 1rem; }
+.archetype-carte input[name=nom] { font-weight: 700; }
+.archetype-carte .actions { justify-content: space-between; }
+.encart-ok { background: var(--ok-clair); color: var(--ok); }

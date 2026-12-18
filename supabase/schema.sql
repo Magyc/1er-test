@@ -203,6 +203,67 @@ drop policy if exists "annonces: gestion MJ+" on public.annonces;
 create policy "annonces: gestion MJ+" on public.annonces
   for all using (public.is_mjplus()) with check (public.is_mjplus());
 
+-- ---------- Archétypes et compétences ----------
+alter table public.evenement add column if not exists points_competences int not null default 10;
+
+create table if not exists public.archetypes (
+  id uuid primary key default gen_random_uuid(),
+  nom text not null unique,
+  description text,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.competences (
+  id uuid primary key default gen_random_uuid(),
+  nom text not null,
+  description text,
+  effet text,
+  cout int not null default 1 check (cout >= 0),
+  -- vide = compétence générale, sinon réservée à cet archétype
+  archetype_id uuid references public.archetypes(id) on delete set null,
+  created_at timestamptz not null default now()
+);
+
+alter table public.archetypes enable row level security;
+alter table public.competences enable row level security;
+
+drop policy if exists "archetypes: lecture" on public.archetypes;
+drop policy if exists "archetypes: gestion MJ+" on public.archetypes;
+create policy "archetypes: lecture" on public.archetypes for select to authenticated using (true);
+create policy "archetypes: gestion MJ+" on public.archetypes
+  for all using (public.is_mjplus()) with check (public.is_mjplus());
+
+drop policy if exists "competences: lecture" on public.competences;
+drop policy if exists "competences: gestion MJ+" on public.competences;
+create policy "competences: lecture" on public.competences for select to authenticated using (true);
+create policy "competences: gestion MJ+" on public.competences
+  for all using (public.is_mjplus()) with check (public.is_mjplus());
+
+-- Exemples de départ (seulement si les tables sont vides)
+do $$
+declare guide uuid; genea uuid;
+begin
+  if not exists (select 1 from public.archetypes) then
+    insert into public.archetypes (nom, description) values
+      ('Guide', 'Capte des fragments du passé ou du futur. Chaque vision coûte des années de vie.')
+      returning id into guide;
+    insert into public.archetypes (nom, description) values
+      ('Généalogue', 'Reconstitue les lignées pour savoir de quels ancêtres dépend l''existence de chacun.')
+      returning id into genea;
+    insert into public.competences (nom, cout, archetype_id, description, effet) values
+      ('Survie en milieu instable', 1, null, 'Sait se déplacer dans les bulles temporelles sans perdre pied.', 'Peut traverser une bulle instable en annonçant « Ancré » sans subir de désorientation.'),
+      ('Fouille d''anomalie', 1, null, 'Repère ce qui n''est pas à sa place dans une époque.', 'Peut fouiller une anomalie (1 minute de RP) et recevoir la carte indice associée.'),
+      ('Premiers secours', 2, null, 'Connaît les gestes qui maintiennent quelqu''un en vie.', 'Stabilise un personnage à terre en 1 minute de RP : il ne bascule pas dans le Chaos tant qu''on le soigne.'),
+      ('Combat rapproché', 2, null, 'Entraîné au combat au corps à corps.', 'Peut utiliser les armes de mêlée longues et bloquer avec un bouclier.'),
+      ('Mémoire tenace', 2, null, 'Ses souvenirs résistent au temps qui se défait.', 'Lors d''une instance de récupération de son fantôme, l''équipe gagne 2 minutes de recherche.'),
+      ('Regard fixe', 3, null, 'Sait soutenir le regard des Chronophages.', 'Une fois par instance, en fixant un Chronophage dans les yeux et en annonçant « Figé », l''immobilise 10 secondes.'),
+      ('Vision du passé', 3, guide, 'Perçoit l''histoire d''un objet, d''un lieu ou d''une anomalie.', 'Une fois par jour, touche une cible et demande à un orga une vision de son passé. Coûte des années de vie (coût inconnu du joueur).'),
+      ('Écho du futur', 4, guide, 'Entrevoit un fragment de ce qui va arriver.', 'Une fois par GN, reçoit d''un orga un fragment de futur. Coûte beaucoup d''années de vie.'),
+      ('Lecture de lignée', 3, genea, 'Sait croiser les indices généalogiques.', 'En réunissant les 3 cartes d''un trio (joueur, ascendant, position), peut placer un ascendant dans l''arbre d''un PJ.'),
+      ('Ancrage de lignée', 4, genea, 'Peut sceller une lignée complète sur la fresque.', 'Une fois un arbre complété, le reporte sur la fresque : ses ascendants primordiaux sont protégés. Coûte des années de vie.');
+  end if;
+end $$;
+
 -- ---------- Personnages (un par joueur) ----------
 create table if not exists public.personnages (
   id uuid primary key default gen_random_uuid(),
@@ -218,24 +279,48 @@ create table if not exists public.personnages (
   updated_at timestamptz not null default now()
 );
 
--- Un joueur ne peut pas valider lui-même son perso ni écrire le message MJ
+alter table public.personnages add column if not exists archetype_id uuid references public.archetypes(id) on delete set null;
+
+-- Règles de la fiche perso côté joueur :
+--  - il ne choisit pas son archétype et ne valide pas sa fiche lui-même ;
+--  - une fiche validée (« Fiche PJ validée ») est verrouillée ;
+--  - ses compétences doivent être autorisées pour son archétype et tenir dans ses points.
 create or replace function public.protect_personnage()
 returns trigger
-language plpgsql
+language plpgsql security definer set search_path = public
 as $$
+declare
+  ids uuid[];
+  nb_ok int;
+  total int;
+  budget int;
 begin
   if auth.uid() is not null and not public.is_staff() then
-    if new.statut = 'valide' and (tg_op = 'INSERT' or old.statut is distinct from 'valide') then
-      raise exception 'Seul un MJ peut valider un personnage';
+    if tg_op = 'UPDATE' and old.statut = 'valide' then
+      raise exception 'Votre fiche est validée par les MJ : elle ne peut plus être modifiée.';
+    end if;
+    if new.statut = 'valide' then
+      raise exception 'Seul un MJ peut valider une fiche';
     end if;
     if tg_op = 'INSERT' then
       new.commentaire_mj := null;
+      new.archetype_id := null;
     else
       new.commentaire_mj := old.commentaire_mj;
-      -- un perso validé modifié par le joueur repasse en "soumis"
-      if old.statut = 'valide' and new.statut = 'valide' then
-        new.statut := 'soumis';
-      end if;
+      new.archetype_id := old.archetype_id;
+    end if;
+
+    select coalesce(array_agg(distinct x::uuid), '{}') into ids
+      from jsonb_array_elements_text(coalesce(new.competences, '[]'::jsonb)) x;
+    select count(*), coalesce(sum(c.cout), 0) into nb_ok, total
+      from public.competences c
+      where c.id = any(ids) and (c.archetype_id is null or c.archetype_id = new.archetype_id);
+    if nb_ok <> coalesce(array_length(ids, 1), 0) then
+      raise exception 'Une compétence choisie n''est pas disponible pour votre archétype';
+    end if;
+    select coalesce(points_competences, 10) into budget from public.evenement where id = 1;
+    if total > coalesce(budget, 10) then
+      raise exception 'Trop de points dépensés (% sur %)', total, budget;
     end if;
   end if;
   new.updated_at := now();

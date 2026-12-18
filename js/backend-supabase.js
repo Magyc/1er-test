@@ -156,6 +156,30 @@ export async function create(url, key) {
       return data.signedUrl;
     },
 
+    // ----- Archétypes et compétences -----
+    async listArchetypes() {
+      return check(await sb.from('archetypes').select('*').order('nom'));
+    },
+    async saveArchetype(d) {
+      const { id, ...champs } = d;
+      if (id) check(await sb.from('archetypes').update(champs).eq('id', id));
+      else check(await sb.from('archetypes').insert(champs));
+    },
+    async deleteArchetype(id) {
+      check(await sb.from('archetypes').delete().eq('id', id));
+    },
+    async listCompetences() {
+      return check(await sb.from('competences').select('*').order('cout').order('nom'));
+    },
+    async saveCompetence(d) {
+      const { id, ...champs } = d;
+      if (id) check(await sb.from('competences').update(champs).eq('id', id));
+      else check(await sb.from('competences').insert(champs));
+    },
+    async deleteCompetence(id) {
+      check(await sb.from('competences').delete().eq('id', id));
+    },
+
     // ----- Fiche secrète MJ -----
     async getSecret(joueurId) {
       return check(await sb.from('secrets_mj').select('*').eq('joueur_id', joueurId).maybeSingle());

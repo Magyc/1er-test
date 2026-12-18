@@ -153,7 +153,7 @@ export function champsProfilHtml(p) {
 export const STATUTS_PERSO = {
   brouillon: 'Brouillon',
   soumis: 'Envoyé aux MJ',
-  valide: 'Validé par les MJ',
+  valide: 'Fiche PJ validée 🔒',
 };
 
 export function badgeStatut(statut) {

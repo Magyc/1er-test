@@ -10,9 +10,10 @@ Site web du GN : présentation publique, espace joueurs et espace MJ.
 - date de l'événement et liste « à faire » ;
 - communications des MJ ;
 - profil (nom, prénom, téléphone, contact d'urgence, régime, infos médicales…) ;
-- création du personnage (archétype, concept, ancre temporelle, histoire) puis envoi aux MJ pour validation ;
+- fiche de personnage (concept, ancre temporelle, histoire) et **choix des compétences** avec un budget de points (10 par défaut), puis envoi aux MJ ;
+- l'archétype est attribué par les MJ ; une fois la fiche validée (« Fiche PJ validée »), elle est verrouillée pour le joueur ;
 - téléchargement de son BG ;
-- *bientôt* : compétences et envoi de documents aux MJ.
+- *bientôt* : envoi de documents aux MJ.
 
 **Lecture des documents** : les PDF, documents Word (.docx), textes et images s'ouvrent directement dans le site avec le bouton « Lire », sans téléchargement.
 
@@ -21,6 +22,8 @@ Site web du GN : présentation publique, espace joueurs et espace MJ.
 | | MJ | MJ+ | Admin |
 |---|:-:|:-:|:-:|
 | Voir les persos, la fiche secrète, valider un perso | ✔ | ✔ | ✔ |
+| Attribuer un archétype, valider et verrouiller une fiche PJ | ✔ | ✔ | ✔ |
+| Créer archétypes et compétences, régler coûts et points | — | ✔ | ✔ |
 | Ajouter des BG et des documents | ✔ | ✔ | ✔ |
 | Voir les coordonnées et infos personnelles des joueurs | — | ✔ | ✔ |
 | Supprimer des documents et des BG | — | ✔ | ✔ |
@@ -90,7 +93,6 @@ Dans le dépôt GitHub : **Settings > Pages > Source : Deploy from a branch**, b
 
 ## Pour plus tard
 
-- Système de compétences (l'emplacement est prévu sur la fiche perso).
 - Dépôt de documents par les joueurs.
 - La « web application » d'événements interactifs pendant le GN pourra réutiliser les mêmes comptes et la même base Supabase.
 

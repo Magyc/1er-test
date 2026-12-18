@@ -1,7 +1,7 @@
 // MODE DÉMO : fausses données enregistrées dans le navigateur (localStorage).
 // Sert à essayer le site sans rien configurer. Rien n'est envoyé sur Internet.
 
-const CLE_DB = 'gn-demo-db-v3';
+const CLE_DB = 'gn-demo-db-v4';
 const CLE_SESSION = 'gn-demo-session';
 const TAILLE_MAX = 1.5 * 1024 * 1024; // le navigateur a peu de place en démo
 
@@ -18,7 +18,28 @@ function fichierTexte(texte) {
   return 'data:text/plain;charset=utf-8,' + encodeURIComponent(texte);
 }
 
+const GUIDE = 'arch-guide';
+const GENEA = 'arch-genealogue';
+
+function competencesDeDepart() {
+  const c = (nom, cout, archetype_id, description, effet) => ({ id: 'comp-' + nom.toLowerCase().normalize('NFD').replace(/[^a-z]+/g, '-'), nom, cout, archetype_id, description, effet });
+  return [
+    c('Survie en milieu instable', 1, null, 'Sait se déplacer dans les bulles temporelles sans perdre pied.', 'Peut traverser une bulle instable en annonçant « Ancré » sans subir de désorientation.'),
+    c('Fouille d\'anomalie', 1, null, 'Repère ce qui n\'est pas à sa place dans une époque.', 'Peut fouiller une anomalie (1 minute de RP) et recevoir la carte indice associée.'),
+    c('Premiers secours', 2, null, 'Connaît les gestes qui maintiennent quelqu\'un en vie.', 'Stabilise un personnage à terre en 1 minute de RP : il ne bascule pas dans le Chaos tant qu\'on le soigne.'),
+    c('Combat rapproché', 2, null, 'Entraîné au combat au corps à corps.', 'Peut utiliser les armes de mêlée longues et bloquer avec un bouclier.'),
+    c('Mémoire tenace', 2, null, 'Ses souvenirs résistent au temps qui se défait.', 'Lors d\'une instance de récupération de son fantôme, l\'équipe gagne 2 minutes de recherche.'),
+    c('Regard fixe', 3, null, 'Sait soutenir le regard des Chronophages.', 'Une fois par instance, en fixant un Chronophage dans les yeux et en annonçant « Figé », l\'immobilise 10 secondes.'),
+    c('Vision du passé', 3, GUIDE, 'Perçoit l\'histoire d\'un objet, d\'un lieu ou d\'une anomalie.', 'Une fois par jour, touche une cible et demande à un orga une vision de son passé. Coûte des années de vie (coût inconnu du joueur).'),
+    c('Écho du futur', 4, GUIDE, 'Entrevoit un fragment de ce qui va arriver.', 'Une fois par GN, reçoit d\'un orga un fragment de futur. Coûte beaucoup d\'années de vie.'),
+    c('Lecture de lignée', 3, GENEA, 'Sait croiser les indices généalogiques.', 'En réunissant les 3 cartes d\'un trio (joueur, ascendant, position), peut placer un ascendant dans l\'arbre d\'un PJ.'),
+    c('Ancrage de lignée', 4, GENEA, 'Peut sceller une lignée complète sur la fresque.', 'Une fois un arbre complété, le reporte sur la fresque : ses ascendants primordiaux sont protégés. Coûte des années de vie.'),
+  ];
+}
+
 function donneesDeDepart() {
+  const comps = competencesDeDepart();
+  const cid = (nom) => comps.find((x) => x.nom === nom).id;
   const admin = 'demo-admin', mjplus = 'demo-mjplus', mj = 'demo-mj', alice = 'demo-alice', bastien = 'demo-bastien', chloe = 'demo-chloe';
   return {
     evenement: {
@@ -29,8 +50,14 @@ function donneesDeDepart() {
       date_fin: dansNJours(122),
       lieu: 'Lieu à confirmer',
       presentation: 'Le temps est en train d\'être dévoré. Des créatures appelées Chronophages rongent la chronologie comme des mites rongent un tissu : elles peuvent frapper une personne aujourd\'hui et, à travers elle, effacer un ancêtre dans le passé ou un descendant dans le futur.\n\nRéfugiés dans une zone de non-temps, vous partirez en instance à différentes époques pour traquer les anomalies temporelles et réparer le temps. Mais modifier la chronologie a un prix : chacun possède un nombre caché d\'années de vie…\n\nCe texte est un exemple : les MJ peuvent le modifier depuis l\'espace MJ, onglet « Événement & site ».',
+      points_competences: 10,
       infos_pratiques: 'Arrivée la veille du jeu à partir de 16 h.\nRepas fournis pendant tout le jeu.\nPrévoir un costume, un sac de couchage et une lampe.',
     },
+    archetypes: [
+      { id: GUIDE, nom: 'Guide', description: 'Capte des fragments du passé ou du futur. Chaque vision coûte des années de vie.' },
+      { id: GENEA, nom: 'Généalogue', description: 'Reconstitue les lignées pour savoir de quels ancêtres dépend l\'existence de chacun.' },
+    ],
+    competences: comps,
     users: [
       { id: admin, email: 'admin@demo.fr', password: 'demo', last_sign_in_at: maintenant() },
       { id: mjplus, email: 'mjplus@demo.fr', password: 'demo' },
@@ -57,15 +84,15 @@ function donneesDeDepart() {
     ],
     personnages: [
       {
-        id: id(), joueur_id: alice, nom: 'Iris Vasseur', groupe: 'Guide',
+        id: id(), joueur_id: alice, nom: 'Iris Vasseur', archetype_id: GUIDE,
         concept: 'Ancienne archiviste qui entrevoit des fragments du futur, au prix de ses années.',
         ancre: 'Une montre à gousset arrêtée sur 4 h 17',
         description: 'Iris s\'est réveillée dans le non-temps sans souvenir de son arrivée...',
-        competences: [], statut: 'valide', commentaire_mj: 'Super perso, on te prépare un BG aux petits oignons !', updated_at: maintenant(),
+        competences: [cid('Vision du passé'), cid('Regard fixe'), cid('Fouille d\'anomalie'), cid('Survie en milieu instable')], statut: 'valide', commentaire_mj: 'Super perso, on te prépare un BG aux petits oignons !', updated_at: maintenant(),
       },
       {
-        id: id(), joueur_id: bastien, nom: 'Malo Kerbrat', groupe: 'Généalogue',
-        concept: 'Reconstitue les lignées pour savoir qui protéger… ou qui effacer.', ancre: 'Un carnet de famille annoté', description: '', competences: [], statut: 'soumis', commentaire_mj: null, updated_at: maintenant(),
+        id: id(), joueur_id: bastien, nom: 'Malo Kerbrat', archetype_id: GENEA,
+        concept: 'Reconstitue les lignées pour savoir qui protéger… ou qui effacer.', ancre: 'Un carnet de famille annoté', description: '', competences: [cid('Lecture de lignée'), cid('Premiers secours')], statut: 'soumis', commentaire_mj: null, updated_at: maintenant(),
       },
     ],
     bg_fichiers: [
@@ -277,9 +304,18 @@ export function create() {
       if (!estMj && joueurId !== moi()?.id) throw new Error('Accès refusé.');
       let p = db.personnages.find((x) => x.joueur_id === joueurId);
       if (!estMj) {
+        if (p?.statut === 'valide') throw new Error('Votre fiche est validée par les MJ : elle ne peut plus être modifiée.');
+        if (d.statut === 'valide') throw new Error('Seul un MJ peut valider une fiche.');
         delete d.commentaire_mj;
-        if (d.statut === 'valide' && p?.statut !== 'valide') throw new Error('Seul un MJ peut valider un personnage.');
-        if (p?.statut === 'valide' && d.statut === 'valide') d.statut = 'soumis';
+        delete d.archetype_id;
+        const arch = p?.archetype_id || null;
+        const choisies = [...new Set(d.competences || [])].map((cid) => db.competences.find((c) => c.id === cid));
+        if (choisies.some((c) => !c || (c.archetype_id && c.archetype_id !== arch))) {
+          throw new Error('Une compétence choisie n\'est pas disponible pour votre archétype.');
+        }
+        const total = choisies.reduce((t, c) => t + c.cout, 0);
+        const budget = db.evenement.points_competences ?? 10;
+        if (total > budget) throw new Error(`Trop de points dépensés (${total} sur ${budget}).`);
       }
       if (!p) {
         p = { id: id(), joueur_id: joueurId, competences: [], statut: 'brouillon' };
@@ -315,6 +351,43 @@ export function create() {
     async bgUrl(item) {
       if (item.joueur_id !== moi()?.id) exigerMj();
       return item.url;
+    },
+
+    // ----- Archétypes et compétences -----
+    async listArchetypes() {
+      return copie(lireDb().archetypes || []).sort((a, b) => a.nom.localeCompare(b.nom));
+    },
+    async saveArchetype(d) {
+      exigerMjPlus();
+      const db = lireDb();
+      if (db.archetypes.some((a) => a.nom.toLowerCase() === d.nom.toLowerCase() && a.id !== d.id)) throw new Error('Cet archétype existe déjà.');
+      if (d.id) Object.assign(db.archetypes.find((a) => a.id === d.id), d);
+      else db.archetypes.push({ ...d, id: id() });
+      ecrireDb(db);
+    },
+    async deleteArchetype(aid) {
+      exigerMjPlus();
+      const db = lireDb();
+      db.archetypes = db.archetypes.filter((a) => a.id !== aid);
+      db.competences.forEach((c) => { if (c.archetype_id === aid) c.archetype_id = null; });
+      db.personnages.forEach((p) => { if (p.archetype_id === aid) p.archetype_id = null; });
+      ecrireDb(db);
+    },
+    async listCompetences() {
+      return copie(lireDb().competences || []).sort((a, b) => a.cout - b.cout || a.nom.localeCompare(b.nom));
+    },
+    async saveCompetence(d) {
+      exigerMjPlus();
+      const db = lireDb();
+      if (d.id) Object.assign(db.competences.find((c) => c.id === d.id), d);
+      else db.competences.push({ ...d, id: id() });
+      ecrireDb(db);
+    },
+    async deleteCompetence(cid) {
+      exigerMjPlus();
+      const db = lireDb();
+      db.competences = db.competences.filter((c) => c.id !== cid);
+      ecrireDb(db);
     },
 
     // ----- Fiche secrète MJ -----
