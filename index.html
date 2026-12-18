@@ -3,16 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>La Forge</title>
-  <meta name="description" content="La Forge : l'outil des organisateurs de jeux de rôle grandeur nature. Inscriptions, fiches de personnage, BG, suivi des joueurs.">
-  <link rel="stylesheet" href="css/style.css?v=27">
+  <title>La Forge · jeux de rôle grandeur nature</title>
+  <meta name="description" content="La Forge réunit les GN, leurs joueurs et leurs organisateurs : inscriptions, fiches de personnage, BG et suivi, de l'inscription au jour du jeu.">
+  <link rel="stylesheet" href="css/style.css?v=29">
 </head>
 <body class="forge">
   <header class="entete">
     <a class="marque" href="index.html">La Forge</a>
     <nav>
       <a href="#gns">Les GN</a>
-      <a href="#outil">L'outil</a>
+      <a href="#comment">Comment ça marche</a>
+      <a href="#orgas">Pour les orgas</a>
       <a class="bouton bouton-petit" href="connexion.html" id="lien-espace">Se connecter</a>
     </nav>
   </header>
@@ -21,64 +22,63 @@
     <div class="hero-contenu">
       <p class="surtitre">Jeux de rôle grandeur nature</p>
       <h1>La Forge</h1>
-      <p class="sous-titre">L'outil qui accompagne joueurs et organisateurs, de l'inscription jusqu'au jour du jeu.</p>
-      <p class="hero-texte">Un seul compte pour tous vos GN : profil, fiche de personnage, compétences, BG, tâches à faire avant le jeu. Côté orga : suivi de chaque joueur, double validation des fiches, documents partagés et tableaux d'avancement.</p>
+      <p class="sous-titre">Là où se préparent les GN.</p>
+      <p class="hero-texte">Trouvez votre prochain jeu, inscrivez-vous comme joueur ou PNJ, construisez votre personnage avec l'équipe orga. Un seul compte suffit pour tous vos GN.</p>
       <div class="hero-actions">
         <a class="bouton" href="#gns">Voir les GN</a>
-        <a class="bouton bouton-secondaire" href="connexion.html" id="hero-connexion">Créer un compte</a>
+        <a class="bouton bouton-secondaire" href="connexion.html" id="hero-connexion">Créer mon compte</a>
       </div>
     </div>
   </section>
 
   <main class="page">
     <section id="gns" class="bloc">
-      <h2>Les GN à venir</h2>
-      <div id="liste-gns" class="grille-gn"><p class="chargement">Chargement…</p></div>
-      <div id="bloc-passes" hidden>
-        <h2>GN passés</h2>
-        <div id="liste-passes" class="grille-gn"></div>
+      <div class="titre-bloc">
+        <h2>Les prochains GN</h2>
+        <p class="aide" id="resume-gns"></p>
       </div>
+      <div id="liste-gns" class="grille-gn"><p class="chargement">Chargement…</p></div>
+      <details id="bloc-passes" class="passes" hidden>
+        <summary>GN passés</summary>
+        <div id="liste-passes" class="grille-gn"></div>
+      </details>
     </section>
 
-    <section id="outil" class="bloc">
-      <h2>Ce que fait l'outil</h2>
+    <section id="comment" class="bloc">
+      <h2>Comment ça marche</h2>
+      <ol class="etapes">
+        <li><strong>Choisissez un GN</strong><span>Lisez sa présentation, ses infos pratiques et découvrez son équipe orga.</span></li>
+        <li><strong>Inscrivez-vous</strong><span>Comme joueur ou comme PNJ. S'il n'y a plus de place, vous passez en liste d'attente.</span></li>
+        <li><strong>Préparez votre jeu</strong><span>Fiche de personnage, compétences, BG, choses à faire avant le jeu : tout est dans votre espace.</span></li>
+      </ol>
+    </section>
+
+    <section id="orgas" class="bloc">
+      <h2>Pour les organisateurs</h2>
       <div class="grille-atouts">
         <article class="atout">
-          <h3>Pour les joueurs</h3>
-          <ul>
-            <li>Un seul compte et un seul profil (contacts, urgence, santé) pour tous ses GN</li>
-            <li>Une fiche de personnage par GN, avec le choix des compétences et un budget de points</li>
-            <li>Son BG à lire en ligne, sans téléchargement</li>
-            <li>La liste des choses à faire avant le jeu, avec les échéances</li>
-            <li>Les annonces des ORGA et ses ORGA référents</li>
-          </ul>
+          <h3>Les inscriptions</h3>
+          <p>Places joueurs et PNJ, liste d'attente, inscription libre ou sur invitation, âge minimum, tarifs et lien de billetterie.</p>
         </article>
         <article class="atout">
-          <h3>Pour les ORGA</h3>
-          <ul>
-            <li>Chaque ORGA suit ses joueurs ; les ORGA+ voient tout le monde</li>
-            <li>Double validation des fiches et des BG (ORGA référent puis ORGA+)</li>
-            <li>Fiche secrète par joueur, invisible pour lui</li>
-            <li>Jauges d'avancement : profils, inscriptions, fiches, BG, tâches</li>
-            <li>Espace privé pour le lore, la logistique et les BG de travail</li>
-          </ul>
+          <h3>Les personnages</h3>
+          <p>Une fiche que vous composez vous-mêmes, des compétences avec un budget de points, une double validation des fiches et des BG.</p>
         </article>
         <article class="atout">
-          <h3>Pour l'organisation</h3>
-          <ul>
-            <li>Plusieurs GN sur la même plateforme, chacun avec ses règles et ses compétences</li>
-            <li>Rôles donnés GN par GN : on peut être ORGA sur un jeu et joueur sur un autre</li>
-            <li>Une page publique par GN : présentation, infos pratiques, documents, équipe</li>
-            <li>Données cloisonnées : rien ne passe d'un GN à l'autre</li>
-            <li>Les infos personnelles ne sont visibles que des ORGA+ concernés</li>
-          </ul>
+          <h3>Le suivi</h3>
+          <p>Chaque orga suit ses joueurs. Tableau de bord, jauges de remplissage, fiches secrètes, espace privé pour le lore et la logistique.</p>
+        </article>
+        <article class="atout">
+          <h3>La confiance</h3>
+          <p>Chaque GN est cloisonné. Les infos personnelles ne sont vues que des ORGA+ concernés, et un journal garde la trace des actions des orgas.</p>
         </article>
       </div>
+      <p class="encart encart-discret">Vous voulez ouvrir votre GN sur La Forge ? Créez votre compte, puis demandez à l'administrateur de La Forge de créer votre jeu : vous en serez l'ORGA+, et vous choisirez son apparence et ses modules.</p>
     </section>
   </main>
 
-  <footer class="pied">La Forge · <a href="espace.html">Mon espace</a></footer>
+  <footer class="pied">La Forge · <a href="#gns">Les GN</a> · <a href="espace.html">Mon espace</a></footer>
 
-  <script type="module" src="js/accueil.js?v=27"></script>
+  <script type="module" src="js/accueil.js?v=29"></script>
 </body>
 </html>

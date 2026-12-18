@@ -2,30 +2,9 @@
 <html lang="fr">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>L'équipe</title>
-  <link rel="stylesheet" href="css/style.css?v=27">
+  <!-- L'équipe orga est maintenant sur la page du GN : on y renvoie les anciens liens -->
+  <script>location.replace('gn.html' + location.search + '#equipe');</script>
 </head>
-<body>
-  <header class="entete">
-    <a class="marque" href="gn.html" id="marque">GN</a>
-    <nav>
-      <a href="index.html" class="lien-forge">← Tous les GN</a>
-      <a href="gn.html#presentation">Le jeu</a>
-      <a href="gn.html#infos">Infos pratiques</a>
-      <a href="gn.html#documents">Documents</a>
-      <a href="equipe.html" aria-current="page">L'équipe</a>
-      <a class="bouton bouton-petit" href="espace.html" id="lien-espace">Espace joueur</a>
-    </nav>
-  </header>
-
-  <main class="page page-large">
-    <h1>L'équipe d'organisation</h1>
-    <p class="aide">Les personnes qui préparent le jeu pour vous.</p>
-    <div class="equipe" id="equipe"><p class="chargement">Chargement…</p></div>
-  </main>
-
-  <footer class="pied">Propulsé par <a href="index.html">La Forge</a> · <a href="espace.html">Espace joueurs et ORGA</a></footer>
-  <script type="module" src="js/equipe.js?v=27"></script>
-</body>
+<body><p><a href="gn.html#equipe">Voir l'équipe orga</a></p></body>
 </html>

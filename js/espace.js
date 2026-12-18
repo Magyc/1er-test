@@ -1,5 +1,5 @@
 // Espace connecté : joueurs et ORGA.
-import { getApi } from './api.js?v=27';
+import { getApi } from './api.js?v=29';
 import {
   esc, fmtDateCourte, datesEvenement, compteARebours, joursAvant, texteEnParagraphes, toast, action,
   lireFormulaire, bandeauDemo, champsProfilHtml, profilComplet, nomComplet,
@@ -7,8 +7,8 @@ import {
   AMBIANCES, MODULES, modulesActifs, appliquerApparence, marqueHtml, estOrgaRole, demanderInscription, textePlaces, tarifsHtml,
   champsPersoHtml, donneesPerso, champsFiche, TYPES_CHAMP, champsFichePnj, champsHtml, lireChamps, recrutePnj, CHAMPS_DEFAUT, CHAMPS_PNJ_DEFAUT,
   demanderMotDePasse, SEXES,
-} from './ui.js?v=27';
-import { brancherIndicateurMdp, erreurMotDePasse } from './motdepasse.js?v=27';
+} from './ui.js?v=29';
+import { brancherIndicateurMdp, erreurMotDePasse } from './motdepasse.js?v=29';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -1824,7 +1824,7 @@ async function vueEquipe() {
       </form>
     </section>
     <h2>Page publique « L'équipe »</h2>
-    <p class="aide">Ces fiches s'affichent sur la page publique <a href="equipe.html" target="_blank">« L'équipe »</a>.</p>
+    <p class="aide">Ces fiches s'affichent sur la page publique <a href="gn.html?g=${encodeURIComponent(gnCourant.slug)}#equipe" target="_blank">du GN, rubrique « L'équipe orga »</a>.</p>
     <div class="equipe">${equipe.map((m) => `<article class="membre">${carteMembreHtml(m)}
       <p class="actions-carte"><button type="button" class="lien" data-modif="${esc(m.id)}">Modifier</button>
       <button type="button" class="lien lien-danger" data-suppr="${esc(m.id)}">Supprimer</button></p></article>`).join('') || '<p class="vide">Personne pour l\'instant.</p>'}</div>

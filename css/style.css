@@ -480,3 +480,31 @@ th.triable[data-sens="desc"]::after { content: ' ▼'; opacity: 1; color: var(--
 .badge-desactive { background: var(--danger-clair); color: var(--danger); }
 .journal td small { color: var(--texte-doux); }
 .filtres select { width: auto; }
+
+/* Pages publiques : accueil de La Forge et page de chaque GN */
+.titre-bloc { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.titre-bloc .aide { margin: 0; }
+.etiquettes { display: flex; flex-wrap: wrap; gap: .35rem; margin: .7rem 0 0 !important; }
+.etiquette { font-size: .78rem; padding: .15rem .55rem; border-radius: 999px; border: 1px solid var(--bordure); color: var(--texte-doux); }
+.etiquette.ok { border-color: var(--ok); color: var(--ok); }
+.etiquette.attention { border-color: var(--attention); color: var(--attention); }
+.passes { margin-top: 2rem; }
+.passes summary { cursor: pointer; font-family: var(--titres); font-size: 1.15rem; font-weight: 700; margin-bottom: 1rem; }
+.etapes { list-style: none; counter-reset: etape; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 1rem; }
+.etapes li { counter-increment: etape; position: relative; padding: 1rem 1.2rem 1rem 3.6rem; background: var(--fond-carte); border: 1px solid var(--bordure); border-radius: var(--rayon); }
+.etapes li::before { content: counter(etape); position: absolute; left: 1.1rem; top: 1rem; width: 1.8rem; height: 1.8rem; border-radius: 50%; background: var(--accent); color: var(--accent-texte); font-weight: 700; display: flex; align-items: center; justify-content: center; }
+.etapes strong { display: block; margin-bottom: .2rem; }
+.etapes span { color: var(--texte-doux); font-size: .93rem; }
+.atout p { margin: 0; color: var(--texte-doux); line-height: 1.55; }
+.forge .encart-discret { margin-top: 1.2rem; }
+.en-bref { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: .8rem; margin: 0; }
+.en-bref > div { background: var(--fond-carte); border: 1px solid var(--bordure); border-radius: var(--rayon); padding: .8rem 1rem; }
+.en-bref dt { font-size: .75rem; text-transform: uppercase; letter-spacing: .1em; color: var(--texte-doux); margin-bottom: .2rem; }
+.en-bref dd { margin: 0; font-weight: 600; }
+.en-bref dd small { display: block; font-weight: 400; color: var(--texte-doux); }
+.page-gn { max-width: 960px; }
+.page-gn .equipe { margin: 1rem 0 0; }
+.cta-bas { text-align: center; padding: 2.5rem 0 1rem; }
+.cta-bas p { color: var(--texte-doux); margin: 0 0 1rem; }
+.visuellement-cache { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.hero .zone-inscription { margin-top: 1.6rem; }

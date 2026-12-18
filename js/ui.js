@@ -364,11 +364,10 @@ export async function gnDeLAdresse(api) {
     if (marque) marque.innerHTML = marqueHtml(ev);
     // modules désactivés : on masque les liens et sections correspondants
     const mods = modulesActifs(ev);
-    if (!mods.equipe) document.querySelectorAll('a[href^="equipe.html"]').forEach((a) => a.remove());
     if (!mods.documents) document.querySelectorAll('a[href$="#documents"], #documents').forEach((x) => x.remove());
   }
   if (ev.slug) {
-    document.querySelectorAll('a[href^="gn.html"], a[href^="equipe.html"]').forEach((a) => {
+    document.querySelectorAll('a[href^="gn.html"]').forEach((a) => {
       const [base, ancre] = a.getAttribute('href').split('#');
       a.setAttribute('href', `${base.split('?')[0]}?g=${encodeURIComponent(ev.slug)}${ancre ? '#' + ancre : ''}`);
     });

@@ -11,7 +11,7 @@ Outil de gestion de GN : présentation publique, espace joueurs et espace ORGA, 
 - **Profil général** (menu La Forge > Mon profil) : identité, contacts, urgence, santé, Discord et photo, saisis une seule fois pour tous les GN. **Mon inscription** (menu du GN) : statut de l'inscription dans ce GN, ORGA référents, remarques pour l'orga, quitter le GN.
 - Bouton **« S'inscrire à ce GN »** sur la page de chaque jeu (même sans compte : l'inscription se termine après la création du compte). Un **nombre de places** peut être fixé ; au-delà, les inscriptions passent en **liste d'attente**, et un ORGA+ donne une place en validant l'inscription.
 - Après connexion, si l'on participe à plusieurs GN, on choisit son jeu ; le bouton « Changer de jeu » permet aussi de s'inscrire à un autre GN publié.
-- **Page d'accueil** (`index.html`) : présentation de La Forge et liste des GN publiés (à venir et passés).
+- **Page d'accueil** (`index.html`) : les prochains GN (places restantes, PNJ recherchés, invitation, âge minimum), « Comment ça marche » en 3 étapes, ce que La Forge apporte aux orgas, et les GN passés.
 - **Page publique d'un GN** : `gn.html?g=<adresse du GN>` (par exemple `?g=chronophages`).
 - Menu **La Forge** (super admin, accessible sans entrer dans un GN) : Mes jeux, **Gestion des GN**, **Comptes** (tous les comptes, leurs GN et rôles, super admin, suppression).
 - Page Gestion des GN : créer un GN (en partant de zéro ou en reprenant les règles d'un autre : budget, archétypes, compétences avec prérequis, tâches), le publier, l'archiver, le dupliquer, le supprimer, et nommer son équipe orga.
@@ -26,9 +26,9 @@ Outil de gestion de GN : présentation publique, espace joueurs et espace ORGA, 
 
 ## Ce que fait le site
 
-**Page publique de chaque GN** (`gn.html`) : présentation du jeu, date et lieu, compte à rebours, infos pratiques, documents de jeu à télécharger. Tout ce contenu se modifie depuis l'espace ORGA, sans toucher au code.
+**Page publique de chaque GN** (`gn.html`) : tout sur une seule page. En haut, le compte à rebours et le bouton d'inscription. Ensuite une fiche « en bref » (dates, lieu, places, tarifs, âge minimum, mode d'inscription, billetterie), la présentation du jeu, les infos pratiques, l'équipe orga et les documents de jeu. Tout ce contenu se modifie depuis l'espace ORGA, sans toucher au code.
 
-**Page « L'équipe »** (`equipe.html`) : présentation publique de l'équipe orga (photo, rôle, présentation), gérée par les ORGA+.
+**L'équipe orga** : présentée directement sur la page du GN (photo, rôle, présentation), gérée par les ORGA+. L'ancienne adresse `equipe.html` renvoie vers cette rubrique.
 
 **Espace joueur** (`espace.html`, après connexion) :
 - date de l'événement et **liste de tâches** avec échéances et compte à rebours (certaines se cochent toutes seules, d'autres sont cochées par le joueur) ;
@@ -115,7 +115,7 @@ Dans le dépôt GitHub : **Settings > Pages > Source : Deploy from a branch**, b
 |---|---|
 | `index.html`, `js/accueil.js` | Accueil de La Forge (liste des GN) |
 | `gn.html`, `js/site.js` | Page publique d'un GN |
-| `equipe.html`, `js/equipe.js` | Page publique de l'équipe orga |
+| `equipe.html` | Ancienne page équipe : renvoie vers `gn.html#equipe` |
 | `connexion.html`, `js/connexion.js` | Connexion, inscription, mot de passe oublié |
 | `espace.html`, `js/espace.js` | Espace joueur et espace ORGA |
 | `js/ui.js` | Outils partagés (champs du profil, dates, messages) |

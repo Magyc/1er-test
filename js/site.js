@@ -1,82 +1,131 @@
-// Page publique : présentation du GN et documents de jeu.
-import { getApi } from './api.js?v=27';
-import { esc, datesEvenement, compteARebours, texteEnParagraphes, bandeauDemo, toast, boutonsFichierHtml, brancherBoutonsFichier, niveauRole, gnDeLAdresse, demanderInscription, textePlaces, tarifsHtml, recrutePnj } from './ui.js?v=27';
+// Page publique d'un GN : présentation, infos, équipe orga et documents, sur une seule page.
+import { getApi } from './api.js?v=29';
+import {
+  esc, datesEvenement, compteARebours, texteEnParagraphes, bandeauDemo, toast, boutonsFichierHtml, brancherBoutonsFichier,
+  niveauRole, gnDeLAdresse, demanderInscription, recrutePnj, modulesActifs, carteMembreHtml,
+} from './ui.js?v=29';
 
 const api = await getApi();
 bandeauDemo(api);
 
+const retirer = (ancre) => document.querySelectorAll(`a[href$="#${ancre}"], #${ancre}`).forEach((x) => x.remove());
+
+// Fiche « en bref » : dates, lieu, places, tarifs, âge, mode d'inscription
+function enBref(ev, nb, nbPnj) {
+  const cases = [];
+  const ajouter = (titre, valeur, detail) => { if (valeur) cases.push(`<div><dt>${esc(titre)}</dt><dd>${esc(valeur)}${detail ? `<small>${esc(detail)}</small>` : ''}</dd></div>`); };
+  ajouter('Quand', datesEvenement(ev));
+  ajouter('Où', ev.lieu);
+  const reste = (places, n) => (n >= places ? 'Complet · liste d\'attente' : `${places - n} encore libre${places - n > 1 ? 's' : ''}`);
+  ajouter('Joueurs', ev.places_max ? `${ev.places_max} places` : 'Places non limitées', ev.places_max ? reste(ev.places_max, nb) : '');
+  if (recrutePnj(ev)) ajouter('PNJ', `${ev.places_pnj} places`, reste(ev.places_pnj, nbPnj));
+  const tarifs = [ev.prix_joueur && `Joueur : ${ev.prix_joueur}`, recrutePnj(ev) && ev.prix_pnj && `PNJ : ${ev.prix_pnj}`].filter(Boolean);
+  if (tarifs.length) ajouter('Tarifs', tarifs[0], tarifs[1]);
+  if (ev.age_min) ajouter('Âge minimum', `${ev.age_min} ans`, 'le premier jour du jeu');
+  ajouter('Inscription', ev.inscription_mode === 'invitation' ? 'Sur invitation' : 'Ouverte à tous',
+    ev.inscription_mode === 'invitation' ? 'Code à demander à l\'orga' : 'Validée par l\'orga');
+  const billet = /^https?:\/\//.test(ev.billetterie_url || '')
+    ? `<div><dt>Billetterie</dt><dd><a href="${esc(ev.billetterie_url)}" target="_blank" rel="noopener">Payer en ligne ↗</a></dd></div>` : '';
+  return cases.join('') + billet;
+}
+
 try {
   const ev = await gnDeLAdresse(api);
   const nom = ev.nom || 'Notre GN';
-  document.title = nom;
+  const mods = modulesActifs(ev);
+  document.title = `${nom} · La Forge`;
   document.getElementById('hero-nom').textContent = nom;
   document.getElementById('hero-sous-titre').textContent = ev.sous_titre || '';
-  document.getElementById('hero-date').textContent = datesEvenement(ev);
-  document.getElementById('hero-lieu').textContent = ev.lieu ? '📍 ' + ev.lieu : '';
-  document.getElementById('hero-compte').textContent = compteARebours(ev);
+  document.getElementById('hero-date').textContent = [datesEvenement(ev), ev.lieu].filter(Boolean).join(' · ');
+  const compte = compteARebours(ev);
+  document.getElementById('hero-compte').textContent = compte === 'Événement passé' ? 'GN passé' : compte;
   document.getElementById('presentation-texte').innerHTML = texteEnParagraphes(ev.presentation) || '<p class="vide">Présentation à venir.</p>';
   document.getElementById('infos-texte').innerHTML = texteEnParagraphes(ev.infos_pratiques) || '<p class="vide">Les infos pratiques arrivent bientôt.</p>';
 
-  const session = await api.getSession();
-  if (session) {
-    const lien = document.getElementById('lien-espace');
-    lien.textContent = niveauRole(session.profile.role) >= 1 ? 'Espace ORGA' : 'Mon espace';
+  const [session, equipe, docs, nb, nbPnj] = await Promise.all([
+    api.getSession(),
+    mods.equipe ? api.listEquipe() : [],
+    mods.documents ? api.listDocuments() : [],
+    ev.id ? api.nbJoueurs(ev.id) : 0,
+    ev.id && recrutePnj(ev) ? api.nbJoueurs(ev.id, 'pnj') : 0,
+  ]);
+  if (session) document.getElementById('lien-espace').textContent = niveauRole(session.profile.role) >= 1 ? 'Espace orga' : 'Mon espace';
+  else document.getElementById('lien-espace').href = 'connexion.html';
+
+  if (ev.id) {
+    document.getElementById('bref').hidden = false;
+    document.getElementById('en-bref').innerHTML = enBref(ev, nb, nbPnj);
   }
 
-  // Inscription à ce GN : places restantes, liste d'attente, déjà inscrit
-  if (ev.id && ev.statut === 'publie') {
-    const bouton = document.getElementById('btn-inscription');
-    const info = document.getElementById('hero-places');
-    const [nb, nbPnj] = await Promise.all([api.nbJoueurs(ev.id), recrutePnj(ev) ? api.nbJoueurs(ev.id, 'pnj') : 0]);
-    const complet = ev.places_max && nb >= ev.places_max;
-    const lignes = [];
-    if (ev.places_max) lignes.push(`Joueurs : ${textePlaces(ev.places_max, nb)}`);
-    if (recrutePnj(ev)) lignes.push(`PNJ : ${textePlaces(ev.places_pnj, nbPnj)}`);
-    if (ev.age_min) lignes.push(`Âge minimum : ${ev.age_min} ans le jour du jeu`);
-    if (ev.inscription_mode === 'invitation') lignes.push('Inscription sur invitation (code donné par l\'orga)');
-    info.innerHTML = lignes.map(esc).join('<br>') + tarifsHtml(ev);
-    const moiDansGn = session ? (await api.listGns()).find((g) => g.id === ev.id) : null;
-    bouton.hidden = false;
-    if (moiDansGn?.inscrit) {
-      bouton.textContent = ['joueur', 'pnj'].includes(moiDansGn.mon_role) ? 'Vous êtes inscrit · Mon espace' : 'Vous êtes dans l\'équipe · Mon espace';
-      bouton.onclick = () => { api.choisirGn(ev.id); location.href = 'espace.html'; };
+  // Équipe orga, sur la même page
+  if (!mods.equipe) retirer('equipe');
+  else {
+    document.getElementById('liste-equipe').innerHTML = equipe.length
+      ? equipe.map((m) => `<article class="membre">${carteMembreHtml(m)}</article>`).join('')
+      : '<p class="vide">La présentation de l\'équipe arrive bientôt.</p>';
+  }
+
+  // Documents publics
+  if (mods.documents) {
+    const ul = document.getElementById('liste-documents');
+    if (!docs.length) {
+      ul.innerHTML = '<li class="vide">Aucun document pour l\'instant.</li>';
     } else {
-      bouton.textContent = complet && !recrutePnj(ev) ? 'Rejoindre la liste d\'attente' : 'S\'inscrire à ce GN';
-      bouton.onclick = async () => {
-        const choix = await demanderInscription(api, ev);
-        if (!choix) return;
-        if (!session) {
-          // l'inscription se termine après la connexion ou la création du compte
-          localStorage.setItem('forge-inscrire', JSON.stringify({ id: ev.id, ...choix }));
-          api.choisirGn(ev.id);
-          location.href = `connexion.html?inscription=${encodeURIComponent(ev.nom)}`;
-          return;
-        }
-        try {
-          await api.rejoindreGn(ev.id, choix);
-          api.choisirGn(ev.id);
-          location.href = 'espace.html#inscription';
-        } catch (e) {
-          toast(e.message, 'erreur');
-        }
-      };
+      ul.innerHTML = docs.map((d, i) => `
+        <li>
+          <div><strong>${esc(d.titre)}</strong>${d.description ? `<p>${esc(d.description)}</p>` : ''}</div>
+          ${boutonsFichierHtml(i, d.nom)}
+        </li>`).join('');
+      brancherBoutonsFichier(ul, docs, api.documentUrl);
     }
   }
 
-  const ul = document.getElementById('liste-documents');
-  const docs = ul ? await api.listDocuments() : [];
-  if (!ul) {
-    // module « Documents publics » désactivé pour ce GN
-  } else if (!docs.length) {
-    ul.innerHTML = '<li class="vide">Aucun document pour l\'instant.</li>';
-  } else {
-    ul.innerHTML = docs.map((d, i) => `
-      <li>
-        <div><strong>${esc(d.titre)}</strong>${d.description ? `<p>${esc(d.description)}</p>` : ''}</div>
-        ${boutonsFichierHtml(i, d.nom)}
-      </li>`).join('');
-    brancherBoutonsFichier(ul, docs, api.documentUrl);
+  // Inscription : bouton en haut et en bas de la page
+  if (ev.id && ev.statut === 'publie' && compte !== 'Événement passé') {
+    const boutons = [document.getElementById('btn-inscription'), document.getElementById('btn-inscription-bas')];
+    const statut = document.getElementById('hero-statut');
+    const complet = ev.places_max && nb >= ev.places_max;
+    const moiDansGn = session ? (await api.listGns()).find((g) => g.id === ev.id) : null;
+    document.getElementById('cta-bas').hidden = false;
+    boutons[0].hidden = false;
+    if (moiDansGn?.inscrit) {
+      const equipeOrga = !['joueur', 'pnj'].includes(moiDansGn.mon_role);
+      boutons.forEach((b) => {
+        b.textContent = 'Ouvrir mon espace';
+        b.onclick = () => { api.choisirGn(ev.id); location.href = 'espace.html'; };
+      });
+      statut.textContent = equipeOrga ? 'Vous faites partie de l\'équipe.' : 'Vous êtes inscrit à ce GN.';
+      document.getElementById('cta-texte').textContent = equipeOrga ? 'Votre espace orga vous attend.' : 'Votre personnage vous attend.';
+    } else {
+      const libelle = complet && !recrutePnj(ev) ? 'Rejoindre la liste d\'attente' : 'S\'inscrire';
+      statut.textContent = complet
+        ? (recrutePnj(ev) ? 'Complet côté joueurs : liste d\'attente, ou venez comme PNJ.' : 'Complet : les inscriptions passent en liste d\'attente.')
+        : (ev.inscription_mode === 'invitation' ? 'Inscription sur invitation.' : '');
+      boutons.forEach((b) => {
+        b.textContent = libelle;
+        b.onclick = async () => {
+          const choix = await demanderInscription(api, ev);
+          if (!choix) return;
+          if (!session) {
+            // l'inscription se termine après la connexion ou la création du compte
+            localStorage.setItem('forge-inscrire', JSON.stringify({ id: ev.id, ...choix }));
+            api.choisirGn(ev.id);
+            location.href = `connexion.html?inscription=${encodeURIComponent(ev.nom)}`;
+            return;
+          }
+          try {
+            await api.rejoindreGn(ev.id, choix);
+            api.choisirGn(ev.id);
+            location.href = 'espace.html#inscription';
+          } catch (e) {
+            toast(e.message, 'erreur');
+          }
+        };
+      });
+    }
   }
+  // arrivée directe sur une ancre (#equipe…) une fois la page remplie
+  if (location.hash) document.querySelector(location.hash)?.scrollIntoView();
 } catch (e) {
   console.error(e);
   toast('Impossible de charger le site : ' + e.message, 'erreur');
