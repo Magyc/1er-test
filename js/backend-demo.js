@@ -1,7 +1,7 @@
 // MODE DÉMO : fausses données enregistrées dans le navigateur (localStorage).
 // Sert à essayer le site sans rien configurer. Rien n'est envoyé sur Internet.
 
-const CLE_DB = 'gn-demo-db-v5';
+const CLE_DB = 'gn-demo-db-v6';
 const CLE_SESSION = 'gn-demo-session';
 const TAILLE_MAX = 1.5 * 1024 * 1024; // le navigateur a peu de place en démo
 
@@ -72,7 +72,7 @@ function donneesDeDepart() {
       { id: mj, email: 'mj@demo.fr', role: 'mj', prenom: 'Léa', nom: 'Dumas', created_at: maintenant() },
       {
         id: alice, email: 'alice@demo.fr', role: 'joueur', prenom: 'Alice', nom: 'Martin',
-        date_naissance: '1995-04-12', telephone: '06 12 34 56 78', urgence_nom: 'Paul Martin (frère)',
+        date_naissance: '1995-04-12', telephone: '06 12 34 56 78', discord: 'iris_vss', urgence_nom: 'Paul Martin (frère)',
         urgence_telephone: '06 98 76 54 32', regime: 'Végétarien', sante: '', remarques: '', created_at: maintenant(),
         inscription_valide_le: maintenant(), inscription_valide_par: mjplus,
       },
@@ -116,6 +116,20 @@ function donneesDeDepart() {
         nom: 'chronologie.txt', auteur: 'Morgane Jardin', created_at: maintenant(),
         url: fichierTexte('Origine des Chronophages\n\n(Fichier d\'exemple du mode démo.)'),
       },
+    ],
+    taches: [
+      { id: 'tache-1', ordre: 1, titre: 'Compléter mon profil', verification: 'profil_complet', description: 'Nom, téléphone, contact d\'urgence…', echeance: dansNJours(14) },
+      { id: 'tache-2', ordre: 2, titre: 'Faire valider mon inscription', verification: 'inscription_validee', description: 'Un MJ+ vérifie vos informations.', echeance: dansNJours(21) },
+      { id: 'tache-3', ordre: 3, titre: 'Créer ma fiche et l\'envoyer aux MJ', verification: 'fiche_envoyee', description: 'Choisissez vos compétences puis cliquez sur « Envoyer aux MJ ».', echeance: dansNJours(5) },
+      { id: 'tache-4', ordre: 4, titre: 'Obtenir la validation de ma fiche', verification: 'fiche_validee', description: 'Votre MJ référent puis un MJ+ valident la fiche.', echeance: dansNJours(45) },
+      { id: 'tache-5', ordre: 5, titre: 'Recevoir mon BG', verification: 'bg_recu', description: 'Les MJ le déposent dans « Mon BG ».', echeance: dansNJours(75) },
+      { id: 'tache-6', ordre: 6, titre: 'Apporter mon ancre temporelle', verification: 'manuelle', description: 'Préparez l\'objet réel qui représente votre ancre et prévoyez de le protéger.', echeance: dansNJours(110) },
+    ],
+    taches_faites: [],
+    equipe: [
+      { id: 'eq-1', ordre: 1, nom: 'Morgane Jardin', role_orga: 'Coordination générale', bio: 'Organise des GN depuis dix ans. Garde le planning et la boussole du projet.', photo_url: null },
+      { id: 'eq-2', ordre: 2, nom: 'Théo Brunel', role_orga: 'Scénario et lore', bio: 'Écrit la trame des Chronophages et la vérité sur leur origine… que vous ne connaîtrez pas tout de suite.', photo_url: null },
+      { id: 'eq-3', ordre: 3, nom: 'Léa Dumas', role_orga: 'Suivi des joueurs', bio: 'MJ référente : votre interlocutrice pour votre personnage et votre BG.', photo_url: null },
     ],
     referents: [
       { joueur_id: alice, mj_id: mj },
@@ -201,7 +215,7 @@ export function create() {
     obj[`valide_${type}_par`] = oui ? moi().id : null;
   };
   const bgVisible = (b) => peutGerer(b.joueur_id) || (b.joueur_id === moi()?.id && b.valide_referent_le && b.valide_mjplus_le);
-  const PERSONNEL = ['email', 'date_naissance', 'telephone', 'urgence_nom', 'urgence_telephone', 'regime', 'sante', 'remarques', 'inscription_valide_le', 'inscription_valide_par'];
+  const PERSONNEL = ['email', 'date_naissance', 'telephone', 'discord', 'urgence_nom', 'urgence_telephone', 'regime', 'sante', 'remarques', 'inscription_valide_le', 'inscription_valide_par'];
   // Comme dans la vraie base : un MJ classique ne voit pas les infos personnelles des autres
   const filtrer = (p) => {
     if (!p) return p;
@@ -526,6 +540,56 @@ export function create() {
     async mjFichierUrl(item) {
       exigerMj();
       return item.url;
+    },
+
+    // ----- Tâches des joueurs -----
+    async listTaches() {
+      return copie(lireDb().taches || []).sort((a, b) => a.ordre - b.ordre);
+    },
+    async saveTache(d) {
+      exigerMjPlus();
+      const db = lireDb();
+      if (d.id) Object.assign(db.taches.find((t) => t.id === d.id), d);
+      else db.taches.push({ ...d, id: id() });
+      ecrireDb(db);
+    },
+    async deleteTache(tid) {
+      exigerMjPlus();
+      const db = lireDb();
+      db.taches = db.taches.filter((t) => t.id !== tid);
+      db.taches_faites = (db.taches_faites || []).filter((f) => f.tache_id !== tid);
+      ecrireDb(db);
+    },
+    async listTachesFaites() {
+      return copie(lireDb().taches_faites || []).filter((f) => f.joueur_id === moi()?.id || peutGerer(f.joueur_id));
+    },
+    async cocherTache(tacheId, joueurId, oui) {
+      if (joueurId !== moi()?.id) exigerGerer(joueurId);
+      const db = lireDb();
+      db.taches_faites = (db.taches_faites || []).filter((f) => !(f.tache_id === tacheId && f.joueur_id === joueurId));
+      if (oui) db.taches_faites.push({ tache_id: tacheId, joueur_id: joueurId, fait_le: maintenant() });
+      ecrireDb(db);
+    },
+
+    // ----- Équipe orga -----
+    async listEquipe() {
+      return copie(lireDb().equipe || []).sort((a, b) => a.ordre - b.ordre || a.nom.localeCompare(b.nom));
+    },
+    async saveEquipe(d, photo) {
+      exigerMjPlus();
+      const champs = { ...d };
+      if (photo) champs.photo_url = await lireFichier(photo);
+      const db = lireDb();
+      db.equipe ||= [];
+      if (champs.id) Object.assign(db.equipe.find((m) => m.id === champs.id), champs);
+      else db.equipe.push({ ...champs, id: id() });
+      ecrireDb(db);
+    },
+    async deleteEquipe(item) {
+      exigerMjPlus();
+      const db = lireDb();
+      db.equipe = db.equipe.filter((m) => m.id !== item.id);
+      ecrireDb(db);
     },
 
     // ----- Documents publics -----

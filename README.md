@@ -6,8 +6,10 @@ Site web du GN : présentation publique, espace joueurs et espace MJ.
 
 **Page publique** (`index.html`) : présentation du jeu, date et lieu, compte à rebours, infos pratiques, documents de jeu à télécharger. Tout ce contenu se modifie depuis l'espace MJ, sans toucher au code.
 
+**Page « L'équipe »** (`equipe.html`) : présentation publique de l'équipe orga (photo, rôle, présentation), gérée par les MJ+.
+
 **Espace joueur** (`espace.html`, après connexion) :
-- date de l'événement et liste « à faire » ;
+- date de l'événement et **liste de tâches** avec échéances et compte à rebours (certaines se cochent toutes seules, d'autres sont cochées par le joueur) ;
 - communications des MJ ;
 - profil (nom, prénom, téléphone, contact d'urgence, régime, infos médicales…) ;
 - fiche de personnage (concept, ancre temporelle, histoire) et **choix des compétences** avec un budget de points (10 par défaut), puis envoi aux MJ ;
@@ -44,6 +46,8 @@ Ces règles sont appliquées par la base de données elle-même (Supabase), pas 
 - fiche joueur : modifier le profil (MJ+), valider le personnage et laisser un message, déposer le BG, **fiche secrète** invisible du joueur (années de vie, traits secrets, notes) ;
 - **page Administration** (admin) : tous les comptes avec rôle, date d'inscription, dernière connexion, email confirmé ou non ; changer un rôle, envoyer un lien de mot de passe, supprimer un compte, exporter la liste ;
 - annonces aux joueurs ;
+- **tâches des joueurs** (MJ+) : créer, modifier, dater les tâches et voir qui ne les a pas encore faites ;
+- **équipe orga** (MJ+) : gérer la page publique de l'équipe ;
 - **espace MJ privé** pour stocker les documents de travail (BG, lore, logistique, scénario, règles…) ;
 - documents publics du site ;
 - réglages de l'événement et des textes de la page d'accueil.
@@ -86,6 +90,7 @@ Dans le dépôt GitHub : **Settings > Pages > Source : Deploy from a branch**, b
 | Fichier | Rôle |
 |---|---|
 | `index.html`, `js/site.js` | Page publique |
+| `equipe.html`, `js/equipe.js` | Page publique de l'équipe orga |
 | `connexion.html`, `js/connexion.js` | Connexion, inscription, mot de passe oublié |
 | `espace.html`, `js/espace.js` | Espace joueur et espace MJ |
 | `js/ui.js` | Outils partagés (champs du profil, dates, messages) |

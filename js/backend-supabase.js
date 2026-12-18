@@ -23,7 +23,7 @@ function nomDeFichierSur(nom) {
 }
 
 const CHAMPS_PUBLICS = ['prenom', 'nom', 'role'];
-const CHAMPS_PERSO = ['date_naissance', 'telephone', 'urgence_nom', 'urgence_telephone', 'regime', 'sante', 'remarques'];
+const CHAMPS_PERSO = ['date_naissance', 'telephone', 'discord', 'urgence_nom', 'urgence_telephone', 'regime', 'sante', 'remarques'];
 
 function choisir(d, cles) {
   const r = {};
@@ -244,6 +244,47 @@ export async function create(url, key) {
     async mjFichierUrl(item, telecharger = true) {
       const data = check(await sb.storage.from('mj').createSignedUrl(item.chemin, 3600, telecharger ? { download: item.nom } : undefined));
       return data.signedUrl;
+    },
+
+    // ----- Tâches des joueurs -----
+    async listTaches() {
+      return check(await sb.from('taches').select('*').order('ordre').order('created_at'));
+    },
+    async saveTache(d) {
+      const { id, ...champs } = d;
+      if (id) check(await sb.from('taches').update(champs).eq('id', id));
+      else check(await sb.from('taches').insert(champs));
+    },
+    async deleteTache(id) {
+      check(await sb.from('taches').delete().eq('id', id));
+    },
+    async listTachesFaites() {
+      return check(await sb.from('taches_faites').select('*'));
+    },
+    async cocherTache(tacheId, joueurId, oui) {
+      if (oui) check(await sb.from('taches_faites').upsert({ tache_id: tacheId, joueur_id: joueurId }, { onConflict: 'tache_id,joueur_id' }));
+      else check(await sb.from('taches_faites').delete().eq('tache_id', tacheId).eq('joueur_id', joueurId));
+    },
+
+    // ----- Équipe orga -----
+    async listEquipe() {
+      const membres = check(await sb.from('equipe').select('*').order('ordre').order('nom'));
+      return membres.map((m) => ({
+        ...m, photo_url: m.photo_chemin ? sb.storage.from('documents').getPublicUrl(m.photo_chemin).data.publicUrl : null,
+      }));
+    },
+    async saveEquipe(d, photo) {
+      const { id, photo_url, ...champs } = d;
+      if (photo) {
+        champs.photo_chemin = `equipe/${Date.now()}-${nomDeFichierSur(photo.name)}`;
+        check(await sb.storage.from('documents').upload(champs.photo_chemin, photo));
+      }
+      if (id) check(await sb.from('equipe').update(champs).eq('id', id));
+      else check(await sb.from('equipe').insert(champs));
+    },
+    async deleteEquipe(item) {
+      if (item.photo_chemin) await sb.storage.from('documents').remove([item.photo_chemin]);
+      check(await sb.from('equipe').delete().eq('id', item.id));
     },
 
     // ----- Documents publics -----

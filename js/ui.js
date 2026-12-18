@@ -116,6 +116,7 @@ export const CHAMPS_PROFIL = [
   { k: 'nom', l: 'Nom', req: true },
   { k: 'date_naissance', l: 'Date de naissance', type: 'date', req: true },
   { k: 'telephone', l: 'Téléphone', type: 'tel', req: true },
+  { k: 'discord', l: 'Pseudo Discord', aide: 'Pour vous retrouver sur le Discord du GN.' },
   { k: 'urgence_nom', l: 'Contact d\'urgence (nom et lien)', req: true, aide: 'Ex. : Marie Dupont (mère)' },
   { k: 'urgence_telephone', l: 'Téléphone du contact d\'urgence', type: 'tel', req: true },
   { k: 'regime', l: 'Régime alimentaire', type: 'select', options: ['Aucun', 'Végétarien', 'Végétalien', 'Sans gluten', 'Sans porc', 'Autre (préciser dans les remarques)'] },
@@ -303,4 +304,12 @@ export const niveauRole = (role) => NIVEAUX[role] ?? 0;
 export function badgeRole(role) {
   if (!role || role === 'joueur') return '';
   return `<span class="badge badge-mj">${esc(ROLES[role] || role)}</span>`;
+}
+
+// Carte d'un membre de l'équipe orga (page publique et espace MJ)
+export function carteMembreHtml(m) {
+  const initiales = m.nom.split(/\s+/).map((x) => x[0] || '').join('').slice(0, 2).toUpperCase();
+  return `<div class="membre-photo">${m.photo_url ? `<img src="${esc(m.photo_url)}" alt="">` : `<span>${esc(initiales)}</span>`}</div>
+    <h3>${esc(m.nom)}</h3>${m.role_orga ? `<p class="membre-role">${esc(m.role_orga)}</p>` : ''}
+    ${m.bio ? `<p class="membre-bio">${esc(m.bio)}</p>` : ''}`;
 }

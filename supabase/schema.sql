@@ -41,6 +41,7 @@ create table if not exists public.coordonnees (
   updated_at timestamptz not null default now()
 );
 
+alter table public.coordonnees add column if not exists discord text;
 alter table public.coordonnees add column if not exists valide_par uuid references public.profiles(id) on delete set null;
 alter table public.coordonnees add column if not exists valide_le timestamptz;
 
@@ -148,9 +149,9 @@ begin
     new.email := old.email;
     if not public.is_mjplus() then
       -- seul un MJ+ valide une inscription ; toute modification par le joueur la remet en attente
-      if (new.date_naissance, new.telephone, new.urgence_nom, new.urgence_telephone, new.regime, new.sante, new.remarques)
+      if (new.date_naissance, new.telephone, new.urgence_nom, new.urgence_telephone, new.regime, new.sante, new.remarques, new.discord)
          is distinct from
-         (old.date_naissance, old.telephone, old.urgence_nom, old.urgence_telephone, old.regime, old.sante, old.remarques) then
+         (old.date_naissance, old.telephone, old.urgence_nom, old.urgence_telephone, old.regime, old.sante, old.remarques, old.discord) then
         new.valide_par := null;
         new.valide_le := null;
       else
@@ -620,6 +621,78 @@ create policy "fichiers mj: ajout" on storage.objects
   for insert with check (bucket_id = 'mj' and public.is_staff());
 create policy "fichiers mj: suppression MJ+" on storage.objects
   for delete using (bucket_id = 'mj' and public.is_mjplus());
+
+-- ---------- Tâches des joueurs (gérées par les MJ+) ----------
+-- verification : comment savoir si c'est fait
+--   profil_complet, inscription_validee, fiche_envoyee, fiche_validee, bg_recu : automatique
+--   manuelle : le joueur coche lui-même
+create table if not exists public.taches (
+  id uuid primary key default gen_random_uuid(),
+  titre text not null,
+  description text,
+  verification text not null default 'manuelle'
+    check (verification in ('manuelle', 'profil_complet', 'inscription_validee', 'fiche_envoyee', 'fiche_validee', 'bg_recu')),
+  echeance date,
+  ordre int not null default 0,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.taches_faites (
+  tache_id uuid not null references public.taches(id) on delete cascade,
+  joueur_id uuid not null references public.profiles(id) on delete cascade,
+  fait_le timestamptz not null default now(),
+  primary key (tache_id, joueur_id)
+);
+
+alter table public.taches enable row level security;
+alter table public.taches_faites enable row level security;
+
+drop policy if exists "taches: lecture" on public.taches;
+drop policy if exists "taches: gestion MJ+" on public.taches;
+create policy "taches: lecture" on public.taches for select to authenticated using (true);
+create policy "taches: gestion MJ+" on public.taches
+  for all using (public.is_mjplus()) with check (public.is_mjplus());
+
+drop policy if exists "taches faites: lecture" on public.taches_faites;
+drop policy if exists "taches faites: cocher" on public.taches_faites;
+drop policy if exists "taches faites: décocher" on public.taches_faites;
+create policy "taches faites: lecture" on public.taches_faites
+  for select using (joueur_id = auth.uid() or public.peut_gerer(joueur_id));
+create policy "taches faites: cocher" on public.taches_faites
+  for insert with check (joueur_id = auth.uid() or public.peut_gerer(joueur_id));
+create policy "taches faites: décocher" on public.taches_faites
+  for delete using (joueur_id = auth.uid() or public.peut_gerer(joueur_id));
+
+do $$
+begin
+  if not exists (select 1 from public.taches) then
+    insert into public.taches (ordre, titre, verification, description) values
+      (1, 'Compléter mon profil', 'profil_complet', 'Nom, téléphone, contact d''urgence…'),
+      (2, 'Faire valider mon inscription', 'inscription_validee', 'Un MJ+ vérifie vos informations.'),
+      (3, 'Créer ma fiche et l''envoyer aux MJ', 'fiche_envoyee', 'Choisissez vos compétences puis cliquez sur « Envoyer aux MJ ».'),
+      (4, 'Obtenir la validation de ma fiche', 'fiche_validee', 'Votre MJ référent puis un MJ+ valident la fiche.'),
+      (5, 'Recevoir mon BG', 'bg_recu', 'Les MJ le déposent dans « Mon BG ».');
+  end if;
+end $$;
+
+-- ---------- Équipe orga (page publique) ----------
+create table if not exists public.equipe (
+  id uuid primary key default gen_random_uuid(),
+  nom text not null,
+  role_orga text,
+  bio text,
+  photo_chemin text,
+  ordre int not null default 0,
+  created_at timestamptz not null default now()
+);
+
+alter table public.equipe enable row level security;
+
+drop policy if exists "equipe: lecture publique" on public.equipe;
+drop policy if exists "equipe: gestion MJ+" on public.equipe;
+create policy "equipe: lecture publique" on public.equipe for select using (true);
+create policy "equipe: gestion MJ+" on public.equipe
+  for all using (public.is_mjplus()) with check (public.is_mjplus());
 
 -- ---------- Outils administrateur ----------
 -- Liste des comptes avec email, confirmation et dernière connexion

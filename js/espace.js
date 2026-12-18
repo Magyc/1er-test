@@ -1,10 +1,10 @@
 // Espace connecté : joueurs et MJ.
-import { getApi } from './api.js?v=6';
+import { getApi } from './api.js?v=7';
 import {
-  esc, fmtDateCourte, datesEvenement, compteARebours, texteEnParagraphes, toast, action,
+  esc, fmtDateCourte, datesEvenement, compteARebours, joursAvant, texteEnParagraphes, toast, action,
   lireFormulaire, bandeauDemo, champsProfilHtml, profilComplet, nomComplet,
-  badgeStatut, STATUTS_PERSO, age, boutonsFichierHtml, brancherBoutonsFichier, ROLES, niveauRole, badgeRole,
-} from './ui.js?v=6';
+  badgeStatut, STATUTS_PERSO, age, boutonsFichierHtml, brancherBoutonsFichier, ROLES, niveauRole, badgeRole, carteMembreHtml,
+} from './ui.js?v=7';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -48,6 +48,8 @@ const MENU_MJ = [
   ['competences', 'Compétences', 1],
   ['fichiers-mj', 'Espace MJ', 1],
   ['documents', 'Documents publics', 1],
+  ['taches', 'Tâches des joueurs', 2],
+  ['equipe', 'Équipe orga', 2],
   ['evenement', 'Événement & site', 2],
   ['admin', 'Administration', 3],
   ['profil', 'Mon profil', 1],
@@ -67,8 +69,10 @@ const VUES = {
   evenement: vueEvenement,
   admin: vueAdmin,
   competences: vueCompetences,
+  taches: vueTaches,
+  equipe: vueEquipe,
 };
-const NIVEAU_VUE = { competences: 1, joueurs: 1, joueur: 1, annonces: 1, 'fichiers-mj': 1, documents: 1, evenement: 2, admin: 3 };
+const NIVEAU_VUE = { taches: 2, equipe: 2, competences: 1, joueurs: 1, joueur: 1, annonces: 1, 'fichiers-mj': 1, documents: 1, evenement: 2, admin: 3 };
 
 function dessinerMenu(courante) {
   const items = estMj() ? MENU_MJ.filter(([, , n]) => niveau() >= n) : MENU_JOUEUR;
@@ -108,17 +112,54 @@ async function rafraichirSession() {
 // ---------------------------------------------------------------------
 //  Vues joueur
 // ---------------------------------------------------------------------
+// ---------------------------------------------------------------------
+//  Tâches des joueurs
+// ---------------------------------------------------------------------
+const VERIFICATIONS = {
+  manuelle: ['Le joueur coche lui-même', null],
+  profil_complet: ['Automatique : profil complet', '#profil'],
+  inscription_validee: ['Automatique : inscription validée par un MJ+', '#profil'],
+  fiche_envoyee: ['Automatique : fiche envoyée aux MJ', '#personnage'],
+  fiche_validee: ['Automatique : fiche PJ validée', '#personnage'],
+  bg_recu: ['Automatique : BG reçu (validé)', '#bg'],
+};
+
+// ctx : { profil, perso, nbBg, faites (Set des tâches cochées) }
+function tacheFaite(t, ctx) {
+  switch (t.verification) {
+    case 'profil_complet': return profilComplet(ctx.profil);
+    case 'inscription_validee': return !!ctx.profil?.inscription_valide_le;
+    case 'fiche_envoyee': return !!ctx.perso && ctx.perso.statut !== 'brouillon';
+    case 'fiche_validee': return ctx.perso?.statut === 'valide';
+    case 'bg_recu': return ctx.nbBg > 0;
+    default: return ctx.faites.has(t.id);
+  }
+}
+
+function echeanceHtml(date, fait) {
+  if (!date) return '';
+  const j = joursAvant(date);
+  const quand = `avant le ${fmtDateCourte(date + 'T12:00:00')}`;
+  if (fait) return `<span class="echeance">${esc(quand)}</span>`;
+  let classe = 'echeance';
+  let txt = `J-${j}`;
+  if (j < 0) { classe += ' depassee'; txt = `En retard de ${-j} jour${j < -1 ? 's' : ''}`; }
+  else if (j === 0) { classe += ' proche'; txt = 'Aujourd\'hui !'; }
+  else if (j <= 7) classe += ' proche';
+  return `<span class="${classe}">${esc(txt)}</span> <span class="echeance">${esc(quand)}</span>`;
+}
+
 async function vueAccueilJoueur() {
-  const [ev, annonces, perso, bgs, refs] = await Promise.all([
+  const [ev, annonces, perso, bgs, refs, taches, faites] = await Promise.all([
     api.getEvent(), api.listAnnonces(), api.getPersonnage(moi().id), api.listBg(moi().id), mesReferents(),
+    api.listTaches(), api.listTachesFaites(),
   ]);
-  const aFaire = [
-    [profilComplet(moi()), 'Compléter mon profil', '#profil'],
-    [!!moi().inscription_valide_le, 'Faire valider mon inscription (par un MJ+)', '#profil'],
-    [perso && perso.statut !== 'brouillon', 'Créer ma fiche de perso, choisir mes compétences et l\'envoyer aux MJ', '#personnage'],
-    [perso?.statut === 'valide', 'Faire valider ma fiche (MJ référent puis MJ+)', '#personnage'],
-    [bgs.length > 0, 'Recevoir mon BG (après validation par les MJ)', '#bg'],
-  ];
+  const ctx = {
+    profil: moi(), perso, nbBg: bgs.length,
+    faites: new Set(faites.filter((f) => f.joueur_id === moi().id).map((f) => f.tache_id)),
+  };
+  const liste = taches.map((t) => ({ ...t, fait: tacheFaite(t, ctx) }));
+  const reste = liste.filter((t) => !t.fait).length;
   vue.innerHTML = `
     <h1>Bonjour ${esc(moi().prenom || '')} !</h1>
     <section class="carte carte-evenement">
@@ -129,15 +170,29 @@ async function vueAccueilJoueur() {
     </section>
     <p>Vos MJ référents : ${nomsReferents(refs)}</p>
     <section class="carte">
-      <h2>À faire</h2>
-      <ul class="a-faire">
-        ${aFaire.map(([fait, texte, lien]) => `<li class="${fait ? 'fait' : ''}"><a href="${lien}">${fait ? '✔' : '○'} ${esc(texte)}</a></li>`).join('')}
-      </ul>
+      <h2>À faire ${reste ? `<span class="compteur">${reste}</span>` : '<span class="badge badge-valide">Tout est fait ✔</span>'}</h2>
+      <ul class="taches">${liste.map((t) => {
+    const lien = VERIFICATIONS[t.verification]?.[1];
+    const coche = t.verification === 'manuelle'
+      ? `<input type="checkbox" data-tache="${esc(t.id)}"${t.fait ? ' checked' : ''} aria-label="Marquer « ${esc(t.titre)} » comme fait">`
+      : `<span class="coche" aria-hidden="true">${t.fait ? '✔' : '○'}</span>`;
+    return `<li class="${t.fait ? 'fait' : ''}">
+        ${coche}
+        <div><strong>${lien && !t.fait ? `<a href="${lien}">${esc(t.titre)}</a>` : esc(t.titre)}</strong> ${echeanceHtml(t.echeance, t.fait)}
+          ${t.description ? `<p>${esc(t.description)}</p>` : ''}</div>
+      </li>`;
+  }).join('') || '<li class="vide">Rien à faire pour l\'instant.</li>'}</ul>
     </section>
     <section>
       <h2>Communications des MJ</h2>
       ${listeAnnoncesHtml(annonces, false)}
     </section>`;
+  vue.querySelectorAll('[data-tache]').forEach((c) => {
+    c.onchange = () => action(c, async () => {
+      await api.cocherTache(c.dataset.tache, moi().id, c.checked);
+      await vueAccueilJoueur();
+    }, c.checked ? 'Bravo, une tâche de moins !' : 'Tâche décochée.');
+  });
 }
 
 function listeAnnoncesHtml(annonces, supprimable) {
@@ -338,6 +393,7 @@ async function chargerTout() {
       perso: persos.find((x) => x.joueur_id === p.id) || null,
       nbBg: mesBg.length,
       bgAValider: mesBg.filter((b) => !(b.valide_referent_le && b.valide_mjplus_le)).length,
+      nbBgValides: mesBg.filter((b) => b.valide_referent_le && b.valide_mjplus_le).length,
       secret: secrets.find((x) => x.joueur_id === p.id) || null,
       referents: refs,
       jeSuisReferent: refs.some((o) => o.id === moi().id),
@@ -485,7 +541,7 @@ async function vueJoueurs() {
     tbody.innerHTML = liste.length ? liste.map((j) => `
       <tr>
         <td><a href="#joueur/${encodeURIComponent(j.id)}">${esc(nomComplet(j))}</a></td>
-        ${plus ? `<td>${esc(j.email)}<br><small>${esc(j.telephone || '')}</small></td>
+        ${plus ? `<td>${esc(j.email)}<br><small>${esc(j.telephone || '')}${j.discord ? ` · Discord : ${esc(j.discord)}` : ''}</small></td>
         <td>${j.inscription_valide_le ? '<span class="badge badge-valide">Validée</span>'
     : profilComplet(j) ? '<span class="badge badge-soumis">À valider</span>' : '<span class="badge badge-brouillon">Incomplète</span>'}</td>` : ''}
         <td>${j.referents.length ? j.referents.map((o) => esc(nomComplet(o))).join('<br>') : '<span class="vide">—</span>'}</td>
@@ -502,7 +558,7 @@ async function vueJoueurs() {
 
 function exporterCsv(joueurs) {
   const cols = [
-    ['Prénom', (j) => j.prenom], ['Nom', (j) => j.nom], ['Email', (j) => j.email], ['Téléphone', (j) => j.telephone],
+    ['Prénom', (j) => j.prenom], ['Nom', (j) => j.nom], ['Email', (j) => j.email], ['Téléphone', (j) => j.telephone], ['Discord', (j) => j.discord],
     ['Date de naissance', (j) => j.date_naissance], ['Contact urgence', (j) => j.urgence_nom],
     ['Tél. urgence', (j) => j.urgence_telephone], ['Régime', (j) => j.regime], ['Santé', (j) => j.sante],
     ['Remarques', (j) => j.remarques], ['Personnage', (j) => j.perso?.nom], ['Archétype', (j) => j.perso?.archetype], ['Ancre temporelle', (j) => j.perso?.ancre],
@@ -1004,6 +1060,145 @@ async function vueCompetences() {
 }
 
 // ---------------------------------------------------------------------
+//  Gestion des tâches des joueurs (MJ+ et admin)
+// ---------------------------------------------------------------------
+async function vueTaches() {
+  const [taches, faites, { joueurs }] = await Promise.all([api.listTaches(), api.listTachesFaites(), chargerTout()]);
+  const ctxDe = (j) => ({
+    profil: j, perso: j.perso, nbBg: j.nbBgValides,
+    faites: new Set(faites.filter((f) => f.joueur_id === j.id).map((f) => f.tache_id)),
+  });
+  const ctxs = joueurs.map((j) => [j, ctxDe(j)]);
+  const n = joueurs.length;
+
+  vue.innerHTML = `
+    <h1>Tâches des joueurs</h1>
+    <p class="aide">Ces tâches s'affichent sur l'accueil de chaque joueur, avec un compte à rebours jusqu'à l'échéance. Les tâches « automatiques » se cochent toutes seules ; les tâches « manuelles » sont cochées par le joueur.</p>
+    <div class="tableau-conteneur">
+      <table class="tableau">
+        <thead><tr><th>Ordre</th><th>Tâche</th><th>Échéance</th><th>Avancement</th><th></th></tr></thead>
+        <tbody>${taches.map((t) => {
+    const ok = ctxs.filter(([, c]) => tacheFaite(t, c));
+    const pas = ctxs.filter(([, c]) => !tacheFaite(t, c)).map(([j]) => nomComplet(j));
+    const pct = n ? Math.round((ok.length / n) * 100) : 0;
+    return `<tr>
+          <td>${t.ordre}</td>
+          <td><strong>${esc(t.titre)}</strong>${t.description ? `<br><small>${esc(t.description)}</small>` : ''}<br><small class="aide">${esc(VERIFICATIONS[t.verification]?.[0] || '')}</small></td>
+          <td>${t.echeance ? `${esc(fmtDateCourte(t.echeance + 'T12:00:00'))}<br>${echeanceHtml(t.echeance, false).split('</span>')[0]}</span>` : '<span class="vide">—</span>'}</td>
+          <td><span class="barre barre-avancement"><span style="width:${pct}%"></span></span> ${ok.length}/${n}
+            ${pas.length && pas.length <= 8 ? `<br><small title="Pas encore fait">Reste : ${esc(pas.join(', '))}</small>` : ''}</td>
+          <td class="actions-ligne"><button type="button" class="lien" data-modif="${esc(t.id)}">Modifier</button><button type="button" class="lien lien-danger" data-suppr="${esc(t.id)}">Supprimer</button></td>
+        </tr>`;
+  }).join('') || '<tr><td colspan="5" class="vide">Aucune tâche.</td></tr>'}</tbody>
+      </table>
+    </div>
+
+    <section class="carte" id="edition-tache">
+      <h2 id="titre-form-tache">Nouvelle tâche</h2>
+      <form id="form-tache" class="formulaire grille">
+        <input type="hidden" name="tid">
+        <div class="champ pleine"><label for="t-titre">Titre</label><input id="t-titre" name="titre" required placeholder="Ex. : Envoyer l'autorisation parentale"></div>
+        <div class="champ pleine"><label for="t-desc">Description (facultatif)</label><input id="t-desc" name="description"></div>
+        <div class="champ"><label for="t-verif">Comment savoir si c'est fait ?</label>
+          <select id="t-verif" name="verification">${Object.entries(VERIFICATIONS).map(([k, [l]]) => `<option value="${k}">${esc(l)}</option>`).join('')}</select></div>
+        <div class="champ"><label for="t-ech">Échéance (facultatif)</label><input id="t-ech" name="echeance" type="date"></div>
+        <div class="champ"><label for="t-ordre">Ordre d'affichage</label><input id="t-ordre" name="ordre" type="number" value="${(Math.max(0, ...taches.map((t) => t.ordre)) + 1)}"></div>
+        <div class="actions pleine"><button type="button" class="bouton bouton-secondaire" id="annuler-tache" hidden>Annuler</button><button class="bouton" type="submit">Enregistrer la tâche</button></div>
+      </form>
+    </section>`;
+
+  const form = document.getElementById('form-tache');
+  const annuler = document.getElementById('annuler-tache');
+  const titre = document.getElementById('titre-form-tache');
+  annuler.onclick = () => vueTaches();
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const d = lireFormulaire(form);
+    d.ordre = Number(d.ordre || 0);
+    if (d.tid) d.id = d.tid;
+    delete d.tid;
+    action(e.submitter, async () => { await api.saveTache(d); await vueTaches(); }, 'Tâche enregistrée.');
+  };
+  vue.querySelectorAll('[data-modif]').forEach((b) => {
+    b.onclick = () => {
+      const t = taches.find((x) => x.id === b.dataset.modif);
+      form.tid.value = t.id;
+      form.titre.value = t.titre;
+      form.description.value = t.description || '';
+      form.verification.value = t.verification;
+      form.echeance.value = t.echeance || '';
+      form.ordre.value = t.ordre;
+      titre.textContent = `Modifier « ${t.titre} »`;
+      annuler.hidden = false;
+      document.getElementById('edition-tache').scrollIntoView({ behavior: 'smooth' });
+    };
+  });
+  vue.querySelectorAll('[data-suppr]').forEach((b) => {
+    b.onclick = () => {
+      const t = taches.find((x) => x.id === b.dataset.suppr);
+      if (!confirm(`Supprimer la tâche « ${t.titre} » ?`)) return;
+      action(b, async () => { await api.deleteTache(t.id); await vueTaches(); }, 'Tâche supprimée.');
+    };
+  });
+}
+
+// ---------------------------------------------------------------------
+//  Équipe orga (page publique, gérée par les MJ+)
+// ---------------------------------------------------------------------
+async function vueEquipe() {
+  const equipe = await api.listEquipe();
+  vue.innerHTML = `
+    <h1>Équipe orga</h1>
+    <p class="aide">Ces fiches s'affichent sur la page publique <a href="equipe.html" target="_blank">« L'équipe »</a>.</p>
+    <div class="equipe">${equipe.map((m) => `<article class="membre">${carteMembreHtml(m)}
+      <p class="actions-carte"><button type="button" class="lien" data-modif="${esc(m.id)}">Modifier</button>
+      <button type="button" class="lien lien-danger" data-suppr="${esc(m.id)}">Supprimer</button></p></article>`).join('') || '<p class="vide">Personne pour l\'instant.</p>'}</div>
+    <section class="carte" id="edition-membre">
+      <h2 id="titre-form-membre">Ajouter un membre</h2>
+      <form id="form-membre" class="formulaire grille">
+        <input type="hidden" name="mid">
+        <div class="champ"><label for="m-nom">Nom ou pseudo</label><input id="m-nom" name="nom" required></div>
+        <div class="champ"><label for="m-role">Rôle dans l'orga</label><input id="m-role" name="role_orga" placeholder="Ex. : Scénario, logistique, PNJ…"></div>
+        <div class="champ pleine"><label for="m-bio">Présentation</label><textarea id="m-bio" name="bio" rows="3"></textarea></div>
+        <div class="champ"><label for="m-photo">Photo (facultatif)</label><input id="m-photo" name="photo" type="file" accept="image/*"></div>
+        <div class="champ"><label for="m-ordre">Ordre d'affichage</label><input id="m-ordre" name="ordre" type="number" value="${equipe.length + 1}"></div>
+        <div class="actions pleine"><button type="button" class="bouton bouton-secondaire" id="annuler-membre" hidden>Annuler</button><button class="bouton" type="submit">Enregistrer</button></div>
+      </form>
+    </section>`;
+  const form = document.getElementById('form-membre');
+  const annuler = document.getElementById('annuler-membre');
+  annuler.onclick = () => vueEquipe();
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const d = lireFormulaire(form);
+    d.ordre = Number(d.ordre || 0);
+    if (d.mid) d.id = d.mid;
+    delete d.mid;
+    action(e.submitter, async () => { await api.saveEquipe(d, form.photo.files[0]); await vueEquipe(); }, 'Équipe mise à jour.');
+  };
+  vue.querySelectorAll('[data-modif]').forEach((b) => {
+    b.onclick = () => {
+      const m = equipe.find((x) => x.id === b.dataset.modif);
+      form.mid.value = m.id;
+      form.nom.value = m.nom;
+      form.role_orga.value = m.role_orga || '';
+      form.bio.value = m.bio || '';
+      form.ordre.value = m.ordre;
+      document.getElementById('titre-form-membre').textContent = `Modifier « ${m.nom} »`;
+      annuler.hidden = false;
+      document.getElementById('edition-membre').scrollIntoView({ behavior: 'smooth' });
+    };
+  });
+  vue.querySelectorAll('[data-suppr]').forEach((b) => {
+    b.onclick = () => {
+      const m = equipe.find((x) => x.id === b.dataset.suppr);
+      if (!confirm(`Retirer « ${m.nom} » de la page équipe ?`)) return;
+      action(b, async () => { await api.deleteEquipe(m); await vueEquipe(); }, 'Membre retiré.');
+    };
+  });
+}
+
+// ---------------------------------------------------------------------
 //  Administration (admin uniquement)
 // ---------------------------------------------------------------------
 const DROITS = [
@@ -1018,6 +1213,7 @@ const DROITS = [
   ['Supprimer des documents et des BG', false, true, true],
   ['Publier des annonces, modifier la date et le lieu du GN', false, true, true],
   ['Créer archétypes et compétences, régler coûts et points', false, true, true],
+  ['Gérer les tâches des joueurs et la page équipe', false, true, true],
   ['Gérer les comptes (rôles, suppression)', false, false, true],
 ];
 
