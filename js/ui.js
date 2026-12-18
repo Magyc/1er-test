@@ -487,3 +487,53 @@ export async function demanderInscription(api, g) {
     d.showModal();
   });
 }
+
+// ---------------------------------------------------------------------
+//  Champs de la fiche perso, réglables par GN
+// ---------------------------------------------------------------------
+export const TYPES_CHAMP = { texte: 'Texte court', long: 'Texte long', nombre: 'Nombre', choix: 'Liste de choix' };
+export const CHAMPS_DEFAUT = [
+  { cle: 'concept', libelle: 'Concept en une phrase', type: 'texte' },
+  { cle: 'description', libelle: 'Description, histoire, envies de jeu', type: 'long' },
+];
+export const champsFiche = (g) => (Array.isArray(g?.champs_fiche) ? g.champs_fiche : CHAMPS_DEFAUT);
+// valeur d'un champ (les anciennes fiches gardaient concept et description à part)
+export const valeurChamp = (perso, cle) => perso?.champs?.[cle] ?? perso?.[cle] ?? '';
+
+// Formulaire de la fiche : nom, âge, puis les champs du GN.
+// orga : pas de champ obligatoire bloquant (l'orga peut enregistrer une fiche incomplète)
+export function champsPersoHtml(g, perso, { lectureSeule = false, orga = false } = {}) {
+  const dis = lectureSeule ? ' disabled' : '';
+  const req = (oblig) => (oblig && !orga ? ' required' : '');
+  const etoile = (oblig) => (oblig ? ' <span class="requis">*</span>' : '');
+  const champ = (c, i) => {
+    const id = `p-ch-${i}`;
+    const nom = `ch:${c.cle}`;
+    const v = valeurChamp(perso, c.cle);
+    const aide = c.aide ? `<small>${esc(c.aide)}</small>` : '';
+    let input;
+    if (c.type === 'long') input = `<textarea id="${id}" name="${esc(nom)}" rows="6"${req(c.obligatoire)}${dis}>${esc(v)}</textarea>`;
+    else if (c.type === 'choix') {
+      const opts = String(c.options || '').split(',').map((o) => o.trim()).filter(Boolean);
+      input = `<select id="${id}" name="${esc(nom)}"${req(c.obligatoire)}${dis}><option value="">—</option>${opts.map((o) => `<option${o === v ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
+    } else input = `<input id="${id}" name="${esc(nom)}"${c.type === 'nombre' ? ' type="number"' : ''} value="${esc(v)}"${req(c.obligatoire)}${dis}>`;
+    return `<div class="champ${c.type === 'long' ? ' pleine' : ''}"><label for="${id}">${esc(c.libelle)}${etoile(c.obligatoire)}</label>${input}${aide}</div>`;
+  };
+  return `
+    <div class="champ"><label for="p-nom">Nom du personnage${etoile(true)}</label><input id="p-nom" name="nom" value="${esc(perso?.nom)}"${orga ? '' : ' required'}${dis}></div>
+    <div class="champ"><label for="p-age">Âge du personnage</label><input id="p-age" name="age" type="number" min="0" value="${esc(perso?.age ?? '')}"${dis}></div>
+    ${champsFiche(g).map(champ).join('')}`;
+}
+
+// Lit le formulaire de la fiche : les champs du GN vont dans « champs »
+export function donneesPerso(form, persoActuel) {
+  const d = lireFormulaire(form);
+  const champs = { ...(persoActuel?.champs || {}) };
+  Object.keys(d).forEach((k) => {
+    if (k.startsWith('ch:')) { champs[k.slice(3)] = d[k]; delete d[k]; }
+  });
+  d.champs = champs;
+  d.age = d.age == null ? null : Number(d.age);
+  if ('vivant' in d) d.vivant = d.vivant !== 'non';
+  return d;
+}

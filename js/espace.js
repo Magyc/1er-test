@@ -1,11 +1,12 @@
 // Espace connecté : joueurs et ORGA.
-import { getApi } from './api.js?v=22';
+import { getApi } from './api.js?v=23';
 import {
   esc, fmtDateCourte, datesEvenement, compteARebours, joursAvant, texteEnParagraphes, toast, action,
   lireFormulaire, bandeauDemo, champsProfilHtml, profilComplet, nomComplet,
   badgeStatut, STATUTS_PERSO, age, boutonsFichierHtml, brancherBoutonsFichier, ROLES, ROLES_GN, STATUTS_GN, niveauRole, badgeRole, carteMembreHtml, redimensionnerImage, avatarHtml,
   AMBIANCES, MODULES, modulesActifs, appliquerApparence, marqueHtml, estOrgaRole, demanderInscription, textePlaces, tarifsHtml,
-} from './ui.js?v=22';
+  champsPersoHtml, donneesPerso, champsFiche, TYPES_CHAMP,
+} from './ui.js?v=23';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -47,6 +48,7 @@ const MENU_MJ = [
   ['joueurs', 'Joueurs', 1],
   ['annonces', 'Annonces', 1],
   ['competences', 'Compétences', 1],
+  ['fiche', 'Fiche perso', 2],
   ['fichiers-mj', 'Espace ORGA', 1],
   ['documents', 'Documents publics', 1],
   ['taches', 'Tâches des joueurs', 2],
@@ -72,11 +74,12 @@ const VUES = {
   taches: vueTaches,
   equipe: vueEquipe,
   attente: vueListeAttente,
+  fiche: vueConfigFiche,
 };
 // Vues qui dépendent d'un module du GN (désactivable dans « Événement & site »)
 const MODULE_VUE = { competences: 'competences', taches: 'taches', equipe: 'equipe', documents: 'documents', bg: 'bg' };
 const mod = (m) => modulesActifs(gnCourant)[m];
-const NIVEAU_VUE = { attente: 2, taches: 2, equipe: 2, competences: 1, joueurs: 1, joueur: 1, annonces: 1, 'fichiers-mj': 1, documents: 1, evenement: 2 };
+const NIVEAU_VUE = { fiche: 2, attente: 2, taches: 2, equipe: 2, competences: 1, joueurs: 1, joueur: 1, annonces: 1, 'fichiers-mj': 1, documents: 1, evenement: 2 };
 // Pages de la plateforme, hors de tout GN : [vue, libellé, réservé au super admin]
 const MENU_FORGE = [
   ['jeux', 'Mes jeux', false],
@@ -307,14 +310,6 @@ async function vueProfil() {
   }
 }
 
-function champsPersoHtml(perso, lectureSeule) {
-  const dis = lectureSeule ? ' disabled' : '';
-  return `
-    <div class="champ pleine"><label for="p-nom">Nom du personnage</label><input id="p-nom" name="nom" value="${esc(perso?.nom)}" required${dis}></div>
-    <div class="champ pleine"><label for="p-concept">Concept en une phrase</label><input id="p-concept" name="concept" value="${esc(perso?.concept)}"${dis}></div>
-    <div class="champ pleine"><label for="p-desc">Description, histoire, envies de jeu</label><textarea id="p-desc" name="description" rows="8"${dis}>${esc(perso?.description)}</textarea></div>`;
-}
-
 // ---------------------------------------------------------------------
 //  Choix des compétences (fiche perso)
 // ---------------------------------------------------------------------
@@ -414,11 +409,18 @@ async function vuePersonnage() {
     : 'Vous êtes sur la liste d\'attente. Vous pourrez créer votre personnage dès qu\'un ORGA+ vous aura donné une place.'}</div>`;
     return;
   }
-  const [perso, regles, refs] = await Promise.all([api.getPersonnage(moi().id), chargerReglesCompetences(), mesReferents()]);
+  const [perso, regles, refs, precedent] = await Promise.all([
+    api.getPersonnage(moi().id), chargerReglesCompetences(), mesReferents(), api.getPersonnagePrecedent().catch(() => null)]);
   const verrou = verrouillee(perso);
+  // GN « suite » : proposer de reprendre son perso vivant du GN précédent
+  const reprise = !perso && precedent ? (precedent.vivant === false
+    ? `<div class="encart encart-discret">☠ Votre personnage <strong>${esc(precedent.nom)}</strong> est mort dans ${esc(precedent.gn_nom)} : il faudra en créer un nouveau.</div>`
+    : `<div class="encart"><strong>Ce GN fait suite à ${esc(precedent.gn_nom)}.</strong> Vous pouvez reprendre votre personnage <strong>${esc(precedent.nom)}</strong>${precedent.age != null ? ` : il aura ${Number(precedent.age) + Number(precedent.annees_ecoulees || 0)} ans (${precedent.annees_ecoulees || 0} an(s) passé(s) en jeu)` : ''}. Ses compétences seront à choisir à nouveau.
+      <p><button type="button" class="bouton" id="importer">Reprendre ${esc(precedent.nom)}</button> <span class="aide">ou remplissez une nouvelle fiche ci-dessous.</span></p></div>`) : '';
   const archetype = regles.archetypes.find((a) => a.id === perso?.archetype_id);
   vue.innerHTML = `
-    <h1>Ma fiche de personnage</h1>
+    <h1>Ma fiche de personnage ${perso?.vivant === false ? '<span class="badge badge-mort">☠ Mort</span>' : ''}</h1>
+    ${reprise}
     <p>Statut : ${badgeStatut(perso?.statut)} ${perso && perso.statut !== 'brouillon' ? etatValidations(perso) : ''}</p>
     <p>Vos ORGA référents : ${nomsReferents(refs)}</p>
     ${perso?.commentaire_mj ? `<div class="encart"><strong>Message des ORGA :</strong> ${esc(perso.commentaire_mj)}</div>` : ''}
@@ -426,7 +428,7 @@ async function vuePersonnage() {
     : verrou ? '<div class="encart">🔒 Votre fiche est en cours de validation : elle est verrouillée en attendant la seconde validation.</div>' : ''}
     <form id="form-perso" class="formulaire carte">
       <div class="formulaire grille">
-        ${champsPersoHtml(perso, verrou)}
+        ${champsPersoHtml(gnCourant, perso, { lectureSeule: verrou })}
         <div class="champ pleine"><label>Archétype</label>
           <p class="archetype">${archetype ? `<strong>${esc(archetype.nom)}</strong>${archetype.description ? ` · ${esc(archetype.description)}` : ''}` : '<span class="vide">Pas encore attribué par les ORGA.</span>'}</p></div>
       </div>
@@ -435,7 +437,7 @@ async function vuePersonnage() {
         <div id="zone-competences"></div>
       </div>
       ${verrou ? '' : `<div class="actions">
-        <button class="bouton bouton-secondaire" type="submit" data-statut="brouillon">Enregistrer le brouillon</button>
+        <button class="bouton bouton-secondaire" type="submit" data-statut="brouillon" formnovalidate>Enregistrer le brouillon</button>
         <button class="bouton" type="submit" data-statut="soumis">Envoyer aux ORGA</button>
       </div>`}
     </form>`;
@@ -447,10 +449,13 @@ async function vuePersonnage() {
     if (verrou) return;
     const statut = e.submitter?.dataset.statut || 'brouillon';
     action(e.submitter, async () => {
-      await api.savePersonnage(moi().id, { ...lireFormulaire(form), competences: competencesCochees(zone), statut });
+      if (statut === 'brouillon' && !form.nom.value.trim()) throw new Error('Donnez au moins un nom à votre personnage.');
+      await api.savePersonnage(moi().id, { ...donneesPerso(form, perso), competences: competencesCochees(zone), statut });
       await vuePersonnage();
     }, statut === 'soumis' ? 'Fiche envoyée aux ORGA !' : 'Brouillon enregistré.');
   };
+  const imp = document.getElementById('importer');
+  if (imp) imp.onclick = () => action(imp, async () => { await api.importerPerso(); await vuePersonnage(); }, `${precedent.nom} est de retour !`);
 }
 
 async function vueBg() {
@@ -723,7 +728,9 @@ function exporterCsv(joueurs) {
     ['Prénom', (j) => j.prenom], ['Nom', (j) => j.nom], ['Email', (j) => j.email], ['Téléphone', (j) => j.telephone], ['Discord', (j) => j.discord],
     ['Date de naissance', (j) => j.date_naissance], ['Contact urgence', (j) => j.urgence_nom],
     ['Tél. urgence', (j) => j.urgence_telephone], ['Régime', (j) => j.regime], ['Santé', (j) => j.sante],
-    ['Remarques', (j) => j.remarques], ['Personnage', (j) => j.perso?.nom], ['Archétype', (j) => j.perso?.archetype],
+    ['Remarques', (j) => j.remarques], ['Personnage', (j) => j.perso?.nom], ['Âge du perso', (j) => j.perso?.age],
+    ['Vivant', (j) => (j.perso ? (j.perso.vivant === false ? 'non' : 'oui') : '')], ['Archétype', (j) => j.perso?.archetype],
+    ...champsFiche(gnCourant).map((c) => [c.libelle, (j) => j.perso?.champs?.[c.cle] ?? j.perso?.[c.cle]]),
     ['ORGA référents', (j) => j.referents.map(nomComplet).join(', ')], ['Inscription validée', (j) => (j.inscription_valide_le ? 'oui' : 'non')],
     ['Statut perso', (j) => STATUTS_PERSO[j.perso?.statut] || ''], ['Points utilisés', (j) => j.perso?.points ?? ''], ['Note dépassement', (j) => j.secret?.note_points],
     ['BG fournis', (j) => j.nbBg],
@@ -800,7 +807,8 @@ async function vueFicheJoueur(id) {
 
     ${p.role === 'joueur' ? `
     <section class="carte">
-      <h2>Fiche de personnage ${badgeStatut(perso?.statut)}</h2>
+      <h2>Fiche de personnage ${badgeStatut(perso?.statut)} ${perso?.vivant === false ? '<span class="badge badge-mort">☠ Mort</span>' : ''}</h2>
+      ${perso?.importe_de ? '<p class="aide">Personnage repris du GN précédent.</p>' : ''}
       ${perso && perso.statut !== 'brouillon' ? `<div class="bandeau-validation">${etatValidations(perso)}
         <span>${boutonsValidationHtml(perso, jeSuisReferent, 'data-valider-perso')}
         ${verrouillee(perso) ? '<button type="button" class="lien" id="deverrouiller">🔓 Déverrouiller (retire les deux validations)</button>' : ''}</span></div>
@@ -810,7 +818,10 @@ async function vueFicheJoueur(id) {
       ${depasse && mod('competences') ? `<div class="encart encart-erreur">⚠ Dépassement de points : ${total} sur ${regles.budget}.${secret?.note_points ? ` Note : ${esc(secret.note_points)}` : ' Aucune note de justification.'}</div>` : ''}
       <form id="form-perso" class="formulaire">
         <div class="formulaire grille">
-          ${champsPersoHtml(perso, false).replace(' required', '')}
+          ${champsPersoHtml(gnCourant, perso, { orga: true })}
+          <div class="champ"><label for="p-vivant">Le personnage est…</label>
+            <select id="p-vivant" name="vivant"><option value="oui"${perso?.vivant !== false ? ' selected' : ''}>Vivant</option><option value="non"${perso?.vivant === false ? ' selected' : ''}>Mort</option></select>
+            <small>Un perso mort ne pourra pas être repris dans une suite de ce GN.</small></div>
           <div class="champ"><label for="p-arch">Archétype (attribué par les ORGA)</label>
             <select id="p-arch" name="archetype_id"><option value="">— Aucun —</option>
             ${regles.archetypes.map((a) => `<option value="${esc(a.id)}"${perso?.archetype_id === a.id ? ' selected' : ''}>${esc(a.nom)}</option>`).join('')}</select></div>
@@ -912,7 +923,7 @@ async function vueFicheJoueur(id) {
     formPerso.archetype_id.onchange = () => { choisies = new Set(competencesCochees(zone)); dessinerComp(); };
     formPerso.onsubmit = (e) => {
       e.preventDefault();
-      const d = { ...lireFormulaire(formPerso), competences: competencesCochees(zone) };
+      const d = { ...donneesPerso(formPerso, perso), competences: competencesCochees(zone) };
       const t = totalPoints(d, regles.comps);
       const note = document.getElementById('p-note').value.trim();
       if (t > regles.budget && !note) {
@@ -1071,6 +1082,10 @@ async function vueEvenement() {
       <div class="champ"><label for="e-prix-j">Prix joueur</label><input id="e-prix-j" name="prix_joueur" value="${esc(ev.prix_joueur)}" placeholder="Ex. : 60 € (repas compris)"></div>
       <div class="champ"><label for="e-prix-p">Prix PNJ</label><input id="e-prix-p" name="prix_pnj" value="${esc(ev.prix_pnj)}" placeholder="Ex. : 25 €"></div>
       <div class="champ"><label for="e-billet">Lien de la billetterie</label><input id="e-billet" name="billetterie_url" type="url" value="${esc(ev.billetterie_url)}" placeholder="https://…"><small>HelloAsso, Weezevent… Affiché sur la page du GN.</small></div>
+      <div class="champ"><label for="e-suite">Suite de</label>
+        <select id="e-suite" name="suite_de"><option value="">— aucun (nouveau jeu)</option>${gns.filter((g) => g.id !== ev.id).map((g) => `<option value="${esc(g.id)}"${ev.suite_de === g.id ? ' selected' : ''}>${esc(g.nom)}</option>`).join('')}</select>
+        <small>Les joueurs pourront reprendre leur perso vivant de ce GN.</small></div>
+      <div class="champ"><label for="e-annees">Années écoulées en jeu depuis</label><input id="e-annees" name="annees_ecoulees" type="number" min="0" value="${esc(ev.annees_ecoulees ?? 0)}"><small>L'âge des persos repris avance d'autant.</small></div>
       <div class="champ"><label for="e-mode">Mode d'inscription</label>
         <select id="e-mode" name="inscription_mode">
           <option value="directe"${ev.inscription_mode !== 'invitation' ? ' selected' : ''}>Directe : tout le monde s'inscrit, un ORGA+ valide</option>
@@ -1136,6 +1151,7 @@ async function vueEvenement() {
     delete d.code;
     d.places_max = d.places_max ? Number(d.places_max) : null;
     d.places_pnj = d.places_pnj ? Number(d.places_pnj) : null;
+    d.annees_ecoulees = Number(d.annees_ecoulees || 0);
     d.billetterie_url = d.billetterie_url || null;
     if (d.inscription_mode === 'invitation' && codeSaisi.length < 4) {
       toast('Choisissez un code d\'invitation d\'au moins 4 caractères.', 'erreur');
@@ -1381,6 +1397,88 @@ async function vueTaches() {
 //  Équipe orga (page publique, gérée par les ORGA+)
 // ---------------------------------------------------------------------
 // ---------------------------------------------------------------------
+//  Champs de la fiche perso de ce GN (ORGA+)
+// ---------------------------------------------------------------------
+const versCle = (t) => (t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40) || 'champ';
+
+async function vueConfigFiche() {
+  let champs = champsFiche(gnCourant).map((c) => ({ ...c }));
+  const ligne = (c, i) => `
+    <div class="ligne-champ carte" data-i="${i}">
+      <div class="formulaire grille">
+        <div class="champ"><label>Intitulé <span class="requis">*</span></label><input data-k="libelle" value="${esc(c.libelle)}" required></div>
+        <div class="champ"><label>Type</label><select data-k="type">${Object.entries(TYPES_CHAMP).map(([k, l]) => `<option value="${k}"${(c.type || 'texte') === k ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
+        <div class="champ"${c.type === 'choix' ? '' : ' hidden'} data-options><label>Choix possibles</label><input data-k="options" value="${esc(c.options || '')}" placeholder="Séparés par des virgules : Humain, Elfe, Nain"></div>
+        <div class="champ"><label>Aide affichée sous le champ</label><input data-k="aide" value="${esc(c.aide || '')}"></div>
+      </div>
+      <div class="actions-champ">
+        <label class="case"><input type="checkbox" data-k="obligatoire"${c.obligatoire ? ' checked' : ''}> Obligatoire pour envoyer la fiche</label>
+        <span>
+          <button type="button" class="lien" data-monter ${i === 0 ? 'disabled' : ''} title="Monter">↑</button>
+          <button type="button" class="lien" data-descendre ${i === champs.length - 1 ? 'disabled' : ''} title="Descendre">↓</button>
+          <button type="button" class="lien lien-danger" data-retirer>Retirer</button>
+        </span>
+      </div>
+    </div>`;
+  const lire = () => {
+    vue.querySelectorAll('.ligne-champ').forEach((el) => {
+      const c = champs[el.dataset.i];
+      el.querySelectorAll('[data-k]').forEach((x) => { c[x.dataset.k] = x.type === 'checkbox' ? x.checked : x.value.trim(); });
+    });
+  };
+  const dessiner = () => {
+    vue.innerHTML = `
+      <h1>Fiche perso de ${esc(gnCourant.nom)}</h1>
+      <p class="aide">Choisissez les champs que les joueurs remplissent. Le nom et l'âge du personnage sont toujours demandés ; l'archétype et les compétences se règlent dans « Compétences ».
+        Retirer un champ le cache seulement : ce qui a déjà été écrit est gardé.</p>
+      <form id="form-fiche">
+        ${champs.map(ligne).join('') || '<p class="vide">Aucun champ en plus du nom et de l\'âge.</p>'}
+        <div class="actions"><button type="button" class="bouton bouton-secondaire" id="ajouter-champ">+ Ajouter un champ</button>
+          <button type="button" class="bouton bouton-secondaire" id="defaut-champs">Revenir aux champs par défaut</button>
+          <button class="bouton" type="submit">Enregistrer la fiche</button></div>
+      </form>`;
+    vue.querySelectorAll('.ligne-champ').forEach((el) => {
+      const i = Number(el.dataset.i);
+      el.querySelector('[data-k=type]').onchange = (e) => { el.querySelector('[data-options]').hidden = e.target.value !== 'choix'; };
+      el.querySelector('[data-monter]').onclick = () => { lire(); [champs[i - 1], champs[i]] = [champs[i], champs[i - 1]]; dessiner(); };
+      el.querySelector('[data-descendre]').onclick = () => { lire(); [champs[i + 1], champs[i]] = [champs[i], champs[i + 1]]; dessiner(); };
+      el.querySelector('[data-retirer]').onclick = () => { lire(); champs.splice(i, 1); dessiner(); };
+    });
+    document.getElementById('ajouter-champ').onclick = () => { lire(); champs.push({ cle: '', libelle: '', type: 'texte' }); dessiner(); vue.querySelector('.ligne-champ:last-of-type [data-k=libelle]')?.focus(); };
+    document.getElementById('defaut-champs').onclick = () => {
+      if (!confirm('Revenir aux champs par défaut (concept et description) ?')) return;
+      champs = champsFiche(null).map((c) => ({ ...c }));
+      dessiner();
+    };
+    document.getElementById('form-fiche').onsubmit = (e) => {
+      e.preventDefault();
+      lire();
+      // clé stable : gardée pour un champ existant, tirée de l'intitulé pour un nouveau
+      const prises = new Set();
+      const final = champs.map((c) => {
+        let cle = c.cle || versCle(c.libelle);
+        while (prises.has(cle) || ['nom', 'age'].includes(cle)) cle += '_2';
+        prises.add(cle);
+        const r = { cle, libelle: c.libelle, type: c.type || 'texte' };
+        if (r.type === 'choix') r.options = c.options || '';
+        if (c.aide) r.aide = c.aide;
+        if (c.obligatoire) r.obligatoire = true;
+        return r;
+      });
+      if (final.some((c) => c.type === 'choix' && !c.options)) { toast('Indiquez les choix possibles des listes.', 'erreur'); return; }
+      action(e.submitter, async () => {
+        await api.saveEvent({ champs_fiche: final });
+        gnCourant = { ...gnCourant, champs_fiche: final };
+        champs = final.map((c) => ({ ...c }));
+        dessiner();
+      }, 'Fiche perso enregistrée.');
+    };
+  };
+  dessiner();
+}
+
+// ---------------------------------------------------------------------
 //  Liste d'attente (ORGA+) : par ordre d'arrivée
 // ---------------------------------------------------------------------
 async function vueListeAttente() {
@@ -1598,6 +1696,10 @@ async function vueGns(ouvert) {
         <div class="champ"><label for="g-modele">Reprendre les règles de</label>
           <select id="g-modele" name="modele"><option value="">— partir de zéro</option>${tous.map((g) => `<option value="${esc(g.id)}">${esc(g.nom)}</option>`).join('')}</select>
           <small class="aide">Copie le budget de points, les archétypes, les compétences (avec leurs prérequis) et les tâches, sans les joueurs.</small></div>
+        <div class="champ"><label for="g-suite">Suite de (facultatif)</label>
+          <select id="g-suite" name="suite_de"><option value="">— nouveau jeu</option>${tous.map((g) => `<option value="${esc(g.id)}">${esc(g.nom)}</option>`).join('')}</select>
+          <small class="aide">Les joueurs pourront reprendre leur perso vivant de ce GN.</small></div>
+        <div class="champ"><label for="g-annees">Années écoulées en jeu</label><input id="g-annees" name="annees_ecoulees" type="number" min="0" value="0"><small class="aide">L'âge des persos repris avance d'autant.</small></div>
         <div class="champ"><label for="g-resp">ORGA+ responsable</label>
           <select id="g-resp" name="responsable"><option value="">— plus tard</option>${comptes.slice().sort((a, b) => nomComplet(a).localeCompare(nomComplet(b))).map((c) => `<option value="${esc(c.id)}">${esc(nomComplet(c))} (${esc(c.email)})</option>`).join('')}</select></div>
         <div class="actions pleine"><button class="bouton" type="submit">Créer le GN</button></div>
@@ -1615,6 +1717,7 @@ async function vueGns(ouvert) {
     const { modele, responsable, ...champs } = d;
     Object.keys(champs).forEach((k) => { if (champs[k] === '') champs[k] = null; });
     if (champs.places_max) champs.places_max = Number(champs.places_max);
+    champs.annees_ecoulees = Number(champs.annees_ecoulees || 0);
     action(form.querySelector('[type=submit]'), async () => {
       const g = await api.creerGn(champs, modele || null);
       if (responsable) await api.setRoleGn(responsable, 'mjplus', g.id);

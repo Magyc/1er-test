@@ -337,6 +337,20 @@ export async function create(url, key) {
     },
 
     // ----- Personnages -----
+    // Mon perso du GN dont le GN courant est la suite (null s'il n'y en a pas)
+    async getPersonnagePrecedent() {
+      const g = check(await sb.from('gns').select('suite_de, annees_ecoulees').eq('id', G()).single());
+      if (!g.suite_de) return null;
+      const [p, ancienGn] = await Promise.all([
+        sb.from('personnages').select('*').eq('gn_id', g.suite_de).eq('joueur_id', await uid()).maybeSingle(),
+        sb.from('gns').select('nom').eq('id', g.suite_de).maybeSingle(),
+      ]);
+      const perso = check(p);
+      return perso ? { ...perso, gn_nom: check(ancienGn)?.nom || 'le GN précédent', annees_ecoulees: g.annees_ecoulees || 0 } : null;
+    },
+    async importerPerso() {
+      check(await sb.rpc('importer_perso', { g: G() }));
+    },
     async getPersonnage(joueurId) {
       return check(await sb.from('personnages').select('*').eq('gn_id', G()).eq('joueur_id', joueurId).maybeSingle());
     },

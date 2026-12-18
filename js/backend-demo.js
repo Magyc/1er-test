@@ -1,7 +1,7 @@
 // MODE DÉMO : fausses données enregistrées dans le navigateur (localStorage).
 // Sert à essayer le site sans rien configurer. Rien n'est envoyé sur Internet.
 
-const CLE_DB = 'forge-demo-db-v4';
+const CLE_DB = 'forge-demo-db-v5';
 const CLE_GN = 'forge-gn';
 const CLE_SESSION = 'gn-demo-session';
 const TAILLE_MAX = 1.5 * 1024 * 1024; // le navigateur a peu de place en démo
@@ -187,10 +187,16 @@ function autresGn(db) {
       infos_pratiques: 'Camp médiéval, tentes fournies.',
       accent: '#7fb77e', ambiance: 'foret', modules: { taches: false },
       places_pnj: 3, prix_joueur: '45 €', prix_pnj: 'Gratuit', inscription_mode: 'invitation',
+      champs_fiche: [
+        { cle: 'origine', libelle: 'Région d\'origine', type: 'choix', options: 'Arvel, Marches du Nord, Îles de sel' },
+        { cle: 'concept', libelle: 'Concept en une phrase', type: 'texte', obligatoire: true },
+        { cle: 'souvenir', libelle: 'Un souvenir que la brume vous a pris', type: 'long', aide: 'Les ORGA s\'en serviront pour votre BG.' },
+      ],
     },
     {
       id: OPUS2, slug: 'chronophages-2', statut: 'brouillon', nom: 'Chronophages II', sous_titre: 'Projet en préparation',
       points_competences: 10, presentation: 'Brouillon : visible seulement du super admin et de l\'équipe de ce GN.',
+      suite_de: CHRONO, annees_ecoulees: 3,
     },
   );
   db.archetypes.push(
@@ -216,6 +222,8 @@ function autresGn(db) {
     { ...part('demo-j06', 'pnj', true) },
     { ...part('demo-j07', 'joueur'), liste_attente: true, created_at: new Date(Date.now() + 60000).toISOString() },
     { gn_id: OPUS2, user_id: 'demo-mjplus', role: 'mjplus', created_at: maintenant() },
+    { gn_id: OPUS2, user_id: alice, role: 'joueur', created_at: maintenant(), inscription_valide_le: maintenant(), inscription_valide_par: 'demo-mjplus' },
+    { gn_id: OPUS2, user_id: 'demo-bastien', role: 'joueur', created_at: maintenant() },
   );
   db.gn_codes = [{ gn_id: BRUMES, code: 'ARVEL' }];
   db.referents.push(
@@ -299,7 +307,7 @@ function donneesDeBase() {
     ],
     personnages: [
       {
-        id: id(), joueur_id: alice, nom: 'Iris Vasseur', archetype_id: GUIDE,
+        id: id(), joueur_id: alice, nom: 'Iris Vasseur', archetype_id: GUIDE, age: 34,
         concept: 'Ancienne archiviste qui entrevoit des fragments du futur, au prix de ses années.',
         ancre: 'Une montre à gousset arrêtée sur 4 h 17',
         description: 'Iris s\'est réveillée dans le non-temps sans souvenir de son arrivée...',
@@ -307,7 +315,7 @@ function donneesDeBase() {
         valide_referent_le: maintenant(), valide_referent_par: mj, valide_mjplus_le: maintenant(), valide_mjplus_par: mjplus, updated_at: maintenant(),
       },
       {
-        id: id(), joueur_id: bastien, nom: 'Malo Kerbrat', archetype_id: GENEA,
+        id: id(), joueur_id: bastien, nom: 'Malo Kerbrat', archetype_id: GENEA, age: 51, vivant: false,
         concept: 'Reconstitue les lignées pour savoir qui protéger… ou qui effacer.', ancre: 'Un carnet de famille annoté', description: '', competences: [cid('Lecture de lignée'), cid('Premiers secours')], statut: 'soumis', commentaire_mj: null, updated_at: maintenant(),
       },
     ],
@@ -763,6 +771,7 @@ export function create() {
       if (modeleId) {
         const src = db.gns.find((x) => x.id === modeleId);
         g.points_competences = src.points_competences;
+        if (src.champs_fiche) g.champs_fiche = copie(src.champs_fiche);
         const arch = {}, comp = {};
         db.archetypes.filter((a) => a.gn_id === modeleId).forEach((a) => {
           arch[a.id] = id();
@@ -820,6 +829,37 @@ export function create() {
     },
 
     // ----- Personnages -----
+    // Mon perso du GN dont le GN courant est la suite (null s'il n'y en a pas)
+    async getPersonnagePrecedent() {
+      const db = lireDb();
+      const g = db.gns.find((x) => x.id === G());
+      if (!g?.suite_de) return null;
+      const p = db.personnages.find((x) => x.gn_id === g.suite_de && x.joueur_id === moi()?.id);
+      return p ? { ...copie(p), gn_nom: db.gns.find((x) => x.id === g.suite_de)?.nom, annees_ecoulees: g.annees_ecoulees || 0 } : null;
+    },
+    async importerPerso() {
+      const db = lireDb();
+      const g = db.gns.find((x) => x.id === G());
+      const moiId = moi()?.id;
+      if (!g?.suite_de) throw new Error('Ce GN ne fait suite à aucun autre GN.');
+      const ancien = db.personnages.find((x) => x.gn_id === g.suite_de && x.joueur_id === moiId);
+      if (!ancien) throw new Error('Vous n\'aviez pas de personnage dans le GN précédent.');
+      if (ancien.vivant === false) throw new Error('Ce personnage est mort : il ne peut pas être repris.');
+      if (db.personnages.some((x) => duGn(x) && x.joueur_id === moiId)) throw new Error('Vous avez déjà un personnage dans ce GN.');
+      const part = participation(db, moiId);
+      if (part?.role !== 'joueur' || part.liste_attente) throw new Error('Vous pourrez créer votre personnage quand votre inscription de joueur sera sortie de la liste d\'attente.');
+      const archAncien = db.archetypes.find((a) => a.id === ancien.archetype_id);
+      const arch = archAncien && db.archetypes.find((a) => duGn(a) && a.nom.toLowerCase() === archAncien.nom.toLowerCase());
+      const champs = { ...(ancien.champs || {}) };
+      if (ancien.concept && !champs.concept) champs.concept = ancien.concept;
+      if (ancien.description && !champs.description) champs.description = ancien.description;
+      db.personnages.push({
+        id: id(), gn_id: G(), joueur_id: moiId, nom: ancien.nom, champs, vivant: true,
+        age: ancien.age == null ? null : Number(ancien.age) + Number(g.annees_ecoulees || 0),
+        archetype_id: arch?.id || null, importe_de: ancien.id, competences: [], statut: 'brouillon', updated_at: maintenant(),
+      });
+      ecrireDb(db);
+    },
     async getPersonnage(joueurId) {
       if (joueurId !== moi()?.id && !peutGerer(joueurId)) return null;
       return copie(liste('personnages').find((p) => p.joueur_id === joueurId) || null);
@@ -848,6 +888,8 @@ export function create() {
         }
         delete d.commentaire_mj;
         delete d.archetype_id;
+        delete d.vivant;
+        delete d.importe_de;
         const arch = p?.archetype_id || null;
         const choisies = [...new Set(d.competences || [])].map((cid) => comps.find((c) => c.id === cid));
         if (choisies.some((c) => !c || (c.archetype_id && c.archetype_id !== arch))) {

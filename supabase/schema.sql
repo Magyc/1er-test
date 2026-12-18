@@ -40,6 +40,12 @@ create table if not exists public.gns (
   billetterie_url text check (billetterie_url ~ '^https?://'),
   -- directe : tout le monde s'inscrit (validation ORGA+) ; invitation : il faut le code donné par l'orga
   inscription_mode text not null default 'directe' check (inscription_mode in ('directe', 'invitation')),
+  -- champs de la fiche perso propres au GN : [{ cle, libelle, type (texte, long, nombre, choix), options, aide, obligatoire }]
+  -- (vide = champs par défaut : concept, description)
+  champs_fiche jsonb,
+  -- GN qui fait suite à un autre : les persos vivants peuvent être repris, avec les années passées en jeu
+  suite_de uuid references public.gns(id) on delete set null,
+  annees_ecoulees int not null default 0 check (annees_ecoulees >= 0),
   -- apparence : couleur principale (#rrggbb), ambiance (sombre, nuit, foret, braise, brume), images
   accent text check (accent ~ '^#[0-9a-fA-F]{6}$'),
   ambiance text,
@@ -107,6 +113,9 @@ alter table public.gns add column if not exists prix_joueur text;
 alter table public.gns add column if not exists prix_pnj text;
 alter table public.gns add column if not exists billetterie_url text check (billetterie_url ~ '^https?://');
 alter table public.gns add column if not exists inscription_mode text not null default 'directe' check (inscription_mode in ('directe', 'invitation'));
+alter table public.gns add column if not exists champs_fiche jsonb;
+alter table public.gns add column if not exists suite_de uuid references public.gns(id) on delete set null;
+alter table public.gns add column if not exists annees_ecoulees int not null default 0 check (annees_ecoulees >= 0);
 alter table public.participations drop constraint if exists participations_role_check;
 alter table public.participations add constraint participations_role_check check (role in ('joueur', 'pnj', 'mj', 'mjplus'));
 alter table public.participations add column if not exists liste_attente boolean not null default false;
@@ -523,6 +532,16 @@ create table if not exists public.personnages (
   unique (gn_id, joueur_id)
 );
 
+-- Fiche réglable par GN : les valeurs des champs du GN, l'âge et la vie du perso
+alter table public.personnages add column if not exists champs jsonb not null default '{}'::jsonb;
+alter table public.personnages add column if not exists age int check (age >= 0);
+alter table public.personnages add column if not exists vivant boolean not null default true;
+alter table public.personnages add column if not exists importe_de uuid references public.personnages(id) on delete set null;
+-- reprise des anciens champs « concept » et « description » dans les champs du GN
+update public.personnages
+  set champs = jsonb_strip_nulls(jsonb_build_object('concept', concept, 'description', description))
+  where champs = '{}'::jsonb and (concept is not null or description is not null);
+
 -- Contrôle commun aux doubles validations (perso et BG)
 create or replace function public.controle_validations(
   g uuid, joueur uuid,
@@ -584,12 +603,19 @@ begin
         raise exception 'Vous pourrez créer votre personnage quand votre inscription de joueur sera sortie de la liste d''attente';
       end if;
       new.commentaire_mj := null;
-      new.archetype_id := null;
+      new.vivant := true;
+      -- un perso repris d'un GN précédent (fonction importer_perso) garde son archétype
+      if coalesce(current_setting('forge.import', true), '') <> new.joueur_id::text then
+        new.archetype_id := null;
+        new.importe_de := null;
+      end if;
       new.valide_referent_par := null; new.valide_referent_le := null;
       new.valide_mjplus_par := null; new.valide_mjplus_le := null;
     else
       new.commentaire_mj := old.commentaire_mj;
       new.archetype_id := old.archetype_id;
+      new.vivant := old.vivant;
+      new.importe_de := old.importe_de;
       new.valide_referent_par := old.valide_referent_par; new.valide_referent_le := old.valide_referent_le;
       new.valide_mjplus_par := old.valide_mjplus_par; new.valide_mjplus_le := old.valide_mjplus_le;
     end if;
@@ -1046,7 +1072,8 @@ begin
   if source = cible then
     raise exception 'Le GN source et le GN cible sont identiques';
   end if;
-  update public.gns set points_competences = (select points_competences from public.gns where id = source) where id = cible;
+  update public.gns set points_competences = s.points_competences, champs_fiche = s.champs_fiche
+    from (select points_competences, champs_fiche from public.gns where id = source) s where id = cible;
   for a in select * from public.archetypes where gn_id = source loop
     insert into public.archetypes (gn_id, nom, description) values (cible, a.nom, a.description)
       on conflict (gn_id, nom) do update set description = excluded.description
@@ -1066,6 +1093,49 @@ begin
     select cible, titre, description, verification, ordre from public.taches where gn_id = source;
 end;
 $$;
+
+-- Reprise de son perso vivant du GN précédent dans le GN courant (suite) :
+-- l'âge avance des années écoulées en jeu, l'archétype est retrouvé par son nom,
+-- les compétences sont à choisir à nouveau (les règles peuvent avoir changé).
+create or replace function public.importer_perso(g uuid)
+returns uuid
+language plpgsql security definer set search_path = public
+as $$
+declare
+  suite public.gns;
+  ancien public.personnages;
+  arch uuid;
+  nouvel uuid;
+begin
+  select * into suite from public.gns where id = g;
+  if suite.suite_de is null then
+    raise exception 'Ce GN ne fait suite à aucun autre GN';
+  end if;
+  select * into ancien from public.personnages where gn_id = suite.suite_de and joueur_id = auth.uid();
+  if ancien.id is null then
+    raise exception 'Vous n''aviez pas de personnage dans le GN précédent';
+  end if;
+  if not ancien.vivant then
+    raise exception 'Ce personnage est mort : il ne peut pas être repris';
+  end if;
+  if exists (select 1 from public.personnages where gn_id = g and joueur_id = auth.uid()) then
+    raise exception 'Vous avez déjà un personnage dans ce GN';
+  end if;
+  select a.id into arch from public.archetypes a
+    join public.archetypes o on o.id = ancien.archetype_id and lower(o.nom) = lower(a.nom)
+    where a.gn_id = g;
+  perform set_config('forge.import', auth.uid()::text, true);
+  insert into public.personnages (gn_id, joueur_id, nom, champs, age, archetype_id, importe_de, statut, competences)
+    values (g, auth.uid(), ancien.nom, ancien.champs,
+            case when ancien.age is null then null else ancien.age + suite.annees_ecoulees end,
+            arch, ancien.id, 'brouillon', '[]'::jsonb)
+    returning id into nouvel;
+  perform set_config('forge.import', '', true);
+  return nouvel;
+end;
+$$;
+revoke execute on function public.importer_perso(uuid) from public, anon;
+grant execute on function public.importer_perso(uuid) to authenticated;
 
 revoke execute on function public.copier_regles(uuid, uuid) from public, anon;
 grant execute on function public.copier_regles(uuid, uuid) to authenticated;
