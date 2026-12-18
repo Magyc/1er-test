@@ -285,3 +285,18 @@ textarea { resize: vertical; }
 .archetype-carte input[name=nom] { font-weight: 700; }
 .archetype-carte .actions { justify-content: space-between; }
 .encart-ok { background: var(--ok-clair); color: var(--ok); }
+
+/* ---------- Validations et référents ---------- */
+.validations { display: inline-flex; gap: .4rem; flex-wrap: wrap; vertical-align: middle; }
+.validation { font-size: .8rem; padding: .1em .55em; border-radius: 999px; border: 1px solid var(--bordure); color: var(--texte-doux); white-space: nowrap; }
+.validation.faite { border-color: var(--ok); color: var(--ok); background: var(--ok-clair); }
+.bandeau-validation { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; background: var(--fond-champ); border: 1px solid var(--bordure); border-radius: var(--rayon); padding: .7rem 1rem; margin-bottom: .5rem; }
+.bandeau-validation > span { display: flex; gap: .8rem; align-items: center; flex-wrap: wrap; }
+.boutons-validation { display: flex; gap: .8rem; align-items: center; flex-wrap: wrap; margin-top: .4rem !important; }
+.cases { display: flex; flex-wrap: wrap; gap: .6rem 1.4rem; }
+.case { display: flex; align-items: center; gap: .4rem; cursor: pointer; }
+.case input { width: auto; accent-color: var(--accent); }
+.a-traiter { list-style: none; padding: 0; margin: 0; display: grid; gap: .4rem; }
+.a-traiter li strong { color: var(--accent); font-size: 1.15rem; margin-right: .2rem; }
+.a-traiter li.fait { color: var(--texte-doux); }
+.a-traiter li.fait strong { color: var(--ok); }

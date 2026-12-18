@@ -21,14 +21,20 @@ Site web du GN : présentation publique, espace joueurs et espace MJ.
 
 | | MJ | MJ+ | Admin |
 |---|:-:|:-:|:-:|
-| Voir les persos, la fiche secrète, valider un perso | ✔ | ✔ | ✔ |
-| Attribuer un archétype, valider et verrouiller une fiche PJ | ✔ | ✔ | ✔ |
-| Créer archétypes et compétences, régler coûts et points | — | ✔ | ✔ |
-| Ajouter des BG et des documents | ✔ | ✔ | ✔ |
-| Voir les coordonnées et infos personnelles des joueurs | — | ✔ | ✔ |
+| Voir les joueurs | ses joueurs | tous | tous |
+| Fiche perso, fiche secrète, archétype, compétences (dans le budget) | ses joueurs | tous | tous |
+| Dépasser le budget de points (avec une note signalée aux MJ) | — | ✔ | ✔ |
+| Validation « MJ référent » des fiches et des BG | ses joueurs | ses joueurs | ses joueurs |
+| Validation « MJ+ » des fiches et des BG | — | ✔ | ✔ |
+| Déposer des BG et des documents | ✔ | ✔ | ✔ |
+| Voir et valider les inscriptions (infos personnelles) | — | ✔ | ✔ |
+| Attribuer les MJ référents | — | ✔ | ✔ |
 | Supprimer des documents et des BG | — | ✔ | ✔ |
-| Publier des annonces, modifier la date et le lieu du GN | — | ✔ | ✔ |
+| Publier des annonces, modifier la date et le lieu | — | ✔ | ✔ |
+| Créer archétypes et compétences, régler coûts et points | — | ✔ | ✔ |
 | Page Administration : gérer les comptes | — | — | ✔ |
+
+**MJ référents et double validation** : chaque joueur est suivi par un ou plusieurs MJ référents (attribués par les MJ+) ; le joueur voit qui ils sont. Les fiches de personnage et les BG passent par une double validation : MJ référent puis MJ+. Dès la première validation, la fiche est verrouillée pour le joueur ; un BG n'est visible par le joueur qu'une fois doublement validé. Les inscriptions (infos personnelles) sont validées par un MJ+ et repassent en attente si le joueur les modifie.
 
 Ces règles sont appliquées par la base de données elle-même (Supabase), pas seulement par l'affichage.
 

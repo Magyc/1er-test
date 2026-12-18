@@ -5,11 +5,11 @@
 --
 --  Rôles :
 --   joueur : voit et modifie ses propres données
---   mj     : voit les persos, ajoute des documents et des BG,
---            ne voit pas les infos personnelles, ne supprime rien,
---            ne publie pas d'annonces, ne modifie pas l'événement
---   mjplus : tout ce que fait un MJ + infos personnelles, suppressions,
---            annonces, réglages de l'événement
+--   mj     : ne voit que les joueurs dont il est MJ référent (perso, BG,
+--            fiche secrète), ajoute des documents, ne voit pas les infos
+--            personnelles, ne supprime rien, ne publie pas d'annonces
+--   mjplus : accès à tous les joueurs + infos personnelles, suppressions,
+--            annonces, réglages, attribution des MJ référents, validations
 --   admin  : tout ce que fait un MJ+ + gestion des comptes (rôles, suppression)
 -- =====================================================================
 
@@ -41,6 +41,17 @@ create table if not exists public.coordonnees (
   updated_at timestamptz not null default now()
 );
 
+alter table public.coordonnees add column if not exists valide_par uuid references public.profiles(id) on delete set null;
+alter table public.coordonnees add column if not exists valide_le timestamptz;
+
+-- ---------- MJ référents : quel MJ suit quel joueur (attribués par les MJ+) ----------
+create table if not exists public.referents (
+  joueur_id uuid not null references public.profiles(id) on delete cascade,
+  mj_id uuid not null references public.profiles(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (joueur_id, mj_id)
+);
+
 -- ---------- Fonctions de rôle ----------
 create or replace function public.mon_role()
 returns text
@@ -61,6 +72,22 @@ returns boolean
 language sql stable security definer set search_path = public
 as $$
   select coalesce(public.mon_role() in ('mjplus', 'admin'), false);
+$$;
+
+-- Vrai si la personne connectée est MJ référent de ce joueur
+create or replace function public.est_referent(joueur uuid)
+returns boolean
+language sql stable security definer set search_path = public
+as $$
+  select exists (select 1 from public.referents where joueur_id = joueur and mj_id = auth.uid());
+$$;
+
+-- Vrai si la personne connectée peut gérer ce joueur (MJ+ / admin, ou son MJ référent)
+create or replace function public.peut_gerer(joueur uuid)
+returns boolean
+language sql stable security definer set search_path = public
+as $$
+  select public.is_mjplus() or (public.is_staff() and public.est_referent(joueur));
 $$;
 
 create or replace function public.is_admin()
@@ -119,6 +146,18 @@ as $$
 begin
   if auth.uid() is not null then
     new.email := old.email;
+    if not public.is_mjplus() then
+      -- seul un MJ+ valide une inscription ; toute modification par le joueur la remet en attente
+      if (new.date_naissance, new.telephone, new.urgence_nom, new.urgence_telephone, new.regime, new.sante, new.remarques)
+         is distinct from
+         (old.date_naissance, old.telephone, old.urgence_nom, old.urgence_telephone, old.regime, old.sante, old.remarques) then
+        new.valide_par := null;
+        new.valide_le := null;
+      else
+        new.valide_par := old.valide_par;
+        new.valide_le := old.valide_le;
+      end if;
+    end if;
   end if;
   new.updated_at := now();
   return new;
@@ -134,7 +173,11 @@ alter table public.profiles enable row level security;
 
 drop policy if exists "profil: lecture" on public.profiles;
 create policy "profil: lecture" on public.profiles
-  for select using (id = auth.uid() or public.is_staff());
+  for select using (
+    id = auth.uid()
+    or public.peut_gerer(id)
+    or (auth.uid() is not null and role <> 'joueur') -- les noms des organisateurs sont visibles
+  );
 
 drop policy if exists "profil: modification" on public.profiles;
 create policy "profil: modification" on public.profiles
@@ -154,6 +197,15 @@ create policy "coordonnees: lecture" on public.coordonnees
 drop policy if exists "coordonnees: modification" on public.coordonnees;
 create policy "coordonnees: modification" on public.coordonnees
   for update using (id = auth.uid() or public.is_mjplus());
+
+alter table public.referents enable row level security;
+
+drop policy if exists "referents: lecture" on public.referents;
+drop policy if exists "referents: gestion MJ+" on public.referents;
+create policy "referents: lecture" on public.referents
+  for select using (joueur_id = auth.uid() or mj_id = auth.uid() or public.is_mjplus());
+create policy "referents: gestion MJ+" on public.referents
+  for all using (public.is_mjplus()) with check (public.is_mjplus());
 
 -- ---------- Événement (une seule ligne, aussi le contenu du site public) ----------
 create table if not exists public.evenement (
@@ -280,11 +332,39 @@ create table if not exists public.personnages (
 );
 
 alter table public.personnages add column if not exists archetype_id uuid references public.archetypes(id) on delete set null;
+alter table public.personnages add column if not exists valide_referent_par uuid references public.profiles(id) on delete set null;
+alter table public.personnages add column if not exists valide_referent_le timestamptz;
+alter table public.personnages add column if not exists valide_mjplus_par uuid references public.profiles(id) on delete set null;
+alter table public.personnages add column if not exists valide_mjplus_le timestamptz;
 
--- Règles de la fiche perso côté joueur :
---  - il ne choisit pas son archétype et ne valide pas sa fiche lui-même ;
---  - une fiche validée (« Fiche PJ validée ») est verrouillée ;
---  - ses compétences doivent être autorisées pour son archétype et tenir dans ses points.
+-- Contrôle commun aux doubles validations (perso et BG)
+create or replace function public.controle_validations(
+  joueur uuid,
+  ancien_ref timestamptz, nouveau_ref timestamptz,
+  ancien_plus timestamptz, nouveau_plus timestamptz
+) returns void
+language plpgsql security definer set search_path = public
+as $$
+begin
+  if nouveau_ref is not null and ancien_ref is null and not public.est_referent(joueur) then
+    raise exception 'Seul un MJ référent de ce joueur peut donner la validation « référent »';
+  end if;
+  if nouveau_plus is not null and ancien_plus is null and not public.is_mjplus() then
+    raise exception 'Seul un MJ+ peut donner la validation « MJ+ »';
+  end if;
+  if ((ancien_ref is not null and nouveau_ref is null) or (ancien_plus is not null and nouveau_plus is null))
+     and not public.peut_gerer(joueur) then
+    raise exception 'Vous ne pouvez pas retirer cette validation';
+  end if;
+end;
+$$;
+
+-- Règles de la fiche perso :
+--  - le joueur ne choisit pas son archétype et ne valide pas sa fiche ;
+--  - dès qu'une validation est donnée, la fiche est verrouillée pour le joueur ;
+--  - « Fiche PJ validée » = validée par un MJ référent ET par un MJ+ ;
+--  - compétences autorisées pour l'archétype et dans le budget de points
+--    (seuls les MJ+ peuvent dépasser le budget).
 create or replace function public.protect_personnage()
 returns trigger
 language plpgsql security definer set search_path = public
@@ -294,35 +374,55 @@ declare
   nb_ok int;
   total int;
   budget int;
+  joueur boolean := auth.uid() is not null and not public.is_staff();
 begin
-  if auth.uid() is not null and not public.is_staff() then
-    if tg_op = 'UPDATE' and old.statut = 'valide' then
-      raise exception 'Votre fiche est validée par les MJ : elle ne peut plus être modifiée.';
-    end if;
-    if new.statut = 'valide' then
-      raise exception 'Seul un MJ peut valider une fiche';
+  if auth.uid() is null then
+    new.updated_at := now();
+    return new;
+  end if;
+
+  if joueur then
+    if tg_op = 'UPDATE' and (old.statut = 'valide' or old.valide_referent_le is not null or old.valide_mjplus_le is not null) then
+      raise exception 'Votre fiche est en cours de validation ou validée par les MJ : elle ne peut plus être modifiée.';
     end if;
     if tg_op = 'INSERT' then
       new.commentaire_mj := null;
       new.archetype_id := null;
+      new.valide_referent_par := null; new.valide_referent_le := null;
+      new.valide_mjplus_par := null; new.valide_mjplus_le := null;
     else
       new.commentaire_mj := old.commentaire_mj;
       new.archetype_id := old.archetype_id;
+      new.valide_referent_par := old.valide_referent_par; new.valide_referent_le := old.valide_referent_le;
+      new.valide_mjplus_par := old.valide_mjplus_par; new.valide_mjplus_le := old.valide_mjplus_le;
     end if;
-
-    select coalesce(array_agg(distinct x::uuid), '{}') into ids
-      from jsonb_array_elements_text(coalesce(new.competences, '[]'::jsonb)) x;
-    select count(*), coalesce(sum(c.cout), 0) into nb_ok, total
-      from public.competences c
-      where c.id = any(ids) and (c.archetype_id is null or c.archetype_id = new.archetype_id);
-    if nb_ok <> coalesce(array_length(ids, 1), 0) then
-      raise exception 'Une compétence choisie n''est pas disponible pour votre archétype';
-    end if;
-    select coalesce(points_competences, 10) into budget from public.evenement where id = 1;
-    if total > coalesce(budget, 10) then
-      raise exception 'Trop de points dépensés (% sur %)', total, budget;
-    end if;
+  else
+    perform public.controle_validations(
+      new.joueur_id,
+      case when tg_op = 'UPDATE' then old.valide_referent_le end, new.valide_referent_le,
+      case when tg_op = 'UPDATE' then old.valide_mjplus_le end, new.valide_mjplus_le);
   end if;
+
+  -- statut calculé à partir des deux validations
+  if new.valide_referent_le is not null and new.valide_mjplus_le is not null then
+    new.statut := 'valide';
+  elsif new.statut = 'valide' then
+    new.statut := 'soumis';
+  end if;
+
+  select coalesce(array_agg(distinct x::uuid), '{}') into ids
+    from jsonb_array_elements_text(coalesce(new.competences, '[]'::jsonb)) x;
+  select count(*), coalesce(sum(c.cout), 0) into nb_ok, total
+    from public.competences c
+    where c.id = any(ids) and (c.archetype_id is null or c.archetype_id = new.archetype_id);
+  if joueur and nb_ok <> coalesce(array_length(ids, 1), 0) then
+    raise exception 'Une compétence choisie n''est pas disponible pour votre archétype';
+  end if;
+  select coalesce(points_competences, 10) into budget from public.evenement where id = 1;
+  if total > coalesce(budget, 10) and not public.is_mjplus() then
+    raise exception 'Trop de points dépensés (% sur %). Seul un MJ+ peut dépasser le budget.', total, budget;
+  end if;
+
   new.updated_at := now();
   return new;
 end;
@@ -337,15 +437,15 @@ alter table public.personnages enable row level security;
 
 drop policy if exists "perso: lecture" on public.personnages;
 create policy "perso: lecture" on public.personnages
-  for select using (joueur_id = auth.uid() or public.is_staff());
+  for select using (joueur_id = auth.uid() or public.peut_gerer(joueur_id));
 
 drop policy if exists "perso: création" on public.personnages;
 create policy "perso: création" on public.personnages
-  for insert with check (joueur_id = auth.uid() or public.is_staff());
+  for insert with check (joueur_id = auth.uid() or public.peut_gerer(joueur_id));
 
 drop policy if exists "perso: modification" on public.personnages;
 create policy "perso: modification" on public.personnages
-  for update using (joueur_id = auth.uid() or public.is_staff());
+  for update using (joueur_id = auth.uid() or public.peut_gerer(joueur_id));
 
 drop policy if exists "perso: suppression MJ" on public.personnages;
 drop policy if exists "perso: suppression MJ+" on public.personnages;
@@ -361,6 +461,8 @@ create table if not exists public.secrets_mj (
   updated_at timestamptz not null default now()
 );
 
+alter table public.secrets_mj add column if not exists note_points text;
+
 alter table public.secrets_mj enable row level security;
 
 drop policy if exists "secrets: MJ uniquement" on public.secrets_mj;
@@ -368,9 +470,9 @@ drop policy if exists "secrets: lecture MJ" on public.secrets_mj;
 drop policy if exists "secrets: ajout MJ" on public.secrets_mj;
 drop policy if exists "secrets: modification MJ" on public.secrets_mj;
 drop policy if exists "secrets: suppression MJ+" on public.secrets_mj;
-create policy "secrets: lecture MJ" on public.secrets_mj for select using (public.is_staff());
-create policy "secrets: ajout MJ" on public.secrets_mj for insert with check (public.is_staff());
-create policy "secrets: modification MJ" on public.secrets_mj for update using (public.is_staff());
+create policy "secrets: lecture MJ" on public.secrets_mj for select using (public.peut_gerer(joueur_id));
+create policy "secrets: ajout MJ" on public.secrets_mj for insert with check (public.peut_gerer(joueur_id));
+create policy "secrets: modification MJ" on public.secrets_mj for update using (public.peut_gerer(joueur_id));
 create policy "secrets: suppression MJ+" on public.secrets_mj for delete using (public.is_mjplus());
 
 -- ---------- BG (fichiers fournis par les MJ à chaque joueur) ----------
@@ -382,16 +484,59 @@ create table if not exists public.bg_fichiers (
   created_at timestamptz not null default now()
 );
 
+alter table public.bg_fichiers add column if not exists valide_referent_par uuid references public.profiles(id) on delete set null;
+alter table public.bg_fichiers add column if not exists valide_referent_le timestamptz;
+alter table public.bg_fichiers add column if not exists valide_mjplus_par uuid references public.profiles(id) on delete set null;
+alter table public.bg_fichiers add column if not exists valide_mjplus_le timestamptz;
+
+create or replace function public.protect_bg()
+returns trigger
+language plpgsql security definer set search_path = public
+as $$
+begin
+  if auth.uid() is not null then
+    perform public.controle_validations(
+      new.joueur_id,
+      case when tg_op = 'UPDATE' then old.valide_referent_le end, new.valide_referent_le,
+      case when tg_op = 'UPDATE' then old.valide_mjplus_le end, new.valide_mjplus_le);
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists protect_bg on public.bg_fichiers;
+create trigger protect_bg
+  before insert or update on public.bg_fichiers
+  for each row execute function public.protect_bg();
+
+-- Un BG est visible par le joueur seulement après la double validation
+create or replace function public.bg_visible(chemin_fichier text)
+returns boolean
+language sql stable security definer set search_path = public
+as $$
+  select exists (
+    select 1 from public.bg_fichiers
+    where chemin = chemin_fichier and joueur_id = auth.uid()
+      and valide_referent_le is not null and valide_mjplus_le is not null
+  );
+$$;
+
 alter table public.bg_fichiers enable row level security;
 
 drop policy if exists "bg: lecture" on public.bg_fichiers;
 drop policy if exists "bg: gestion MJ" on public.bg_fichiers;
 drop policy if exists "bg: ajout MJ" on public.bg_fichiers;
 drop policy if exists "bg: suppression MJ+" on public.bg_fichiers;
+drop policy if exists "bg: validation" on public.bg_fichiers;
 create policy "bg: lecture" on public.bg_fichiers
-  for select using (joueur_id = auth.uid() or public.is_staff());
+  for select using (
+    public.peut_gerer(joueur_id)
+    or (joueur_id = auth.uid() and valide_referent_le is not null and valide_mjplus_le is not null)
+  );
 create policy "bg: ajout MJ" on public.bg_fichiers
-  for insert with check (public.is_staff());
+  for insert with check (public.peut_gerer(joueur_id));
+create policy "bg: validation" on public.bg_fichiers
+  for update using (public.peut_gerer(joueur_id));
 create policy "bg: suppression MJ+" on public.bg_fichiers
   for delete using (public.is_mjplus());
 
@@ -450,10 +595,10 @@ drop policy if exists "fichiers bg: suppression MJ+" on storage.objects;
 create policy "fichiers bg: lecture" on storage.objects
   for select using (
     bucket_id = 'bg'
-    and (public.is_staff() or (storage.foldername(name))[1] = auth.uid()::text)
+    and (public.peut_gerer(((storage.foldername(name))[1])::uuid) or public.bg_visible(name))
   );
 create policy "fichiers bg: ajout MJ" on storage.objects
-  for insert with check (bucket_id = 'bg' and public.is_staff());
+  for insert with check (bucket_id = 'bg' and public.peut_gerer(((storage.foldername(name))[1])::uuid));
 create policy "fichiers bg: suppression MJ+" on storage.objects
   for delete using (bucket_id = 'bg' and public.is_mjplus());
 

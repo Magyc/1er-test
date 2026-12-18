@@ -34,8 +34,8 @@ function choisir(d, cles) {
 // Assemble le profil (nom, rôle) et les infos personnelles (si on a le droit de les voir)
 function fusion(profil, coord) {
   if (!profil) return profil;
-  const { id, ...reste } = coord || {};
-  return { ...profil, ...reste, infos_visibles: !!coord };
+  const { id, valide_le, valide_par, ...reste } = coord || {};
+  return { ...profil, ...reste, inscription_valide_le: valide_le, inscription_valide_par: valide_par, infos_visibles: !!coord };
 }
 
 function pageDuSite(page) {
@@ -45,6 +45,11 @@ function pageDuSite(page) {
 export async function create(url, key) {
   const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
   const sb = createClient(url, key);
+  const uid = async () => (await sb.auth.getSession()).data.session?.user.id;
+  const validation = async (type, oui) => ({
+    [`valide_${type}_le`]: oui ? new Date().toISOString() : null,
+    [`valide_${type}_par`]: oui ? await uid() : null,
+  });
 
   return {
     mode: 'supabase',
@@ -121,6 +126,21 @@ export async function create(url, key) {
       if (Object.keys(pub).length) check(await sb.from('profiles').update(pub).eq('id', id));
       if (Object.keys(perso).length) check(await sb.from('coordonnees').update(perso).eq('id', id));
     },
+    async validerInscription(joueurId, oui) {
+      check(await sb.from('coordonnees').update({
+        valide_le: oui ? new Date().toISOString() : null, valide_par: oui ? await uid() : null,
+      }).eq('id', joueurId));
+    },
+    async listReferents() {
+      return check(await sb.from('referents').select('*'));
+    },
+    async setReferents(joueurId, mjIds) {
+      check(await sb.from('referents').delete().eq('joueur_id', joueurId));
+      if (mjIds.length) check(await sb.from('referents').insert(mjIds.map((m) => ({ joueur_id: joueurId, mj_id: m }))));
+    },
+    async listOrganisateurs() {
+      return check(await sb.from('profiles').select('id, prenom, nom, role').neq('role', 'joueur').order('prenom'));
+    },
     async listComptes() {
       return check(await sb.rpc('admin_liste_comptes'));
     },
@@ -135,6 +155,14 @@ export async function create(url, key) {
     async listPersonnages() {
       return check(await sb.from('personnages').select('*'));
     },
+    async validerPerso(joueurId, type, oui) {
+      check(await sb.from('personnages').update(await validation(type, oui)).eq('joueur_id', joueurId));
+    },
+    async deverrouillerPerso(joueurId) {
+      check(await sb.from('personnages').update({
+        ...(await validation('referent', false)), ...(await validation('mjplus', false)), statut: 'soumis',
+      }).eq('joueur_id', joueurId));
+    },
 
     // ----- BG -----
     async listBg(joueurId) {
@@ -146,6 +174,9 @@ export async function create(url, key) {
       const chemin = `${joueurId}/${Date.now()}-${nomDeFichierSur(file.name)}`;
       check(await sb.storage.from('bg').upload(chemin, file));
       check(await sb.from('bg_fichiers').insert({ joueur_id: joueurId, nom: file.name, chemin }));
+    },
+    async validerBg(item, type, oui) {
+      check(await sb.from('bg_fichiers').update(await validation(type, oui)).eq('id', item.id));
     },
     async deleteBg(item) {
       check(await sb.storage.from('bg').remove([item.chemin]));

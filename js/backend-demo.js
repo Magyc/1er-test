@@ -1,7 +1,7 @@
 // MODE DÉMO : fausses données enregistrées dans le navigateur (localStorage).
 // Sert à essayer le site sans rien configurer. Rien n'est envoyé sur Internet.
 
-const CLE_DB = 'gn-demo-db-v4';
+const CLE_DB = 'gn-demo-db-v5';
 const CLE_SESSION = 'gn-demo-session';
 const TAILLE_MAX = 1.5 * 1024 * 1024; // le navigateur a peu de place en démo
 
@@ -74,6 +74,7 @@ function donneesDeDepart() {
         id: alice, email: 'alice@demo.fr', role: 'joueur', prenom: 'Alice', nom: 'Martin',
         date_naissance: '1995-04-12', telephone: '06 12 34 56 78', urgence_nom: 'Paul Martin (frère)',
         urgence_telephone: '06 98 76 54 32', regime: 'Végétarien', sante: '', remarques: '', created_at: maintenant(),
+        inscription_valide_le: maintenant(), inscription_valide_par: mjplus,
       },
       {
         id: bastien, email: 'bastien@demo.fr', role: 'joueur', prenom: 'Bastien', nom: 'Leroy',
@@ -88,7 +89,8 @@ function donneesDeDepart() {
         concept: 'Ancienne archiviste qui entrevoit des fragments du futur, au prix de ses années.',
         ancre: 'Une montre à gousset arrêtée sur 4 h 17',
         description: 'Iris s\'est réveillée dans le non-temps sans souvenir de son arrivée...',
-        competences: [cid('Vision du passé'), cid('Regard fixe'), cid('Fouille d\'anomalie'), cid('Survie en milieu instable')], statut: 'valide', commentaire_mj: 'Super perso, on te prépare un BG aux petits oignons !', updated_at: maintenant(),
+        competences: [cid('Vision du passé'), cid('Regard fixe'), cid('Fouille d\'anomalie'), cid('Survie en milieu instable')], statut: 'valide', commentaire_mj: 'Super perso, on te prépare un BG aux petits oignons !',
+        valide_referent_le: maintenant(), valide_referent_par: mj, valide_mjplus_le: maintenant(), valide_mjplus_par: mjplus, updated_at: maintenant(),
       },
       {
         id: id(), joueur_id: bastien, nom: 'Malo Kerbrat', archetype_id: GENEA,
@@ -98,6 +100,7 @@ function donneesDeDepart() {
     bg_fichiers: [
       {
         id: id(), joueur_id: alice, nom: 'BG - Iris Vasseur.txt', created_at: maintenant(),
+        valide_referent_le: maintenant(), valide_referent_par: mj, valide_mjplus_le: maintenant(), valide_mjplus_par: mjplus,
         url: fichierTexte('BG d\'Iris Vasseur\n\n(Fichier d\'exemple du mode démo.)'),
       },
     ],
@@ -113,6 +116,11 @@ function donneesDeDepart() {
         nom: 'chronologie.txt', auteur: 'Morgane Jardin', created_at: maintenant(),
         url: fichierTexte('Origine des Chronophages\n\n(Fichier d\'exemple du mode démo.)'),
       },
+    ],
+    referents: [
+      { joueur_id: alice, mj_id: mj },
+      { joueur_id: bastien, mj_id: mj },
+      { joueur_id: chloe, mj_id: mjplus },
     ],
     secrets_mj: [
       { joueur_id: alice, annees_vie: 42, traits_secrets: '', notes: 'Vision du futur prévue samedi soir.' },
@@ -176,7 +184,24 @@ export function create() {
   const exigerAdmin = () => {
     if (niveau() < 3) throw new Error('Réservé aux administrateurs.');
   };
-  const PERSONNEL = ['email', 'date_naissance', 'telephone', 'urgence_nom', 'urgence_telephone', 'regime', 'sante', 'remarques'];
+  const estReferent = (jid) => (lireDb().referents || []).some((r) => r.joueur_id === jid && r.mj_id === moi()?.id);
+  // Comme dans la vraie base : un MJ ne gère que les joueurs dont il est référent, un MJ+ gère tout le monde
+  const peutGerer = (jid) => niveau() >= 2 || (niveau() >= 1 && estReferent(jid));
+  const exigerGerer = (jid) => {
+    if (!peutGerer(jid)) throw new Error('Vous n\'êtes pas MJ référent de ce joueur.');
+  };
+  const appliquerValidation = (obj, type, oui) => {
+    if (type === 'referent') {
+      if (oui && !estReferent(obj.joueur_id)) throw new Error('Seul un MJ référent de ce joueur peut donner cette validation.');
+      if (!oui) exigerGerer(obj.joueur_id);
+    } else {
+      exigerMjPlus();
+    }
+    obj[`valide_${type}_le`] = oui ? maintenant() : null;
+    obj[`valide_${type}_par`] = oui ? moi().id : null;
+  };
+  const bgVisible = (b) => peutGerer(b.joueur_id) || (b.joueur_id === moi()?.id && b.valide_referent_le && b.valide_mjplus_le);
+  const PERSONNEL = ['email', 'date_naissance', 'telephone', 'urgence_nom', 'urgence_telephone', 'regime', 'sante', 'remarques', 'inscription_valide_le', 'inscription_valide_par'];
   // Comme dans la vraie base : un MJ classique ne voit pas les infos personnelles des autres
   const filtrer = (p) => {
     if (!p) return p;
@@ -264,11 +289,34 @@ export function create() {
     // ----- Profils -----
     async listProfiles() {
       exigerMj();
-      return copie(lireDb().profiles).map(filtrer);
+      return copie(lireDb().profiles).filter((p) => p.role !== 'joueur' || peutGerer(p.id)).map(filtrer);
     },
     async getProfile(pid) {
-      if (pid !== moi()?.id) exigerMj();
-      return filtrer(copie(lireDb().profiles.find((p) => p.id === pid)));
+      const p = lireDb().profiles.find((x) => x.id === pid);
+      if (!p || (pid !== moi()?.id && p.role === 'joueur' && !peutGerer(pid))) return null;
+      return filtrer(copie(p));
+    },
+    async validerInscription(joueurId, oui) {
+      exigerMjPlus();
+      const db = lireDb();
+      const p = db.profiles.find((x) => x.id === joueurId);
+      p.inscription_valide_le = oui ? maintenant() : null;
+      p.inscription_valide_par = oui ? moi().id : null;
+      ecrireDb(db);
+    },
+    async listReferents() {
+      const db = lireDb();
+      return copie((db.referents || []).filter((r) => r.joueur_id === moi()?.id || r.mj_id === moi()?.id || niveau() >= 2));
+    },
+    async setReferents(joueurId, mjIds) {
+      exigerMjPlus();
+      const db = lireDb();
+      db.referents = (db.referents || []).filter((r) => r.joueur_id !== joueurId)
+        .concat(mjIds.map((m) => ({ joueur_id: joueurId, mj_id: m })));
+      ecrireDb(db);
+    },
+    async listOrganisateurs() {
+      return lireDb().profiles.filter((p) => p.role !== 'joueur').map(({ id: pid, prenom, nom, role }) => ({ id: pid, prenom, nom, role }));
     },
     async listComptes() {
       exigerAdmin();
@@ -290,22 +338,30 @@ export function create() {
         if (niveau() < 3) throw new Error('Seul un administrateur peut changer un rôle.');
         if (pid === moi().id) throw new Error('Vous ne pouvez pas changer votre propre rôle.');
       }
+      const modifiePerso = PERSONNEL.some((k) => k in d && d[k] !== p[k]);
       Object.assign(p, d, { email: p.email });
+      // toute modification par quelqu'un d'autre qu'un MJ+ remet l'inscription en attente
+      if (niveau() < 2 && modifiePerso) { p.inscription_valide_le = null; p.inscription_valide_par = null; }
       ecrireDb(db);
     },
 
     // ----- Personnages -----
     async getPersonnage(joueurId) {
+      if (joueurId !== moi()?.id && !peutGerer(joueurId)) return null;
       return copie(lireDb().personnages.find((p) => p.joueur_id === joueurId) || null);
     },
     async savePersonnage(joueurId, d) {
       const db = lireDb();
       const estMj = niveau() >= 1;
       if (!estMj && joueurId !== moi()?.id) throw new Error('Accès refusé.');
+      if (estMj) exigerGerer(joueurId);
       let p = db.personnages.find((x) => x.joueur_id === joueurId);
+      ['valide_referent_le', 'valide_referent_par', 'valide_mjplus_le', 'valide_mjplus_par'].forEach((k) => delete d[k]);
+      if (d.statut === 'valide') d.statut = 'soumis'; // « validée » ne s'obtient que par la double validation
       if (!estMj) {
-        if (p?.statut === 'valide') throw new Error('Votre fiche est validée par les MJ : elle ne peut plus être modifiée.');
-        if (d.statut === 'valide') throw new Error('Seul un MJ peut valider une fiche.');
+        if (p && (p.statut === 'valide' || p.valide_referent_le || p.valide_mjplus_le)) {
+          throw new Error('Votre fiche est en cours de validation ou validée par les MJ : elle ne peut plus être modifiée.');
+        }
         delete d.commentaire_mj;
         delete d.archetype_id;
         const arch = p?.archetype_id || null;
@@ -316,6 +372,10 @@ export function create() {
         const total = choisies.reduce((t, c) => t + c.cout, 0);
         const budget = db.evenement.points_competences ?? 10;
         if (total > budget) throw new Error(`Trop de points dépensés (${total} sur ${budget}).`);
+      } else if (niveau() < 2 && d.competences) {
+        const total = d.competences.map((cid) => db.competences.find((c) => c.id === cid)).filter(Boolean).reduce((t, c) => t + c.cout, 0);
+        const budget = db.evenement.points_competences ?? 10;
+        if (total > budget) throw new Error(`Trop de points dépensés (${total} sur ${budget}). Seul un MJ+ peut dépasser le budget.`);
       }
       if (!p) {
         p = { id: id(), joueur_id: joueurId, competences: [], statut: 'brouillon' };
@@ -326,17 +386,33 @@ export function create() {
     },
     async listPersonnages() {
       exigerMj();
-      return copie(lireDb().personnages);
+      return copie(lireDb().personnages).filter((p) => peutGerer(p.joueur_id));
+    },
+    // type : 'referent' ou 'mjplus' ; oui = false retire la validation
+    async validerPerso(joueurId, type, oui) {
+      const db = lireDb();
+      const p = db.personnages.find((x) => x.joueur_id === joueurId);
+      if (!p) throw new Error('Pas de fiche à valider.');
+      appliquerValidation(p, type, oui);
+      p.statut = p.valide_referent_le && p.valide_mjplus_le ? 'valide' : (p.statut === 'valide' ? 'soumis' : p.statut);
+      ecrireDb(db);
+    },
+    async deverrouillerPerso(joueurId) {
+      exigerGerer(joueurId);
+      const db = lireDb();
+      const p = db.personnages.find((x) => x.joueur_id === joueurId);
+      Object.assign(p, { valide_referent_le: null, valide_referent_par: null, valide_mjplus_le: null, valide_mjplus_par: null, statut: 'soumis' });
+      ecrireDb(db);
     },
 
     // ----- BG -----
     async listBg(joueurId) {
-      const tout = lireDb().bg_fichiers;
+      const tout = lireDb().bg_fichiers.filter(bgVisible);
       return copie(joueurId ? tout.filter((b) => b.joueur_id === joueurId) : tout)
         .sort((a, b) => b.created_at.localeCompare(a.created_at));
     },
     async uploadBg(joueurId, file) {
-      exigerMj();
+      exigerGerer(joueurId);
       const url = await lireFichier(file);
       const db = lireDb();
       db.bg_fichiers.push({ id: id(), joueur_id: joueurId, nom: file.name, url, created_at: maintenant() });
@@ -349,8 +425,14 @@ export function create() {
       ecrireDb(db);
     },
     async bgUrl(item) {
-      if (item.joueur_id !== moi()?.id) exigerMj();
+      if (!bgVisible(item)) throw new Error('Accès refusé.');
       return item.url;
+    },
+    async validerBg(item, type, oui) {
+      const db = lireDb();
+      const b = db.bg_fichiers.find((x) => x.id === item.id);
+      appliquerValidation(b, type, oui);
+      ecrireDb(db);
     },
 
     // ----- Archétypes et compétences -----
@@ -392,15 +474,15 @@ export function create() {
 
     // ----- Fiche secrète MJ -----
     async getSecret(joueurId) {
-      exigerMj();
+      if (!peutGerer(joueurId)) return null;
       return copie((lireDb().secrets_mj || []).find((x) => x.joueur_id === joueurId) || null);
     },
     async listSecrets() {
       exigerMj();
-      return copie(lireDb().secrets_mj || []);
+      return copie(lireDb().secrets_mj || []).filter((x) => peutGerer(x.joueur_id));
     },
     async saveSecret(joueurId, d) {
-      exigerMj();
+      exigerGerer(joueurId);
       const db = lireDb();
       db.secrets_mj ||= [];
       let x = db.secrets_mj.find((y) => y.joueur_id === joueurId);
@@ -419,6 +501,7 @@ export function create() {
       db.personnages = db.personnages.filter(garder);
       db.bg_fichiers = db.bg_fichiers.filter(garder);
       db.secrets_mj = (db.secrets_mj || []).filter(garder);
+      db.referents = (db.referents || []).filter((r) => r.joueur_id !== joueurId && r.mj_id !== joueurId);
       ecrireDb(db);
     },
 

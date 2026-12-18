@@ -1,10 +1,10 @@
 // Espace connecté : joueurs et MJ.
-import { getApi } from './api.js?v=5';
+import { getApi } from './api.js?v=6';
 import {
   esc, fmtDateCourte, datesEvenement, compteARebours, texteEnParagraphes, toast, action,
   lireFormulaire, bandeauDemo, champsProfilHtml, profilComplet, nomComplet,
   badgeStatut, STATUTS_PERSO, age, boutonsFichierHtml, brancherBoutonsFichier, ROLES, niveauRole, badgeRole,
-} from './ui.js?v=5';
+} from './ui.js?v=6';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -109,14 +109,15 @@ async function rafraichirSession() {
 //  Vues joueur
 // ---------------------------------------------------------------------
 async function vueAccueilJoueur() {
-  const [ev, annonces, perso, bgs] = await Promise.all([
-    api.getEvent(), api.listAnnonces(), api.getPersonnage(moi().id), api.listBg(moi().id),
+  const [ev, annonces, perso, bgs, refs] = await Promise.all([
+    api.getEvent(), api.listAnnonces(), api.getPersonnage(moi().id), api.listBg(moi().id), mesReferents(),
   ]);
   const aFaire = [
     [profilComplet(moi()), 'Compléter mon profil', '#profil'],
+    [!!moi().inscription_valide_le, 'Faire valider mon inscription (par un MJ+)', '#profil'],
     [perso && perso.statut !== 'brouillon', 'Créer ma fiche de perso, choisir mes compétences et l\'envoyer aux MJ', '#personnage'],
-    [perso?.statut === 'valide', 'Faire valider ma fiche par les MJ', '#personnage'],
-    [bgs.length > 0, 'Recevoir mon BG (les MJ s\'en chargent)', '#bg'],
+    [perso?.statut === 'valide', 'Faire valider ma fiche (MJ référent puis MJ+)', '#personnage'],
+    [bgs.length > 0, 'Recevoir mon BG (après validation par les MJ)', '#bg'],
   ];
   vue.innerHTML = `
     <h1>Bonjour ${esc(moi().prenom || '')} !</h1>
@@ -126,6 +127,7 @@ async function vueAccueilJoueur() {
       <p class="hero-date">${esc(datesEvenement(ev))}</p>
       ${ev.lieu ? `<p>📍 ${esc(ev.lieu)}</p>` : ''}
     </section>
+    <p>Vos MJ référents : ${nomsReferents(refs)}</p>
     <section class="carte">
       <h2>À faire</h2>
       <ul class="a-faire">
@@ -153,7 +155,8 @@ async function vueProfil() {
   const p = moi();
   vue.innerHTML = `
     <h1>Mon profil</h1>
-    <p class="aide">Ces informations ne sont visibles que par vous et les MJ. Les champs marqués <span class="requis">*</span> sont obligatoires.</p>
+    ${estMj() ? '' : `<p>Inscription : ${p.inscription_valide_le ? '<span class="badge badge-valide">Validée ✔</span>' : '<span class="badge badge-soumis">En attente de validation par un MJ+</span>'}</p>`}
+    <p class="aide">Ces informations ne sont visibles que par vous et les MJ+. Les champs marqués <span class="requis">*</span> sont obligatoires.${estMj() ? '' : ' Toute modification remet votre inscription en attente de validation.'}</p>
     <form id="form-profil" class="formulaire grille carte">
       <div class="champ pleine"><label>Email du compte</label><input value="${esc(p.email)}" disabled></div>
       ${champsProfilHtml(p)}
@@ -164,7 +167,7 @@ async function vueProfil() {
     e.preventDefault();
     action(form.querySelector('[type=submit]'), async () => {
       await api.saveProfile(p.id, lireFormulaire(form));
-      await rafraichirSession();
+      await vueProfil();
     }, 'Profil enregistré.');
   };
 }
@@ -234,19 +237,42 @@ function rendreCompetences(zone, regles, archetypeId, choisies, { lectureSeule =
   maj();
 }
 
+function totalPoints(perso, comps) {
+  return (perso?.competences || []).map((cid) => comps.find((c) => c.id === cid)).filter(Boolean).reduce((t, c) => t + c.cout, 0);
+}
+
+const verrouillee = (perso) => !!(perso && (perso.statut === 'valide' || perso.valide_referent_le || perso.valide_mjplus_le));
+
+// Affiche l'état de la double validation (référent + MJ+)
+function etatValidations(obj) {
+  const etape = (fait, libelle) => `<span class="validation ${fait ? 'faite' : ''}">${fait ? '✔' : '○'} ${libelle}</span>`;
+  return `<span class="validations">${etape(obj?.valide_referent_le, 'MJ référent')}${etape(obj?.valide_mjplus_le, 'MJ+')}</span>`;
+}
+
+function nomsReferents(refs) {
+  return refs.length ? refs.map((o) => esc(nomComplet(o))).join(', ') : '<span class="vide">aucun pour l\'instant</span>';
+}
+
+async function mesReferents() {
+  const [refs, orgas] = await Promise.all([api.listReferents(), api.listOrganisateurs()]);
+  return refs.filter((r) => r.joueur_id === moi().id).map((r) => orgas.find((o) => o.id === r.mj_id)).filter(Boolean);
+}
+
 function competencesCochees(zone) {
   return [...zone.querySelectorAll('[data-comp]:checked')].map((x) => x.dataset.comp);
 }
 
 async function vuePersonnage() {
-  const [perso, regles] = await Promise.all([api.getPersonnage(moi().id), chargerReglesCompetences()]);
-  const verrou = perso?.statut === 'valide';
+  const [perso, regles, refs] = await Promise.all([api.getPersonnage(moi().id), chargerReglesCompetences(), mesReferents()]);
+  const verrou = verrouillee(perso);
   const archetype = regles.archetypes.find((a) => a.id === perso?.archetype_id);
   vue.innerHTML = `
     <h1>Ma fiche de personnage</h1>
-    <p>Statut : ${badgeStatut(perso?.statut)}</p>
+    <p>Statut : ${badgeStatut(perso?.statut)} ${perso && perso.statut !== 'brouillon' ? etatValidations(perso) : ''}</p>
+    <p>Vos MJ référents : ${nomsReferents(refs)}</p>
     ${perso?.commentaire_mj ? `<div class="encart"><strong>Message des MJ :</strong> ${esc(perso.commentaire_mj)}</div>` : ''}
-    ${verrou ? '<div class="encart encart-ok">🔒 Votre fiche a été validée par les MJ. Elle est verrouillée : contactez-les pour toute modification.</div>' : ''}
+    ${perso?.statut === 'valide' ? '<div class="encart encart-ok">🔒 Votre fiche est validée par votre MJ référent et par un MJ+. Elle est verrouillée : contactez vos MJ pour toute modification.</div>'
+    : verrou ? '<div class="encart">🔒 Votre fiche est en cours de validation : elle est verrouillée en attendant la seconde validation.</div>' : ''}
     <form id="form-perso" class="formulaire carte">
       <div class="formulaire grille">
         ${champsPersoHtml(perso, verrou)}
@@ -296,22 +322,43 @@ async function vueEnvois() {
 //  Vues MJ
 // ---------------------------------------------------------------------
 async function chargerTout() {
-  const [profils, persos, bgs, secrets, archetypes] = await Promise.all([
-    api.listProfiles(), api.listPersonnages(), api.listBg(), api.listSecrets(), api.listArchetypes(),
+  const [profils, persos, bgs, secrets, regles, referents, orgas] = await Promise.all([
+    api.listProfiles(), api.listPersonnages(), api.listBg(), api.listSecrets(), chargerReglesCompetences(),
+    api.listReferents(), api.listOrganisateurs(),
   ]);
-  persos.forEach((x) => { x.archetype = nomArchetype(archetypes, x.archetype_id); });
-  const joueurs = profils.filter((p) => p.role === 'joueur').map((p) => ({
-    ...p,
-    perso: persos.find((x) => x.joueur_id === p.id) || null,
-    nbBg: bgs.filter((b) => b.joueur_id === p.id).length,
-    secret: secrets.find((x) => x.joueur_id === p.id) || null,
-  }));
-  return { profils, joueurs };
+  persos.forEach((x) => {
+    x.archetype = nomArchetype(regles.archetypes, x.archetype_id);
+    x.points = totalPoints(x, regles.comps);
+  });
+  const joueurs = profils.filter((p) => p.role === 'joueur').map((p) => {
+    const mesBg = bgs.filter((b) => b.joueur_id === p.id);
+    const refs = referents.filter((r) => r.joueur_id === p.id).map((r) => orgas.find((o) => o.id === r.mj_id)).filter(Boolean);
+    return {
+      ...p,
+      perso: persos.find((x) => x.joueur_id === p.id) || null,
+      nbBg: mesBg.length,
+      bgAValider: mesBg.filter((b) => !(b.valide_referent_le && b.valide_mjplus_le)).length,
+      secret: secrets.find((x) => x.joueur_id === p.id) || null,
+      referents: refs,
+      jeSuisReferent: refs.some((o) => o.id === moi().id),
+    };
+  });
+  return { profils, joueurs, budget: regles.budget };
 }
 
 async function vueTableauDeBord() {
-  const [{ joueurs }, ev] = await Promise.all([chargerTout(), api.getEvent()]);
+  const [{ joueurs, budget }, ev] = await Promise.all([chargerTout(), api.getEvent()]);
   const n = joueurs.length;
+  const plus = estMjPlus();
+  const envoyee = (j) => j.perso && j.perso.statut !== 'brouillon';
+  const aFaire = [
+    plus && [joueurs.filter((j) => !j.inscription_valide_le && profilComplet(j)), 'inscription(s) à valider', 'inscription'],
+    [joueurs.filter((j) => envoyee(j) && j.jeSuisReferent && !j.perso.valide_referent_le), 'fiche(s) à valider en tant que référent', 'perso'],
+    plus && [joueurs.filter((j) => envoyee(j) && !j.perso.valide_mjplus_le), 'fiche(s) à valider en tant que MJ+', 'perso'],
+    [joueurs.filter((j) => j.bgAValider > 0), 'joueur(s) avec un BG à valider', 'bg'],
+    plus && [joueurs.filter((j) => !j.referents.length), 'joueur(s) sans MJ référent', 'sans-ref'],
+    [joueurs.filter((j) => j.perso && j.perso.points > budget), 'dépassement(s) de points', 'points'],
+  ].filter(Boolean);
   const complets = joueurs.filter(profilComplet).length;
   const parStatut = { brouillon: 0, soumis: 0, valide: 0 };
   joueurs.forEach((j) => { if (j.perso) parStatut[j.perso.statut]++; });
@@ -340,9 +387,15 @@ async function vueTableauDeBord() {
 
   vue.innerHTML = `
     <h1>Tableau de bord</h1>
-    <p class="aide">${esc(ev.nom || 'Le GN')} · ${esc(datesEvenement(ev))} · ${esc(compteARebours(ev))}</p>
+    <p class="aide">${esc(ev.nom || 'Le GN')} · ${esc(datesEvenement(ev))} · ${esc(compteARebours(ev))}${plus ? '' : ' · statistiques de vos joueurs'}</p>
+    <section class="carte">
+      <h2>À faire</h2>
+      <ul class="a-traiter">${aFaire.map(([liste, libelle]) => `<li class="${liste.length ? '' : 'fait'}">
+        <strong>${liste.length}</strong> ${esc(libelle)}${liste.length ? ` : ${liste.slice(0, 6).map((j) => `<a href="#joueur/${encodeURIComponent(j.id)}">${esc(nomComplet(j))}</a>`).join(', ')}${liste.length > 6 ? '…' : ''}` : ''}
+      </li>`).join('')}</ul>
+    </section>
     <div class="tuiles">
-      <div class="tuile"><span class="tuile-valeur">${n}</span><span class="tuile-libelle">joueurs inscrits</span></div>
+      <div class="tuile"><span class="tuile-valeur">${n}</span><span class="tuile-libelle">${plus ? 'joueurs inscrits' : 'joueurs suivis'}</span></div>
       ${perso ? `<div class="tuile"><span class="tuile-valeur">${pct(complets)} %</span><span class="tuile-libelle">profils complets (${complets}/${n})</span></div>` : ''}
       <div class="tuile"><span class="tuile-valeur">${parStatut.valide}</span><span class="tuile-libelle">persos validés</span></div>
       <div class="tuile"><span class="tuile-valeur">${parStatut.soumis}</span><span class="tuile-libelle">persos à relire</span></div>
@@ -380,20 +433,34 @@ async function vueTableauDeBord() {
     ${perso ? '' : '<p class="aide">Les statistiques sur les infos personnelles (profils, âges, régimes) sont réservées aux MJ+.</p>'}`;
 }
 
+function alertePoints(j, budget) {
+  return j.perso && j.perso.points > budget
+    ? `<span class="badge badge-vide" title="${esc(j.secret?.note_points || 'Aucune note')}">⚠ ${j.perso.points}/${budget} pts</span>` : '';
+}
+
 async function vueJoueurs() {
-  const { profils, joueurs } = await chargerTout();
+  const { profils, joueurs, budget } = await chargerTout();
   const mjs = profils.filter((p) => p.role !== 'joueur');
-  const perso = estMjPlus();
+  const plus = estMjPlus();
   vue.innerHTML = `
-    <h1>Joueurs <span class="compteur">${joueurs.length}</span></h1>
+    <h1>${plus ? 'Joueurs' : 'Mes joueurs'} <span class="compteur">${joueurs.length}</span></h1>
+    ${plus ? '' : '<p class="aide">Vous voyez les joueurs dont vous êtes MJ référent. Les MJ+ attribuent les joueurs aux MJ. Les coordonnées et infos personnelles sont réservées aux MJ+.</p>'}
     <div class="barre-outils">
-      <input type="search" id="recherche" placeholder="Rechercher un nom, un perso…" aria-label="Rechercher">
-      ${perso ? '<button type="button" class="bouton bouton-secondaire" id="export">Exporter en CSV (tableur)</button>' : ''}
+      <input type="search" id="recherche" placeholder="Rechercher un nom, un perso, un MJ…" aria-label="Rechercher">
+      ${plus ? `<select id="filtre" aria-label="Filtrer">
+        <option value="">Tous les joueurs</option>
+        <option value="miens">Mes joueurs (dont je suis référent)</option>
+        <option value="sans-ref">Sans MJ référent</option>
+        <option value="inscription">Inscription à valider</option>
+        <option value="perso">Fiche à valider</option>
+        <option value="bg">BG à valider</option>
+        <option value="points">Dépassement de points</option>
+      </select>
+      <button type="button" class="bouton bouton-secondaire" id="export">Exporter en CSV (tableur)</button>` : ''}
     </div>
-    ${perso ? '' : '<p class="aide">Les coordonnées et infos personnelles des joueurs sont réservées aux MJ+.</p>'}
     <div class="tableau-conteneur">
       <table class="tableau">
-        <thead><tr><th>Nom</th>${perso ? '<th>Contact</th><th>Profil</th>' : ''}<th>Personnage</th><th>BG</th></tr></thead>
+        <thead><tr><th>Nom</th>${plus ? '<th>Contact</th><th>Inscription</th>' : ''}<th>MJ référents</th><th>Personnage</th><th>BG</th></tr></thead>
         <tbody id="lignes"></tbody>
       </table>
     </div>
@@ -401,21 +468,36 @@ async function vueJoueurs() {
     <ul class="liste-simple">${mjs.map((m) => `<li>${esc(nomComplet(m))} ${badgeRole(m.role)}</li>`).join('')}</ul>`;
 
   const tbody = document.getElementById('lignes');
-  const dessiner = (filtre) => {
-    const f = filtre.toLowerCase();
-    const liste = joueurs.filter((j) => !f || [nomComplet(j), j.email, j.perso?.nom, j.perso?.archetype].join(' ').toLowerCase().includes(f));
+  const filtre = document.getElementById('filtre');
+  const FILTRES = {
+    miens: (j) => j.jeSuisReferent,
+    'sans-ref': (j) => !j.referents.length,
+    inscription: (j) => !j.inscription_valide_le,
+    perso: (j) => j.perso && j.perso.statut !== 'brouillon' && j.perso.statut !== 'valide',
+    bg: (j) => j.bgAValider > 0,
+    points: (j) => j.perso && j.perso.points > budget,
+  };
+  const dessiner = () => {
+    const f = document.getElementById('recherche').value.toLowerCase();
+    const cle = filtre?.value;
+    const liste = joueurs.filter((j) => (!cle || FILTRES[cle](j))
+      && (!f || [nomComplet(j), j.email, j.perso?.nom, j.perso?.archetype, ...j.referents.map(nomComplet)].join(' ').toLowerCase().includes(f)));
     tbody.innerHTML = liste.length ? liste.map((j) => `
       <tr>
         <td><a href="#joueur/${encodeURIComponent(j.id)}">${esc(nomComplet(j))}</a></td>
-        ${perso ? `<td>${esc(j.email)}<br><small>${esc(j.telephone || '')}</small></td>
-        <td>${profilComplet(j) ? '<span class="badge badge-valide">Complet</span>' : '<span class="badge badge-brouillon">Incomplet</span>'}</td>` : ''}
-        <td>${j.perso?.nom ? esc(j.perso.nom) + '<br>' : ''}${j.perso?.archetype ? `<small>${esc(j.perso.archetype)}</small><br>` : ''}${badgeStatut(j.perso?.statut)}</td>
-        <td>${j.nbBg ? `✔ ${j.nbBg}` : '—'}</td>
-      </tr>`).join('') : `<tr><td colspan="${perso ? 5 : 3}" class="vide">Aucun joueur trouvé.</td></tr>`;
+        ${plus ? `<td>${esc(j.email)}<br><small>${esc(j.telephone || '')}</small></td>
+        <td>${j.inscription_valide_le ? '<span class="badge badge-valide">Validée</span>'
+    : profilComplet(j) ? '<span class="badge badge-soumis">À valider</span>' : '<span class="badge badge-brouillon">Incomplète</span>'}</td>` : ''}
+        <td>${j.referents.length ? j.referents.map((o) => esc(nomComplet(o))).join('<br>') : '<span class="vide">—</span>'}</td>
+        <td>${j.perso?.nom ? esc(j.perso.nom) + '<br>' : ''}${j.perso?.archetype ? `<small>${esc(j.perso.archetype)}</small><br>` : ''}${badgeStatut(j.perso?.statut)}
+          ${j.perso && j.perso.statut !== 'brouillon' ? `<br>${etatValidations(j.perso)}` : ''} ${alertePoints(j, budget)}</td>
+        <td>${j.nbBg ? `${j.nbBg} fichier(s)${j.bgAValider ? `<br><span class="badge badge-soumis">${j.bgAValider} à valider</span>` : ''}` : '—'}</td>
+      </tr>`).join('') : `<tr><td colspan="${plus ? 6 : 4}" class="vide">Aucun joueur trouvé.</td></tr>`;
   };
-  dessiner('');
-  document.getElementById('recherche').oninput = (e) => dessiner(e.target.value);
-  if (perso) document.getElementById('export').onclick = () => exporterCsv(joueurs);
+  dessiner();
+  document.getElementById('recherche').oninput = dessiner;
+  if (filtre) filtre.onchange = dessiner;
+  if (plus) document.getElementById('export').onclick = () => exporterCsv(joueurs);
 }
 
 function exporterCsv(joueurs) {
@@ -424,57 +506,102 @@ function exporterCsv(joueurs) {
     ['Date de naissance', (j) => j.date_naissance], ['Contact urgence', (j) => j.urgence_nom],
     ['Tél. urgence', (j) => j.urgence_telephone], ['Régime', (j) => j.regime], ['Santé', (j) => j.sante],
     ['Remarques', (j) => j.remarques], ['Personnage', (j) => j.perso?.nom], ['Archétype', (j) => j.perso?.archetype], ['Ancre temporelle', (j) => j.perso?.ancre],
-    ['Statut perso', (j) => STATUTS_PERSO[j.perso?.statut] || ''], ['BG fournis', (j) => j.nbBg], ['Années de vie (secret)', (j) => j.secret?.annees_vie],
+    ['MJ référents', (j) => j.referents.map(nomComplet).join(', ')], ['Inscription validée', (j) => (j.inscription_valide_le ? 'oui' : 'non')],
+    ['Statut perso', (j) => STATUTS_PERSO[j.perso?.statut] || ''], ['Points utilisés', (j) => j.perso?.points ?? ''], ['Note dépassement', (j) => j.secret?.note_points],
+    ['BG fournis', (j) => j.nbBg], ['Années de vie (secret)', (j) => j.secret?.annees_vie],
   ];
   const cell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const csv = [cols.map(([t]) => cell(t)).join(';'), ...joueurs.map((j) => cols.map(([, f]) => cell(f(j))).join(';'))].join('\r\n');
   telechargerCsv(csv, 'joueurs');
 }
 
+// Boutons de double validation (référent puis MJ+) pour un objet (fiche ou BG)
+function boutonsValidationHtml(obj, jeSuisReferent, attr) {
+  const b = [];
+  if (jeSuisReferent) {
+    b.push(obj.valide_referent_le
+      ? `<button type="button" class="lien" ${attr}="referent" data-oui="0">Retirer ma validation (référent)</button>`
+      : `<button type="button" class="bouton bouton-petit" ${attr}="referent" data-oui="1">✔ Valider (MJ référent)</button>`);
+  }
+  if (estMjPlus()) {
+    b.push(obj.valide_mjplus_le
+      ? `<button type="button" class="lien" ${attr}="mjplus" data-oui="0">Retirer la validation MJ+</button>`
+      : `<button type="button" class="bouton bouton-petit" ${attr}="mjplus" data-oui="1">✔ Valider (MJ+)</button>`);
+  }
+  return b.join(' ');
+}
+
 async function vueFicheJoueur(id) {
-  const [p, perso, bgs, secret, regles] = await Promise.all([
+  const [p, perso, bgs, secret, regles, referents, orgas] = await Promise.all([
     api.getProfile(id), api.getPersonnage(id), api.listBg(id), api.getSecret(id), chargerReglesCompetences(),
+    api.listReferents(), api.listOrganisateurs(),
   ]);
   if (!p) {
-    vue.innerHTML = '<p class="vide">Ce compte n\'existe plus.</p><p><a href="#joueurs">← Retour</a></p>';
+    vue.innerHTML = '<p class="vide">Ce joueur n\'existe pas ou vous n\'en êtes pas MJ référent.</p><p><a href="#joueurs">← Retour</a></p>';
     return;
   }
-  const voirInfos = estMjPlus() && p.infos_visibles;
+  const plus = estMjPlus();
+  const voirInfos = plus && p.infos_visibles;
+  const refIds = referents.filter((r) => r.joueur_id === id).map((r) => r.mj_id);
+  const refs = refIds.map((rid) => orgas.find((o) => o.id === rid)).filter(Boolean);
+  const jeSuisReferent = refIds.includes(moi().id);
+  const total = totalPoints(perso, regles.comps);
+  const depasse = total > regles.budget;
+
   vue.innerHTML = `
-    <p><a href="#joueurs">← Tous les joueurs</a></p>
+    <p><a href="#joueurs">← ${plus ? 'Tous les joueurs' : 'Mes joueurs'}</a></p>
     <h1>${esc(nomComplet(p))} ${badgeRole(p.role)}</h1>
     <p class="aide">${voirInfos ? esc(p.email) + ' · ' : ''}inscrit le ${esc(fmtDateCourte(p.created_at))}</p>
 
+    ${p.role === 'joueur' ? `
+    <section class="carte">
+      <h2>MJ référents</h2>
+      ${plus ? `<form id="form-referents" class="formulaire">
+        <div class="cases">${orgas.map((o) => `<label class="case"><input type="checkbox" name="ref" value="${esc(o.id)}"${refIds.includes(o.id) ? ' checked' : ''}> ${esc(nomComplet(o))} ${badgeRole(o.role)}</label>`).join('')}</div>
+        <div class="actions"><button class="bouton bouton-secondaire" type="submit">Enregistrer les MJ référents</button></div>
+      </form>` : `<p>${nomsReferents(refs)}</p>`}
+    </section>` : ''}
+
     ${voirInfos ? `<section class="carte">
-      <h2>Profil et infos personnelles</h2>
+      <h2>Inscription et infos personnelles
+        ${p.inscription_valide_le ? '<span class="badge badge-valide">Validée ✔</span>' : '<span class="badge badge-soumis">À valider</span>'}</h2>
       <form id="form-profil" class="formulaire grille">
         ${champsProfilHtml(p)}
-        <div class="actions pleine"><button class="bouton" type="submit">Enregistrer le profil</button></div>
+        <div class="actions pleine">
+          ${p.inscription_valide_le
+    ? '<button type="button" class="lien" id="devalider-inscription">Retirer la validation</button>'
+    : `<button type="button" class="bouton bouton-secondaire" id="valider-inscription"${profilComplet(p) ? '' : ' disabled title="Profil incomplet"'}>✔ Valider l'inscription</button>`}
+          <button class="bouton" type="submit">Enregistrer le profil</button>
+        </div>
       </form>
     </section>` : '<p class="encart encart-discret">Les coordonnées et infos personnelles de ce joueur sont réservées aux MJ+.</p>'}
 
     ${p.role === 'joueur' ? `
     <section class="carte">
       <h2>Fiche de personnage ${badgeStatut(perso?.statut)}</h2>
+      ${perso && perso.statut !== 'brouillon' ? `<div class="bandeau-validation">${etatValidations(perso)}
+        <span>${boutonsValidationHtml(perso, jeSuisReferent, 'data-valider-perso')}
+        ${verrouillee(perso) ? '<button type="button" class="lien" id="deverrouiller">🔓 Déverrouiller (retire les deux validations)</button>' : ''}</span></div>
+        <p class="aide">« Fiche PJ validée » = validée par un MJ référent ET par un MJ+. Dès la première validation, la fiche est verrouillée pour le joueur.</p>` : ''}
       ${perso ? '' : '<p class="aide">Ce joueur n\'a pas encore créé sa fiche. Vous pouvez déjà lui attribuer un archétype.</p>'}
+      ${perso?.statut === 'brouillon' ? '<p class="aide">Fiche en brouillon : le joueur ne l\'a pas encore envoyée.</p>' : ''}
+      ${depasse ? `<div class="encart encart-erreur">⚠ Dépassement de points : ${total} sur ${regles.budget}.${secret?.note_points ? ` Note : ${esc(secret.note_points)}` : ' Aucune note de justification.'}</div>` : ''}
       <form id="form-perso" class="formulaire">
         <div class="formulaire grille">
           ${champsPersoHtml(perso, false).replace(' required', '')}
           <div class="champ"><label for="p-arch">Archétype (attribué par les MJ)</label>
             <select id="p-arch" name="archetype_id"><option value="">— Aucun —</option>
             ${regles.archetypes.map((a) => `<option value="${esc(a.id)}"${perso?.archetype_id === a.id ? ' selected' : ''}>${esc(a.nom)}</option>`).join('')}</select></div>
-          <div class="champ"><label for="p-statut">Statut</label>
-            <select id="p-statut" name="statut">${Object.entries(STATUTS_PERSO).map(([k, l]) => `<option value="${k}"${(perso?.statut || 'brouillon') === k ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
           <div class="champ pleine"><label for="p-com">Message des MJ au joueur (visible par le joueur)</label><textarea id="p-com" name="commentaire_mj" rows="3">${esc(perso?.commentaire_mj)}</textarea></div>
         </div>
         <h3>Compétences</h3>
+        ${plus ? '<p class="aide">En tant que MJ+, vous pouvez dépasser le budget de points : une note de justification sera alors demandée et signalée aux MJ.</p>' : ''}
         <div id="zone-competences"></div>
-        <div class="actions">
-          <button class="bouton bouton-secondaire" type="submit">Enregistrer</button>
-          ${perso?.statut === 'valide'
-    ? '<button class="bouton bouton-secondaire" type="submit" data-statut="soumis">🔓 Déverrouiller la fiche</button>'
-    : '<button class="bouton" type="submit" data-statut="valide">✔ Fiche PJ validée (verrouiller)</button>'}
+        <div class="champ" id="zone-note" hidden>
+          <label for="p-note">Note de dépassement (obligatoire, visible par les MJ uniquement)</label>
+          <textarea id="p-note" rows="2">${esc(secret?.note_points)}</textarea>
         </div>
+        <div class="actions"><button class="bouton" type="submit">Enregistrer la fiche</button></div>
       </form>
     </section>
 
@@ -491,17 +618,31 @@ async function vueFicheJoueur(id) {
 
     <section class="carte">
       <h2>BG du joueur</h2>
+      <p class="aide">Le joueur ne voit un BG qu'après sa double validation (MJ référent + MJ+).</p>
       <ul class="liste-fichiers" id="liste-bg">${bgs.length ? bgs.map((b, i) => `
-        <li><div><strong>${esc(b.nom)}</strong><p>${esc(fmtDateCourte(b.created_at))}</p></div>
-        ${boutonsFichierHtml(i, b.nom, { supprimer: estMjPlus() })}</li>`).join('') : '<li class="vide">Aucun BG déposé.</li>'}</ul>
+        <li><div><strong>${esc(b.nom)}</strong><p>${esc(fmtDateCourte(b.created_at))} · ${etatValidations(b)}
+          ${b.valide_referent_le && b.valide_mjplus_le ? '<span class="badge badge-valide">visible par le joueur</span>' : ''}</p>
+          <p class="boutons-validation" data-bg="${i}">${boutonsValidationHtml(b, jeSuisReferent, 'data-valider-bg')}</p></div>
+        ${boutonsFichierHtml(i, b.nom, { supprimer: plus })}</li>`).join('') : '<li class="vide">Aucun BG déposé.</li>'}</ul>
       <form id="form-bg" class="formulaire en-ligne">
         <label for="bg-fichier">Déposer un BG (PDF, Word…)</label>
         <input id="bg-fichier" name="fichier" type="file" required>
-        <button class="bouton" type="submit">Envoyer au joueur</button>
+        <button class="bouton" type="submit">Déposer</button>
       </form>
     </section>` : ''}
 
     ${estAdmin() ? `<p><a href="#admin/${encodeURIComponent(p.email || nomComplet(p))}">Gérer ce compte dans l'administration (rôle, suppression…)</a></p>` : ''}`;
+
+  const recharger = () => vueFicheJoueur(id);
+
+  const formRef = document.getElementById('form-referents');
+  if (formRef) {
+    formRef.onsubmit = (e) => {
+      e.preventDefault();
+      const ids = [...formRef.querySelectorAll('[name=ref]:checked')].map((x) => x.value);
+      action(e.submitter, async () => { await api.setReferents(id, ids); await recharger(); }, 'MJ référents enregistrés.');
+    };
+  }
 
   const formProfil = document.getElementById('form-profil');
   if (formProfil) {
@@ -509,26 +650,58 @@ async function vueFicheJoueur(id) {
       e.preventDefault();
       action(e.submitter, () => api.saveProfile(id, lireFormulaire(formProfil)), 'Profil enregistré.');
     };
+    const v = document.getElementById('valider-inscription');
+    if (v) v.onclick = () => action(v, async () => { await api.validerInscription(id, true); await recharger(); }, 'Inscription validée.');
+    const dv = document.getElementById('devalider-inscription');
+    if (dv) dv.onclick = () => action(dv, async () => { await api.validerInscription(id, false); await recharger(); }, 'Validation retirée.');
+  }
+
+  vue.querySelectorAll('[data-valider-perso]').forEach((b) => {
+    b.onclick = () => action(b, async () => {
+      await api.validerPerso(id, b.dataset.validerPerso, b.dataset.oui === '1');
+      await recharger();
+    }, b.dataset.oui === '1' ? 'Validation enregistrée.' : 'Validation retirée.');
+  });
+  const dever = document.getElementById('deverrouiller');
+  if (dever) {
+    dever.onclick = () => {
+      if (!confirm('Déverrouiller la fiche ? Les deux validations seront retirées et le joueur pourra la modifier.')) return;
+      action(dever, async () => { await api.deverrouillerPerso(id); await recharger(); }, 'Fiche déverrouillée.');
+    };
   }
 
   const formPerso = document.getElementById('form-perso');
   if (formPerso) {
     const zone = document.getElementById('zone-competences');
+    const zoneNote = document.getElementById('zone-note');
     let choisies = new Set(perso?.competences || []);
-    // Les MJ peuvent dépasser le budget (bonus), on affiche juste l'alerte
-    const dessinerComp = () => rendreCompetences(zone, regles, formPerso.archetype_id.value || null, choisies, { limiter: false });
+    const majNote = () => {
+      const t = [...zone.querySelectorAll('[data-comp]:checked')].reduce((x, c) => x + Number(c.dataset.cout), 0);
+      zoneNote.hidden = !(plus && t > regles.budget);
+    };
+    // Un MJ ne peut pas dépasser le budget ; un MJ+ si, avec une note
+    const dessinerComp = () => {
+      rendreCompetences(zone, regles, formPerso.archetype_id.value || null, choisies, { limiter: !plus });
+      zone.querySelectorAll('[data-comp]').forEach((x) => x.addEventListener('change', majNote));
+      majNote();
+    };
     dessinerComp();
     formPerso.archetype_id.onchange = () => { choisies = new Set(competencesCochees(zone)); dessinerComp(); };
     formPerso.onsubmit = (e) => {
       e.preventDefault();
       const d = { ...lireFormulaire(formPerso), competences: competencesCochees(zone) };
-      if (e.submitter?.dataset.statut) d.statut = e.submitter.dataset.statut;
-      const msg = d.statut === 'valide' ? 'Fiche PJ validée : le joueur ne peut plus la modifier.'
-        : e.submitter?.dataset.statut === 'soumis' ? 'Fiche déverrouillée : le joueur peut à nouveau la modifier.' : 'Fiche enregistrée.';
+      const t = totalPoints(d, regles.comps);
+      const note = document.getElementById('p-note').value.trim();
+      if (t > regles.budget && !note) {
+        toast('Dépassement de points : écrivez une note de justification.', 'erreur');
+        document.getElementById('p-note').focus();
+        return;
+      }
       action(e.submitter, async () => {
         await api.savePersonnage(id, d);
-        await vueFicheJoueur(id);
-      }, msg);
+        if (t > regles.budget || secret?.note_points) await api.saveSecret(id, { note_points: t > regles.budget ? note : null });
+        await recharger();
+      }, t > regles.budget ? `Fiche enregistrée avec un dépassement (${t}/${regles.budget} pts), signalé aux MJ.` : 'Fiche enregistrée.');
     };
   }
 
@@ -548,15 +721,22 @@ async function vueFicheJoueur(id) {
       e.preventDefault();
       action(e.submitter, async () => {
         await api.uploadBg(id, formBg.fichier.files[0]);
-        await vueFicheJoueur(id);
-      }, 'BG déposé : le joueur peut maintenant le télécharger.');
+        await recharger();
+      }, 'BG déposé. Il sera visible par le joueur après validation par son MJ référent et un MJ+.');
     };
     brancherBoutonsFichier(document.getElementById('liste-bg'), bgs, api.bgUrl);
+    vue.querySelectorAll('[data-valider-bg]').forEach((b) => {
+      const item = bgs[b.closest('[data-bg]').dataset.bg];
+      b.onclick = () => action(b, async () => {
+        await api.validerBg(item, b.dataset.validerBg, b.dataset.oui === '1');
+        await recharger();
+      }, b.dataset.oui === '1' ? 'Validation du BG enregistrée.' : 'Validation retirée.');
+    });
     vue.querySelectorAll('#liste-bg [data-suppr]').forEach((b) => {
       b.onclick = () => {
         const item = bgs[b.dataset.suppr];
         if (!confirm(`Supprimer « ${item.nom} » ?`)) return;
-        action(b, async () => { await api.deleteBg(item); await vueFicheJoueur(id); }, 'BG supprimé.');
+        action(b, async () => { await api.deleteBg(item); await recharger(); }, 'BG supprimé.');
       };
     });
   }
@@ -827,14 +1007,17 @@ async function vueCompetences() {
 //  Administration (admin uniquement)
 // ---------------------------------------------------------------------
 const DROITS = [
-  ['Voir les persos, la fiche secrète, valider un perso', true, true, true],
-  ['Attribuer un archétype, valider et verrouiller une fiche PJ', true, true, true],
-  ['Créer archétypes et compétences, régler coûts et points', false, true, true],
-  ['Ajouter des BG et des documents (espace MJ, documents publics)', true, true, true],
-  ['Lire les annonces', true, true, true],
-  ['Voir les coordonnées et infos personnelles des joueurs', false, true, true],
+  ['Voir les joueurs', 'ses joueurs', 'tous', 'tous'],
+  ['Fiche perso, fiche secrète, archétype, compétences (dans le budget)', 'ses joueurs', 'tous', 'tous'],
+  ['Dépasser le budget de points (avec note)', false, true, true],
+  ['Validation « MJ référent » des fiches et BG', 'ses joueurs', 'ses joueurs', 'ses joueurs'],
+  ['Validation « MJ+ » des fiches et BG', false, true, true],
+  ['Déposer des BG et des documents', true, true, true],
+  ['Voir et valider les inscriptions (infos personnelles)', false, true, true],
+  ['Attribuer les MJ référents', false, true, true],
   ['Supprimer des documents et des BG', false, true, true],
   ['Publier des annonces, modifier la date et le lieu du GN', false, true, true],
+  ['Créer archétypes et compétences, régler coûts et points', false, true, true],
   ['Gérer les comptes (rôles, suppression)', false, false, true],
 ];
 
@@ -876,7 +1059,7 @@ async function vueAdmin(recherche) {
       <div class="tableau-conteneur">
         <table class="tableau tableau-droits">
           <thead><tr><th></th><th>MJ</th><th>MJ+</th><th>Admin</th></tr></thead>
-          <tbody>${DROITS.map(([l, ...d]) => `<tr><td>${esc(l)}</td>${d.map((v) => `<td>${v ? '✔' : '—'}</td>`).join('')}</tr>`).join('')}</tbody>
+          <tbody>${DROITS.map(([l, ...d]) => `<tr><td>${esc(l)}</td>${d.map((v) => `<td>${v === true ? '✔' : v ? esc(v) : '—'}</td>`).join('')}</tr>`).join('')}</tbody>
         </table>
       </div>
       <p class="aide">Les joueurs ne voient que leurs propres données. Ces règles sont appliquées par la base de données elle-même, pas seulement par l'affichage.</p>
