@@ -32,6 +32,13 @@ create table if not exists public.gns (
   points_competences int not null default 10,
   -- nombre de places joueurs (vide = illimité) ; au-delà, liste d'attente
   places_max int check (places_max > 0),
+  -- apparence : couleur principale (#rrggbb), ambiance (sombre, nuit, foret, braise, brume), images
+  accent text check (accent ~ '^#[0-9a-fA-F]{6}$'),
+  ambiance text,
+  logo_chemin text,
+  banniere_chemin text,
+  -- modules désactivés : { "competences": false, ... } (absent = activé)
+  modules jsonb not null default '{}'::jsonb,
   -- brouillon : visible des seuls membres ; publie : page publique + inscriptions ; archive : terminé
   statut text not null default 'brouillon' check (statut in ('brouillon', 'publie', 'archive')),
   created_at timestamptz not null default now(),
@@ -82,6 +89,11 @@ create table if not exists public.participations (
 
 -- Pour une base créée avec une version précédente
 alter table public.gns add column if not exists places_max int check (places_max > 0);
+alter table public.gns add column if not exists accent text check (accent ~ '^#[0-9a-fA-F]{6}$');
+alter table public.gns add column if not exists ambiance text;
+alter table public.gns add column if not exists logo_chemin text;
+alter table public.gns add column if not exists banniere_chemin text;
+alter table public.gns add column if not exists modules jsonb not null default '{}'::jsonb;
 alter table public.participations add column if not exists liste_attente boolean not null default false;
 alter table public.participations add column if not exists remarques_gn text;
 

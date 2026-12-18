@@ -1,6 +1,6 @@
 // Page d'accueil de La Forge à GN : présentation de l'outil et liste des GN.
-import { getApi } from './api.js?v=17';
-import { esc, datesEvenement, compteARebours, joursAvant, bandeauDemo, toast, ROLES } from './ui.js?v=17';
+import { getApi } from './api.js?v=18';
+import { esc, datesEvenement, compteARebours, joursAvant, bandeauDemo, toast, ROLES } from './ui.js?v=18';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -12,11 +12,13 @@ function extrait(texte, max = 220) {
 
 function carteGn(g) {
   const compte = compteARebours(g);
+  const accent = /^#[0-9a-f]{6}$/i.test(g.accent || '') ? g.accent : null;
   return `
-    <article class="carte carte-gn carte-gn-publique">
+    <article class="carte carte-gn carte-gn-publique"${accent ? ` style="--accent:${accent}; border-top-color:${accent}"` : ''}>
+      ${g.banniere_url ? `<div class="gn-banniere" style="background-image:url('${esc(g.banniere_url)}')"></div>` : ''}
       <div>
         ${compte && compte !== 'Événement passé' ? `<p class="surtitre">${esc(compte)}</p>` : ''}
-        <h3>${esc(g.nom)}</h3>
+        <h3>${g.logo_url ? `<img class="logo-gn" src="${esc(g.logo_url)}" alt="">` : ''}${esc(g.nom)}</h3>
         ${g.sous_titre ? `<p class="aide">${esc(g.sous_titre)}</p>` : ''}
         <p class="gn-date">${esc(datesEvenement(g) || 'Dates à venir')}</p>
         ${g.lieu ? `<p class="gn-lieu">📍 ${esc(g.lieu)}</p>` : ''}

@@ -15,6 +15,7 @@ Outil de gestion de GN : présentation publique, espace joueurs et espace MJ, po
 - **Page publique d'un GN** : `gn.html?g=<adresse du GN>` (par exemple `?g=chronophages`).
 - Menu **La Forge à GN** (super admin, accessible sans entrer dans un GN) : Mes jeux, **Gestion des GN**, **Comptes** (tous les comptes, leurs GN et rôles, super admin, suppression).
 - Page Gestion des GN : créer un GN (en partant de zéro ou en reprenant les règles d'un autre : budget, archétypes, compétences avec prérequis, tâches), le publier, l'archiver, le dupliquer, le supprimer, et nommer son équipe orga.
+- **Apparence et modules** (MJ+, dans « Événement & site ») : couleur principale, ambiance (Sombre, Nuit bleue, Forêt, Braise, Brume), logo et bannière de chaque GN ; modules activables par GN (Compétences, BG, Tâches, Page équipe, Documents publics). Un module désactivé disparaît des menus et des pages, ses données sont gardées. Logo et bannière sont rangés dans le bucket `documents` sous `<gn>/apparence/`.
 - Un GN est en **brouillon** (visible de son équipe seulement), **publié** (page publique et inscriptions ouvertes) ou **archivé**.
 
 ## Ce que fait le site

@@ -403,3 +403,24 @@ tr.ligne-active td { background: var(--accent-clair); }
 .badge-attente { background: var(--attention-clair); color: var(--attention); }
 .zone-inscription { display: flex; flex-direction: column; align-items: center; gap: .4rem; }
 .hero-places { margin: 0; font-size: .95rem; opacity: .85; }
+
+/* ----- Apparence par GN ----- */
+.logo-gn { height: 1.6em; max-width: 4em; object-fit: contain; vertical-align: middle; margin-right: .5em; border-radius: 4px; }
+.carte-gn-publique { border-top: 3px solid var(--accent); overflow: hidden; }
+.gn-banniere { margin: -1.4rem -1.4rem 0; height: 110px; background: center / cover no-repeat; }
+.apercu-image { display: flex; align-items: center; gap: .8rem; margin: .2rem 0 .4rem; }
+.apercu-logo { height: 48px; max-width: 120px; object-fit: contain; background: var(--fond-champ); border-radius: 6px; padding: 4px; }
+.apercu-banniere { height: 60px; max-width: 220px; object-fit: cover; border-radius: 6px; }
+.modules { border: 1px solid var(--bordure); border-radius: var(--rayon); padding: .8rem 1rem; display: grid; gap: .6rem; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+.modules legend { padding: 0 .4rem; font-weight: 600; }
+.modules > small { grid-column: 1 / -1; color: var(--texte-doux); }
+.module { display: flex; gap: .5rem; align-items: flex-start; cursor: pointer; }
+.module input { margin-top: .3rem; }
+.module small { color: var(--texte-doux); }
+.module input[type=checkbox], .apercu-image input[type=checkbox] { width: 1.1rem; height: 1.1rem; padding: 0; flex-shrink: 0; accent-color: var(--accent); }
+.module { font-weight: 400; }
+.module strong { font-weight: 600; }
+.module small { display: block; line-height: 1.4; }
+.apercu-image label { display: flex; align-items: center; gap: .4rem; font-weight: 400; }
+.champ .en-ligne { display: flex; align-items: center; gap: .8rem; }
+input[type=color] { width: 4rem; height: 2.4rem; padding: 2px; cursor: pointer; }

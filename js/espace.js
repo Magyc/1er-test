@@ -1,10 +1,11 @@
 // Espace connecté : joueurs et MJ.
-import { getApi } from './api.js?v=17';
+import { getApi } from './api.js?v=18';
 import {
   esc, fmtDateCourte, datesEvenement, compteARebours, joursAvant, texteEnParagraphes, toast, action,
   lireFormulaire, bandeauDemo, champsProfilHtml, profilComplet, nomComplet,
   badgeStatut, STATUTS_PERSO, age, boutonsFichierHtml, brancherBoutonsFichier, ROLES, ROLES_GN, STATUTS_GN, niveauRole, badgeRole, carteMembreHtml, redimensionnerImage, avatarHtml,
-} from './ui.js?v=17';
+  AMBIANCES, MODULES, modulesActifs, appliquerApparence, marqueHtml,
+} from './ui.js?v=18';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -70,6 +71,9 @@ const VUES = {
   taches: vueTaches,
   equipe: vueEquipe,
 };
+// Vues qui dépendent d'un module du GN (désactivable dans « Événement & site »)
+const MODULE_VUE = { competences: 'competences', taches: 'taches', equipe: 'equipe', documents: 'documents', bg: 'bg' };
+const mod = (m) => modulesActifs(gnCourant)[m];
 const NIVEAU_VUE = { taches: 2, equipe: 2, competences: 1, joueurs: 1, joueur: 1, annonces: 1, 'fichiers-mj': 1, documents: 1, evenement: 2 };
 // Pages de la plateforme, hors de tout GN : [vue, libellé, réservé au super admin]
 const MENU_FORGE = [
@@ -90,7 +94,8 @@ function dessinerMenu(courante) {
   let html = '';
   // Deux espaces séparés : la plateforme (hors GN) ou le GN ouvert, jamais les deux
   if (gnCourant) {
-    const items = estMj() ? MENU_MJ.filter(([, , n]) => niveau() >= n) : MENU_JOUEUR;
+    const items = (estMj() ? MENU_MJ.filter(([, , n]) => niveau() >= n) : MENU_JOUEUR)
+      .filter(([id]) => !MODULE_VUE[id] || mod(MODULE_VUE[id]));
     html = items.map(lien).join('');
   } else {
     html = MENU_FORGE.filter(([, , sa]) => !sa || estSuperAdmin()).map(lien).join('');
@@ -121,6 +126,7 @@ async function router() {
   }
   let cle = VUES[nom] ? nom : 'accueil';
   if (niveau() < (NIVEAU_VUE[cle] || 0)) cle = 'accueil';
+  if (MODULE_VUE[cle] && !mod(MODULE_VUE[cle])) cle = 'accueil';
   dessinerMenu(cle);
   vue.innerHTML = '<p class="chargement">Chargement…</p>';
   try {
@@ -205,7 +211,7 @@ async function vueAccueilJoueur() {
       ${ev.lieu ? `<p>📍 ${esc(ev.lieu)}</p>` : ''}
     </section>
     <p>Vos MJ référents : ${nomsReferents(refs)}</p>
-    <section class="carte">
+    <section class="carte"${mod('taches') ? '' : ' hidden'}>
       <h2>À faire ${reste ? `<span class="compteur">${reste}</span>` : '<span class="badge badge-valide">Tout est fait ✔</span>'}</h2>
       <ul class="taches">${liste.map((t) => {
     const lien = VERIFICATIONS[t.verification]?.[1];
@@ -404,8 +410,10 @@ async function vuePersonnage() {
         <div class="champ pleine"><label>Archétype</label>
           <p class="archetype">${archetype ? `<strong>${esc(archetype.nom)}</strong>${archetype.description ? ` · ${esc(archetype.description)}` : ''}` : '<span class="vide">Pas encore attribué par les MJ.</span>'}</p></div>
       </div>
-      <h2>Compétences</h2>
-      <div id="zone-competences"></div>
+      <div${mod('competences') ? '' : ' hidden'}>
+        <h2>Compétences</h2>
+        <div id="zone-competences"></div>
+      </div>
       ${verrou ? '' : `<div class="actions">
         <button class="bouton bouton-secondaire" type="submit" data-statut="brouillon">Enregistrer le brouillon</button>
         <button class="bouton" type="submit" data-statut="soumis">Envoyer aux MJ</button>
@@ -587,7 +595,7 @@ async function vueJoueurs() {
     ['fiche-validee', 'Fiches PJ validées', (j) => j.perso?.statut === 'valide', false],
     ['bg', 'BG reçus (validés)', (j) => j.nbBgValides > 0, false],
     ['taches', 'Toutes les tâches faites', (j) => j.tachesToutes, false],
-  ].filter(([, , , reserve]) => plus || !reserve);
+  ].filter(([cle, , , reserve]) => (plus || !reserve) && !(cle === 'bg' && !mod('bg')) && !(cle === 'taches' && !mod('taches')));
   const n = joueurs.length;
   const jaugesHtml = `<div class="jauges">${JAUGES.map(([cle, libelle, test]) => {
     const ok = joueurs.filter(test).length;
@@ -765,7 +773,7 @@ async function vueFicheJoueur(id) {
         <p class="aide">« Fiche PJ validée » = validée par un MJ référent ET par un MJ+. Dès la première validation, la fiche est verrouillée pour le joueur.</p>` : ''}
       ${perso ? '' : '<p class="aide">Ce joueur n\'a pas encore créé sa fiche. Vous pouvez déjà lui attribuer un archétype.</p>'}
       ${perso?.statut === 'brouillon' ? '<p class="aide">Fiche en brouillon : le joueur ne l\'a pas encore envoyée.</p>' : ''}
-      ${depasse ? `<div class="encart encart-erreur">⚠ Dépassement de points : ${total} sur ${regles.budget}.${secret?.note_points ? ` Note : ${esc(secret.note_points)}` : ' Aucune note de justification.'}</div>` : ''}
+      ${depasse && mod('competences') ? `<div class="encart encart-erreur">⚠ Dépassement de points : ${total} sur ${regles.budget}.${secret?.note_points ? ` Note : ${esc(secret.note_points)}` : ' Aucune note de justification.'}</div>` : ''}
       <form id="form-perso" class="formulaire">
         <div class="formulaire grille">
           ${champsPersoHtml(perso, false).replace(' required', '')}
@@ -774,9 +782,11 @@ async function vueFicheJoueur(id) {
             ${regles.archetypes.map((a) => `<option value="${esc(a.id)}"${perso?.archetype_id === a.id ? ' selected' : ''}>${esc(a.nom)}</option>`).join('')}</select></div>
           <div class="champ pleine"><label for="p-com">Message des MJ au joueur (visible par le joueur)</label><textarea id="p-com" name="commentaire_mj" rows="3">${esc(perso?.commentaire_mj)}</textarea></div>
         </div>
+        <div${mod('competences') ? '' : ' hidden'}>
         <h3>Compétences</h3>
         ${plus ? '<p class="aide">En tant que MJ+, vous pouvez dépasser le budget de points : une note de justification sera alors demandée et signalée aux MJ.</p>' : ''}
         <div id="zone-competences"></div>
+        </div>
         <div class="champ" id="zone-note" hidden>
           <label for="p-note">Note de dépassement (obligatoire, visible par les MJ uniquement)</label>
           <textarea id="p-note" rows="2">${esc(secret?.note_points)}</textarea>
@@ -796,7 +806,7 @@ async function vueFicheJoueur(id) {
       </form>
     </section>
 
-    <section class="carte">
+    <section class="carte"${mod('bg') ? '' : ' hidden'}>
       <h2>BG du joueur</h2>
       <p class="aide">Le joueur ne voit un BG qu'après sa double validation (MJ référent + MJ+).</p>
       <ul class="liste-fichiers" id="liste-bg">${bgs.length ? bgs.map((b, i) => `
@@ -1039,7 +1049,53 @@ async function vueEvenement() {
       <div class="champ pleine"><label for="e-pres">Présentation du jeu (page d'accueil)</label><textarea id="e-pres" name="presentation" rows="8">${esc(ev.presentation)}</textarea><small>Laissez une ligne vide entre deux paragraphes.</small></div>
       <div class="champ pleine"><label for="e-infos">Infos pratiques</label><textarea id="e-infos" name="infos_pratiques" rows="6">${esc(ev.infos_pratiques)}</textarea></div>
       <div class="actions pleine"><a class="bouton bouton-secondaire" href="gn.html?g=${encodeURIComponent(gnCourant.slug)}" target="_blank">Voir la page du GN</a><button class="bouton" type="submit">Enregistrer</button></div>
+    </form>
+
+    <h2>Apparence et modules</h2>
+    <form id="form-apparence" class="formulaire grille carte">
+      <div class="champ"><label for="a-accent">Couleur principale</label>
+        <div class="en-ligne"><input id="a-accent" name="accent" type="color" value="${esc(ev.accent || '#d9a441')}">
+        <button type="button" class="lien" id="a-accent-defaut">Couleur par défaut</button></div>
+        <small>Boutons, liens et titres du GN.</small></div>
+      <div class="champ"><label for="a-amb">Ambiance</label>
+        <select id="a-amb" name="ambiance">${Object.entries(AMBIANCES).map(([k, a]) => `<option value="${k}"${(ev.ambiance || 'sombre') === k ? ' selected' : ''}>${esc(a.nom)}</option>`).join('')}</select>
+        <small>Teinte du fond des pages.</small></div>
+      <div class="champ"><label for="a-logo">Logo</label>
+        ${ev.logo_url ? `<p class="apercu-image"><img src="${esc(ev.logo_url)}" alt="Logo actuel" class="apercu-logo"> <label><input type="checkbox" name="retirer_logo"> Retirer</label></p>` : ''}
+        <input id="a-logo" name="logo" type="file" accept="image/*"><small>Affiché à côté du nom du GN. PNG transparent conseillé.</small></div>
+      <div class="champ"><label for="a-ban">Bannière</label>
+        ${ev.banniere_url ? `<p class="apercu-image"><img src="${esc(ev.banniere_url)}" alt="Bannière actuelle" class="apercu-banniere"> <label><input type="checkbox" name="retirer_banniere"> Retirer</label></p>` : ''}
+        <input id="a-ban" name="banniere" type="file" accept="image/*"><small>Image de fond en haut de la page du GN (format paysage).</small></div>
+      <fieldset class="champ pleine modules">
+        <legend>Modules activés</legend>
+        ${MODULES.map(([m, nom, desc]) => `<label class="module"><input type="checkbox" name="mod-${m}"${modulesActifs(ev)[m] ? ' checked' : ''}> <span><strong>${esc(nom)}</strong><br><small>${esc(desc)}</small></span></label>`).join('')}
+        <small>Un module désactivé disparaît des menus et des pages ; ses données sont gardées.</small>
+      </fieldset>
+      <div class="actions pleine"><button class="bouton" type="submit">Enregistrer l'apparence</button></div>
     </form>`;
+  let accentDefaut = !ev.accent;
+  const fa = document.getElementById('form-apparence');
+  fa.accent.oninput = () => { accentDefaut = false; };
+  document.getElementById('a-accent-defaut').onclick = () => { fa.accent.value = '#d9a441'; accentDefaut = true; };
+  fa.onsubmit = (e) => {
+    e.preventDefault();
+    action(e.submitter, async () => {
+      const images = {};
+      if (fa.retirer_logo?.checked) images.logo = null;
+      if (fa.retirer_banniere?.checked) images.banniere = null;
+      if (fa.logo.files[0]) images.logo = await redimensionnerImage(fa.logo.files[0], 300, 'image/png');
+      if (fa.banniere.files[0]) images.banniere = await redimensionnerImage(fa.banniere.files[0], 1600);
+      const modules = Object.fromEntries(MODULES.map(([m]) => [m, fa[`mod-${m}`].checked]));
+      await api.saveApparence({ accent: accentDefaut ? null : fa.accent.value, ambiance: fa.ambiance.value === 'sombre' ? null : fa.ambiance.value }, images);
+      await api.saveEvent({ modules });
+      // on recharge pour appliquer partout (menu, couleurs, en-tête)
+      gns = await api.listGns();
+      gnCourant = gns.find((g) => g.id === gnCourant.id) || gnCourant;
+      dessinerEntete();
+      await vueEvenement();
+      dessinerMenu('evenement');
+    }, 'Apparence enregistrée.');
+  };
   const form = document.getElementById('form-ev');
   form.onsubmit = (e) => {
     e.preventDefault();
@@ -1745,7 +1801,7 @@ if (aInscrire) {
   }
 }
 
-const gns = await api.listGns();
+let gns = await api.listGns();
 const miens = gns.filter((g) => g.mon_role);
 let gnCourant = miens.find((g) => g.id === api.gnId());
 if (!gnCourant && miens.length === 1 && !gns.some((g) => !g.mon_role && g.id === api.gnId())) {
@@ -1757,13 +1813,14 @@ await rafraichirSession();
 function dessinerEntete() {
   const marque = document.getElementById('marque');
   document.getElementById('changer-gn')?.remove();
+  appliquerApparence(gnCourant);
   if (!gnCourant) {
     marque.textContent = 'La Forge à GN';
     marque.href = 'index.html';
     document.title = 'Mon espace · La Forge à GN';
     return;
   }
-  marque.textContent = gnCourant.nom;
+  marque.innerHTML = marqueHtml(gnCourant);
   marque.href = `gn.html?g=${encodeURIComponent(gnCourant.slug)}`;
   document.title = `Mon espace · ${gnCourant.nom}`;
   const b = document.createElement('a');

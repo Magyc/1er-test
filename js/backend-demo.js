@@ -1,7 +1,7 @@
 // MODE DÉMO : fausses données enregistrées dans le navigateur (localStorage).
 // Sert à essayer le site sans rien configurer. Rien n'est envoyé sur Internet.
 
-const CLE_DB = 'forge-demo-db-v2';
+const CLE_DB = 'forge-demo-db-v3';
 const CLE_GN = 'forge-gn';
 const CLE_SESSION = 'gn-demo-session';
 const TAILLE_MAX = 1.5 * 1024 * 1024; // le navigateur a peu de place en démo
@@ -185,6 +185,7 @@ function autresGn(db) {
       date_debut: dansNJours(200), date_fin: dansNJours(202), lieu: 'Forêt de Brocéliande', points_competences: 8, places_max: 6,
       presentation: 'Le royaume d\'Arvel s\'endort sous une brume qui efface les souvenirs. Chevaliers et herboristes partent à la recherche de sa source.\n\n(GN fictif du mode démo, pour essayer La Forge à GN avec plusieurs jeux.)',
       infos_pratiques: 'Camp médiéval, tentes fournies.',
+      accent: '#7fb77e', ambiance: 'foret', modules: { taches: false },
     },
     {
       id: OPUS2, slug: 'chronophages-2', statut: 'brouillon', nom: 'Chronophages II', sous_titre: 'Projet en préparation',
@@ -587,9 +588,20 @@ export function create() {
       exigerMjPlus();
       const db = lireDb();
       const g = db.gns.find((x) => x.id === G());
-      const { statut, slug, id: _i, ...champs } = d;
+      const { statut, slug, id: _i, logo_url: _l, banniere_url: _b, ...champs } = d;
       if ((statut && statut !== g.statut) || (slug && slug !== g.slug)) exigerAdmin();
       Object.assign(g, champs, statut ? { statut } : {}, slug ? { slug } : {});
+      ecrireDb(db);
+    },
+
+    async saveApparence({ accent, ambiance }, images = {}) {
+      exigerMjPlus();
+      const maj = { accent: accent || null, ambiance: ambiance || null };
+      for (const cle of ['logo', 'banniere']) {
+        if (cle in images) maj[`${cle}_url`] = images[cle] ? await lireFichier(images[cle]) : null;
+      }
+      const db = lireDb();
+      Object.assign(db.gns.find((x) => x.id === G()), maj);
       ecrireDb(db);
     },
 

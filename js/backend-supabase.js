@@ -61,6 +61,9 @@ export async function create(url, key) {
   const uid = async () => (await sb.auth.getSession()).data.session?.user.id;
   // GN courant : choisi après la connexion, gardé dans le navigateur
   let gn = localStorage.getItem(CLE_GN);
+  // adresses publiques du logo et de la bannière d'un GN
+  const urlPublique = (chemin) => (chemin ? sb.storage.from('documents').getPublicUrl(chemin).data.publicUrl : null);
+  const avecImages = (g) => (g ? { ...g, logo_url: urlPublique(g.logo_chemin), banniere_url: urlPublique(g.banniere_chemin) } : g);
   const G = () => {
     if (!gn) throw new Error('Aucun GN choisi.');
     return gn;
@@ -125,10 +128,10 @@ export async function create(url, key) {
       ]);
       const roles = Object.fromEntries(check(pa).map((x) => [x.gn_id, x.role]));
       const sa = !!check(p)?.super_admin;
-      return check(g).map((x) => ({ ...x, mon_role: sa ? 'admin' : (roles[x.id] || null), inscrit: !!roles[x.id] }));
+      return check(g).map(avecImages).map((x) => ({ ...x, mon_role: sa ? 'admin' : (roles[x.id] || null), inscrit: !!roles[x.id] }));
     },
     async trouverGn(slug) {
-      return check(await sb.from('gns').select('*').eq('slug', slug).maybeSingle());
+      return avecImages(check(await sb.from('gns').select('*').eq('slug', slug).maybeSingle()));
     },
     // Renvoie { liste_attente } : vrai si le GN était complet
     async rejoindreGn(id) {
@@ -151,13 +154,33 @@ export async function create(url, key) {
     async getEvent() {
       if (gn) {
         const x = check(await sb.from('gns').select('*').eq('id', gn).maybeSingle());
-        if (x) return x;
+        if (x) return avecImages(x);
       }
       const premier = check(await sb.from('gns').select('*').eq('statut', 'publie').order('date_debut', { nullsFirst: false }).limit(1));
-      return premier[0] || {};
+      return avecImages(premier[0]) || {};
     },
     async saveEvent(d) {
-      check(await sb.from('gns').update(d).eq('id', G()));
+      const { logo_url, banniere_url, ...champs } = d;
+      check(await sb.from('gns').update(champs).eq('id', G()));
+    },
+    // Apparence du GN courant ; images : { logo, banniere } (Blob) ou null pour les retirer
+    async saveApparence({ accent, ambiance }, images = {}) {
+      const ancien = check(await sb.from('gns').select('logo_chemin, banniere_chemin').eq('id', G()).single());
+      const maj = { accent: accent || null, ambiance: ambiance || null };
+      const aRetirer = [];
+      for (const cle of ['logo', 'banniere']) {
+        if (!(cle in images)) continue;
+        if (ancien[`${cle}_chemin`]) aRetirer.push(ancien[`${cle}_chemin`]);
+        maj[`${cle}_chemin`] = null;
+        if (images[cle]) {
+          const ext = images[cle].type === 'image/png' ? 'png' : 'jpg';
+          const chemin = `${G()}/apparence/${cle}-${Date.now()}.${ext}`;
+          check(await sb.storage.from('documents').upload(chemin, images[cle], { contentType: images[cle].type || 'image/jpeg' }));
+          maj[`${cle}_chemin`] = chemin;
+        }
+      }
+      check(await sb.from('gns').update(maj).eq('id', G()));
+      if (aRetirer.length) await sb.storage.from('documents').remove(aRetirer);
     },
 
     // ----- Annonces -----

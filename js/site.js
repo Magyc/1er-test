@@ -1,6 +1,6 @@
 // Page publique : présentation du GN et documents de jeu.
-import { getApi } from './api.js?v=17';
-import { esc, datesEvenement, compteARebours, texteEnParagraphes, bandeauDemo, toast, boutonsFichierHtml, brancherBoutonsFichier, niveauRole, gnDeLAdresse } from './ui.js?v=17';
+import { getApi } from './api.js?v=18';
+import { esc, datesEvenement, compteARebours, texteEnParagraphes, bandeauDemo, toast, boutonsFichierHtml, brancherBoutonsFichier, niveauRole, gnDeLAdresse } from './ui.js?v=18';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -9,7 +9,6 @@ try {
   const ev = await gnDeLAdresse(api);
   const nom = ev.nom || 'Notre GN';
   document.title = nom;
-  document.getElementById('marque').textContent = nom;
   document.getElementById('hero-nom').textContent = nom;
   document.getElementById('hero-sous-titre').textContent = ev.sous_titre || '';
   document.getElementById('hero-date').textContent = datesEvenement(ev);
@@ -62,9 +61,11 @@ try {
     }
   }
 
-  const docs = await api.listDocuments();
   const ul = document.getElementById('liste-documents');
-  if (!docs.length) {
+  const docs = ul ? await api.listDocuments() : [];
+  if (!ul) {
+    // module « Documents publics » désactivé pour ce GN
+  } else if (!docs.length) {
     ul.innerHTML = '<li class="vide">Aucun document pour l\'instant.</li>';
   } else {
     ul.innerHTML = docs.map((d, i) => `

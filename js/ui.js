@@ -321,7 +321,7 @@ export function carteMembreHtml(m) {
 //  Photos de profil
 // ---------------------------------------------------------------------
 // Réduit une image (max 400 px, JPEG) avant l'envoi : rapide et léger
-export function redimensionnerImage(file, max = 400) {
+export function redimensionnerImage(file, max = 400, type = 'image/jpeg') {
   return new Promise((ok, ko) => {
     if (!file.type.startsWith('image/')) { ko(new Error('Choisissez une image (JPG, PNG…).')); return; }
     const img = new Image();
@@ -333,7 +333,7 @@ export function redimensionnerImage(file, max = 400) {
       c.height = Math.round(img.height * echelle);
       c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
       URL.revokeObjectURL(url);
-      c.toBlob((b) => (b ? ok(b) : ko(new Error('Image illisible.'))), 'image/jpeg', 0.85);
+      c.toBlob((b) => (b ? ok(b) : ko(new Error('Image illisible.'))), type, 0.85);
     };
     img.onerror = () => { URL.revokeObjectURL(url); ko(new Error('Image illisible.')); };
     img.src = url;
@@ -354,6 +354,15 @@ export async function gnDeLAdresse(api) {
     if (g) api.choisirGn(g.id);
   }
   const ev = await api.getEvent();
+  if (ev.id) {
+    appliquerApparence(ev);
+    const marque = document.getElementById('marque');
+    if (marque) marque.innerHTML = marqueHtml(ev);
+    // modules désactivés : on masque les liens et sections correspondants
+    const mods = modulesActifs(ev);
+    if (!mods.equipe) document.querySelectorAll('a[href^="equipe.html"]').forEach((a) => a.remove());
+    if (!mods.documents) document.querySelectorAll('a[href$="#documents"], #documents').forEach((x) => x.remove());
+  }
   if (ev.slug) {
     document.querySelectorAll('a[href^="gn.html"], a[href^="equipe.html"]').forEach((a) => {
       const [base, ancre] = a.getAttribute('href').split('#');
@@ -361,4 +370,61 @@ export async function gnDeLAdresse(api) {
     });
   }
   return ev;
+}
+
+// ---------------------------------------------------------------------
+//  Apparence et modules de chaque GN
+// ---------------------------------------------------------------------
+// Ambiances proposées (toutes sombres, pour rester lisibles)
+export const AMBIANCES = {
+  sombre: { nom: 'Sombre (par défaut)', fond: '#0e1215', carte: '#161c21', menu: '#12181c', champ: '#0f1418', bordure: '#2a333a', halo: '#2b3a40' },
+  nuit: { nom: 'Nuit bleue', fond: '#0b1020', carte: '#131a2e', menu: '#0f1527', champ: '#0c1222', bordure: '#26304a', halo: '#24345e' },
+  foret: { nom: 'Forêt', fond: '#0c130e', carte: '#142019', menu: '#101a13', champ: '#0d150f', bordure: '#25362b', halo: '#2a4532' },
+  braise: { nom: 'Braise', fond: '#140d0c', carte: '#201513', menu: '#1a1110', champ: '#160e0d', bordure: '#3a2724', halo: '#4a2620' },
+  brume: { nom: 'Brume', fond: '#111016', carte: '#1b1a23', menu: '#16151d', champ: '#121118', bordure: '#2f2d3b', halo: '#3a3550' },
+};
+
+// Modules qu'un GN peut activer ou non
+export const MODULES = [
+  ['competences', 'Compétences', 'Choix des compétences avec un budget de points sur la fiche de perso.'],
+  ['bg', 'BG', 'Les MJ déposent un BG par joueur, visible après double validation.'],
+  ['taches', 'Tâches des joueurs', 'Liste des choses à faire avant le jeu, avec échéances.'],
+  ['equipe', 'Page équipe', 'Présentation publique de l\'équipe orga.'],
+  ['documents', 'Documents publics', 'Règles et documents à lire sur la page du GN.'],
+];
+export const modulesActifs = (g) => Object.fromEntries(MODULES.map(([m]) => [m, g?.modules?.[m] !== false]));
+
+function rgb(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+// Applique les couleurs, l'ambiance et la bannière d'un GN à la page
+export function appliquerApparence(g) {
+  const st = document.documentElement.style;
+  const a = AMBIANCES[g?.ambiance] || AMBIANCES.sombre;
+  st.setProperty('--fond', a.fond);
+  st.setProperty('--fond-carte', a.carte);
+  st.setProperty('--fond-menu', a.menu);
+  st.setProperty('--fond-champ', a.champ);
+  st.setProperty('--bordure', a.bordure);
+  const halo = `radial-gradient(ellipse at 50% 0%, ${a.halo} 0%, ${a.fond} 70%)`;
+  st.setProperty('--hero', g?.banniere_url
+    ? `linear-gradient(${a.fond}99, ${a.fond}ee), url("${g.banniere_url}") center / cover no-repeat`
+    : halo);
+  if (/^#[0-9a-f]{6}$/i.test(g?.accent || '')) {
+    const [r, v, b] = rgb(g.accent);
+    const lum = (0.299 * r + 0.587 * v + 0.114 * b) / 255;
+    st.setProperty('--accent', g.accent);
+    st.setProperty('--accent-fonce', `rgb(${Math.round(r * 0.82)}, ${Math.round(v * 0.82)}, ${Math.round(b * 0.82)})`);
+    st.setProperty('--accent-clair', `rgba(${r}, ${v}, ${b}, .14)`);
+    st.setProperty('--accent-texte', lum > 0.55 ? '#17120a' : '#ffffff');
+  } else {
+    ['--accent', '--accent-fonce', '--accent-clair', '--accent-texte'].forEach((k) => st.removeProperty(k));
+  }
+}
+
+// Nom du GN dans l'en-tête, avec son logo s'il en a un
+export function marqueHtml(g) {
+  return `${g?.logo_url ? `<img class="logo-gn" src="${esc(g.logo_url)}" alt="">` : ''}${esc(g?.nom || 'GN')}`;
 }
