@@ -11,6 +11,8 @@ function traduire(message) {
   if (/Password should be at least/i.test(message)) return 'Le mot de passe doit faire au moins 6 caractères.';
   if (/rate limit/i.test(message)) return 'Trop de tentatives, réessayez dans quelques minutes.';
   if (/gns_slug_key/.test(message)) return 'Cette adresse est déjà prise par un autre GN.';
+  if (/billetterie_url_check/.test(message)) return 'Le lien de billetterie doit commencer par https://';
+  if (/gn_codes_code_check/.test(message)) return 'Le code d\'invitation doit faire au moins 4 caractères.';
   if (/gns_slug_check/.test(message)) return 'Adresse invalide : lettres minuscules, chiffres et tirets seulement.';
   return message;
 }
@@ -152,11 +154,19 @@ export async function create(url, key) {
     async trouverGn(slug) {
       return avecImages(check(await sb.from('gns').select('*').eq('slug', slug).maybeSingle()));
     },
-    // Renvoie { liste_attente } : vrai si le GN était complet
-    async rejoindreGn(id) {
-      const u = await uid();
-      check(await sb.from('participations').insert({ gn_id: id, user_id: u, role: 'joueur' }));
-      return check(await sb.from('participations').select('liste_attente').eq('gn_id', id).eq('user_id', u).single());
+    // Inscription comme joueur ou PNJ (code : GN sur invitation).
+    // Renvoie { liste_attente } : vrai s'il n'y avait plus de place
+    async rejoindreGn(id, { role = 'joueur', code = null } = {}) {
+      const attente = check(await sb.rpc('rejoindre_gn', { g: id, r: role, code_saisi: code }));
+      return { liste_attente: !!attente };
+    },
+    // Code d'invitation du GN courant (ORGA+ seulement)
+    async getCodeInvitation() {
+      return check(await sb.from('gn_codes').select('code').eq('gn_id', G()).maybeSingle())?.code || '';
+    },
+    async saveCodeInvitation(code) {
+      if (code) check(await sb.from('gn_codes').upsert({ gn_id: G(), code }, { onConflict: 'gn_id' }));
+      else check(await sb.from('gn_codes').delete().eq('gn_id', G()));
     },
     async quitterGn() {
       check(await sb.from('participations').delete().eq('gn_id', G()).eq('user_id', await uid()));
@@ -166,8 +176,8 @@ export async function create(url, key) {
       check(await sb.from('participations').update({ remarques_gn: d.remarques_gn ?? null }).eq('gn_id', G()).eq('user_id', await uid()));
     },
     // Nombre de joueurs inscrits (hors liste d'attente), lisible par tous
-    async nbJoueurs(g) {
-      return check(await sb.rpc('nb_joueurs', { g }));
+    async nbJoueurs(g, role = 'joueur') {
+      return check(await sb.rpc('nb_joueurs', { g, r: role }));
     },
     // GN courant ; sur les pages publiques sans GN choisi : le premier GN publié
     async getEvent() {
@@ -285,7 +295,7 @@ export async function create(url, key) {
     },
     // L'équipe orga (ORGA et ORGA+) du GN courant
     async listOrganisateurs() {
-      const parts = check(await sb.from('participations').select('user_id, role').eq('gn_id', G()).neq('role', 'joueur'));
+      const parts = check(await sb.from('participations').select('user_id, role').eq('gn_id', G()).in('role', ['mj', 'mjplus']));
       if (!parts.length) return [];
       const p = check(await sb.from('profiles').select('id, prenom, nom').in('id', parts.map((x) => x.user_id)).order('prenom'));
       return p.map((x) => ({ ...x, role: parts.find((y) => y.user_id === x.id).role }));

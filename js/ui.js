@@ -294,18 +294,22 @@ export function brancherBoutonsFichier(racine, liste, obtenirUrl) {
 // ---------------------------------------------------------------------
 export const ROLES = {
   joueur: 'Joueur',
+  pnj: 'PNJ',
   mj: 'ORGA',
   mjplus: 'ORGA+',
   admin: 'Super admin',
 };
 // Rôles qu'on peut avoir dans un GN (le super admin est global)
-export const ROLES_GN = { joueur: 'Joueur', mj: 'ORGA', mjplus: 'ORGA+' };
+export const ROLES_GN = { joueur: 'Joueur', pnj: 'PNJ', mj: 'ORGA', mjplus: 'ORGA+' };
+// Membre de l'équipe orga d'un GN (ORGA ou ORGA+)
+export const estOrgaRole = (role) => role === 'mj' || role === 'mjplus';
 export const STATUTS_GN = { brouillon: 'Brouillon', publie: 'Publié', archive: 'Archivé' };
-const NIVEAUX = { joueur: 0, mj: 1, mjplus: 2, admin: 3 };
+const NIVEAUX = { joueur: 0, pnj: 0, mj: 1, mjplus: 2, admin: 3 };
 export const niveauRole = (role) => NIVEAUX[role] ?? -1;
 
 export function badgeRole(role) {
   if (!role || role === 'joueur') return '';
+  if (role === 'pnj') return '<span class="badge badge-pnj">PNJ</span>';
   return `<span class="badge badge-mj">${esc(ROLES[role] || role)}</span>`;
 }
 
@@ -427,4 +431,59 @@ export function appliquerApparence(g) {
 // Nom du GN dans l'en-tête, avec son logo s'il en a un
 export function marqueHtml(g) {
   return `${g?.logo_url ? `<img class="logo-gn" src="${esc(g.logo_url)}" alt="">` : ''}${esc(g?.nom || 'GN')}`;
+}
+
+// ---------------------------------------------------------------------
+//  Inscription à un GN : joueur ou PNJ, code si le GN est sur invitation
+// ---------------------------------------------------------------------
+// Texte des places restantes pour un rôle (places : nombre max, nb : déjà inscrits)
+export function textePlaces(places, nb) {
+  if (!places) return '';
+  return nb >= places ? `complet (${places} places) : liste d'attente` : `${places - nb} place(s) sur ${places}`;
+}
+
+export function tarifsHtml(g) {
+  const lignes = [];
+  if (g.prix_joueur) lignes.push(`Joueur : <strong>${esc(g.prix_joueur)}</strong>`);
+  if (g.prix_pnj && g.places_pnj) lignes.push(`PNJ : <strong>${esc(g.prix_pnj)}</strong>`);
+  const billet = /^https?:\/\//.test(g.billetterie_url || '') ? `<a class="bouton bouton-secondaire bouton-petit" href="${esc(g.billetterie_url)}" target="_blank" rel="noopener">Billetterie</a>` : '';
+  return lignes.length || billet ? `<p class="tarifs">${lignes.join(' · ')} ${billet}</p>` : '';
+}
+
+// Ouvre une fenêtre de choix ; renvoie { role, code } ou null si la personne annule
+export async function demanderInscription(api, g) {
+  const [nbJ, nbP] = await Promise.all([api.nbJoueurs(g.id, 'joueur'), g.places_pnj ? api.nbJoueurs(g.id, 'pnj') : 0]);
+  const choix = (role, libelle, places, nb, prix) => `
+    <label class="choix-role-inscription"><input type="radio" name="role" value="${role}"${role === 'joueur' ? ' checked' : ''}>
+      <span><strong>${libelle}</strong>${prix ? ` · ${esc(prix)}` : ''}<br><small>${esc(textePlaces(places, nb) || 'places non limitées')}</small></span></label>`;
+  const d = document.createElement('dialog');
+  d.className = 'dialogue';
+  d.innerHTML = `
+    <form method="dialog" class="formulaire">
+      <h2>S'inscrire à ${esc(g.nom)}</h2>
+      ${g.places_pnj ? `<fieldset class="champ"><legend>Vous venez comme…</legend>
+        ${choix('joueur', 'Joueur', g.places_max, nbJ, g.prix_joueur)}
+        ${choix('pnj', 'PNJ', g.places_pnj, nbP, g.prix_pnj)}</fieldset>`
+      : `<p>Inscription comme joueur${g.prix_joueur ? ` · ${esc(g.prix_joueur)}` : ''}. <small class="aide">${esc(textePlaces(g.places_max, nbJ))}</small></p>`}
+      ${g.inscription_mode === 'invitation' ? `<div class="champ"><label for="ins-code">Code d'invitation <span class="requis">*</span></label>
+        <input id="ins-code" name="code" required autocomplete="off"><small>Les inscriptions à ce GN se font sur invitation : demandez le code à l'orga.</small></div>` : ''}
+      <p class="aide">Un ORGA+ du GN validera votre inscription.</p>
+      <div class="actions"><button type="button" class="bouton bouton-secondaire" value="annuler">Annuler</button><button class="bouton" value="ok">Confirmer</button></div>
+    </form>`;
+  document.body.appendChild(d);
+  return new Promise((ok) => {
+    const form = d.querySelector('form');
+    d.querySelector('[value=annuler]').onclick = () => d.close('annuler');
+    form.onsubmit = (e) => {
+      if (e.submitter?.value !== 'ok') return;
+      e.preventDefault();
+      d.close('ok');
+    };
+    d.onclose = () => {
+      const r = d.returnValue === 'ok' ? { role: form.role?.value || 'joueur', code: form.code?.value || null } : null;
+      d.remove();
+      ok(r);
+    };
+    d.showModal();
+  });
 }

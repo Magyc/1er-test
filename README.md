@@ -16,6 +16,7 @@ Outil de gestion de GN : présentation publique, espace joueurs et espace ORGA, 
 - Menu **La Forge** (super admin, accessible sans entrer dans un GN) : Mes jeux, **Gestion des GN**, **Comptes** (tous les comptes, leurs GN et rôles, super admin, suppression).
 - Page Gestion des GN : créer un GN (en partant de zéro ou en reprenant les règles d'un autre : budget, archétypes, compétences avec prérequis, tâches), le publier, l'archiver, le dupliquer, le supprimer, et nommer son équipe orga.
 - **Apparence et modules** (ORGA+, dans « Événement & site ») : couleur principale, ambiance (Sombre, Nuit bleue, Forêt, Braise, Brume), logo et bannière de chaque GN ; modules activables par GN (Compétences, BG, Tâches, Page équipe, Documents publics). Un module désactivé disparaît des menus et des pages, ses données sont gardées. Logo et bannière sont rangés dans le bucket `documents` sous `<gn>/apparence/`.
+- **Inscriptions** (ORGA+, dans « Événement & site ») : places joueurs et PNJ (liste d'attente séparée), prix joueur et PNJ, lien de billetterie, inscription directe ou sur invitation (code d'invitation dans la table `gn_codes`, vérifié par la fonction `rejoindre_gn`). Pas de fiche perso en liste d'attente ni pour les PNJ. Page « Liste d'attente » par ordre d'arrivée. Dans « Équipe orga », l'ORGA+ nomme ses ORGA parmi les inscrits (seul le super admin nomme les ORGA+).
 - Un GN est en **brouillon** (visible de son équipe seulement), **publié** (page publique et inscriptions ouvertes) ou **archivé**.
 
 ## Ce que fait le site

@@ -32,6 +32,14 @@ create table if not exists public.gns (
   points_competences int not null default 10,
   -- nombre de places joueurs (vide = illimité) ; au-delà, liste d'attente
   places_max int check (places_max > 0),
+  -- nombre de places PNJ (vide = pas d'inscription comme PNJ)
+  places_pnj int check (places_pnj > 0),
+  -- tarifs (texte libre : « 45 € », « 40 € avant mars »…) et billetterie en ligne
+  prix_joueur text,
+  prix_pnj text,
+  billetterie_url text check (billetterie_url ~ '^https?://'),
+  -- directe : tout le monde s'inscrit (validation ORGA+) ; invitation : il faut le code donné par l'orga
+  inscription_mode text not null default 'directe' check (inscription_mode in ('directe', 'invitation')),
   -- apparence : couleur principale (#rrggbb), ambiance (sombre, nuit, foret, braise, brume), images
   accent text check (accent ~ '^#[0-9a-fA-F]{6}$'),
   ambiance text,
@@ -75,7 +83,7 @@ create table if not exists public.coordonnees (
 create table if not exists public.participations (
   gn_id uuid not null references public.gns(id) on delete cascade,
   user_id uuid not null references public.profiles(id) on delete cascade,
-  role text not null default 'joueur' check (role in ('joueur', 'mj', 'mjplus')),
+  role text not null default 'joueur' check (role in ('joueur', 'pnj', 'mj', 'mjplus')),
   -- inscription validée par un MJ+ de ce GN
   inscription_valide_le timestamptz,
   inscription_valide_par uuid references public.profiles(id) on delete set null,
@@ -94,6 +102,13 @@ alter table public.gns add column if not exists ambiance text;
 alter table public.gns add column if not exists logo_chemin text;
 alter table public.gns add column if not exists banniere_chemin text;
 alter table public.gns add column if not exists modules jsonb not null default '{}'::jsonb;
+alter table public.gns add column if not exists places_pnj int check (places_pnj > 0);
+alter table public.gns add column if not exists prix_joueur text;
+alter table public.gns add column if not exists prix_pnj text;
+alter table public.gns add column if not exists billetterie_url text check (billetterie_url ~ '^https?://');
+alter table public.gns add column if not exists inscription_mode text not null default 'directe' check (inscription_mode in ('directe', 'invitation'));
+alter table public.participations drop constraint if exists participations_role_check;
+alter table public.participations add constraint participations_role_check check (role in ('joueur', 'pnj', 'mj', 'mjplus'));
 alter table public.participations add column if not exists liste_attente boolean not null default false;
 alter table public.participations add column if not exists remarques_gn text;
 
@@ -123,12 +138,13 @@ as $$
   select exists (select 1 from public.participations where gn_id = g and user_id = u);
 $$;
 
--- Nombre de joueurs inscrits à un GN (hors liste d'attente), lisible par tous
-create or replace function public.nb_joueurs(g uuid)
+drop function if exists public.nb_joueurs(uuid);
+-- Nombre de joueurs (ou de PNJ) inscrits à un GN, hors liste d'attente, lisible par tous
+create or replace function public.nb_joueurs(g uuid, r text default 'joueur')
 returns int
 language sql stable security definer set search_path = public
 as $$
-  select count(*)::int from public.participations where gn_id = g and role = 'joueur' and not liste_attente;
+  select count(*)::int from public.participations where gn_id = g and role = r and not liste_attente;
 $$;
 
 create or replace function public.is_membre(g uuid)
@@ -193,7 +209,7 @@ as $$
   select cible = auth.uid() or public.is_super_admin() or exists (
     select 1 from public.participations p
     where p.user_id = cible
-      and ((p.role <> 'joueur' and public.is_membre(p.gn_id)) or public.peut_gerer(p.gn_id, cible))
+      and ((p.role in ('mj', 'mjplus') and public.is_membre(p.gn_id)) or public.peut_gerer(p.gn_id, cible))
   );
 $$;
 
@@ -282,6 +298,7 @@ returns trigger
 language plpgsql security definer set search_path = public
 as $$
 declare
+  g public.gns;
   places int;
 begin
   -- une inscription validée par un MJ+ sort de la liste d'attente
@@ -292,11 +309,19 @@ begin
     return new;
   end if;
   if tg_op = 'INSERT' then
+    select * into g from public.gns where id = new.gn_id;
+    if new.role = 'pnj' and g.places_pnj is null then
+      raise exception 'Ce GN ne recrute pas de PNJ';
+    end if;
+    -- inscription sur invitation : seul le passage par rejoindre_gn (code vérifié) est accepté
+    if g.inscription_mode = 'invitation' and coalesce(current_setting('forge.code_ok', true), '') <> new.gn_id::text then
+      raise exception 'Les inscriptions à ce GN se font sur invitation : il faut le code donné par l''orga';
+    end if;
     new.inscription_valide_le := null;
     new.inscription_valide_par := null;
-    -- GN complet : le joueur passe en liste d'attente
-    select places_max into places from public.gns where id = new.gn_id;
-    new.liste_attente := new.role = 'joueur' and places is not null and public.nb_joueurs(new.gn_id) >= places;
+    -- plus de place : liste d'attente (joueurs et PNJ comptés séparément)
+    places := case new.role when 'pnj' then g.places_pnj else g.places_max end;
+    new.liste_attente := places is not null and public.nb_joueurs(new.gn_id, new.role) >= places;
     return new;
   end if;
   if new.liste_attente is distinct from old.liste_attente and not public.is_mjplus(new.gn_id) then
@@ -305,8 +330,11 @@ begin
   if new.remarques_gn is distinct from old.remarques_gn and new.user_id <> auth.uid() then
     raise exception 'Seule la personne inscrite écrit ses remarques';
   end if;
-  if new.role is distinct from old.role then
-    raise exception 'Seul un super admin attribue les rôles d''un GN';
+  -- un ORGA+ choisit son équipe parmi les inscrits (joueur, PNJ ou ORGA) ;
+  -- seul le super admin nomme ou retire un ORGA+
+  if new.role is distinct from old.role
+     and not (public.is_mjplus(new.gn_id) and old.role <> 'mjplus' and new.role <> 'mjplus' and new.user_id <> auth.uid()) then
+    raise exception 'Seul un super admin nomme les ORGA+ ; un ORGA+ choisit les ORGA parmi les inscrits';
   end if;
   -- la personne elle-même peut seulement remettre sa validation à zéro (quand elle modifie ses infos)
   if (new.inscription_valide_le, new.inscription_valide_par) is distinct from (old.inscription_valide_le, old.inscription_valide_par)
@@ -376,11 +404,11 @@ drop policy if exists "participations: inscription" on public.participations;
 drop policy if exists "participations: modification" on public.participations;
 drop policy if exists "participations: retrait" on public.participations;
 create policy "participations: lecture" on public.participations
-  for select using (user_id = auth.uid() or public.is_staff(gn_id) or (role <> 'joueur' and public.is_membre(gn_id)));
+  for select using (user_id = auth.uid() or public.is_staff(gn_id) or (role in ('mj', 'mjplus') and public.is_membre(gn_id)));
 create policy "participations: inscription" on public.participations
   for insert with check (
     public.is_super_admin()
-    or (user_id = auth.uid() and role = 'joueur' and exists (select 1 from public.gns where id = gn_id and statut = 'publie'))
+    or (user_id = auth.uid() and role in ('joueur', 'pnj') and exists (select 1 from public.gns where id = gn_id and statut = 'publie'))
   );
 create policy "participations: modification" on public.participations
   for update using (public.is_mjplus(gn_id) or user_id = auth.uid());
@@ -551,6 +579,10 @@ begin
       raise exception 'Votre fiche est en cours de validation ou validée par les ORGA : elle ne peut plus être modifiée.';
     end if;
     if tg_op = 'INSERT' then
+      if not exists (select 1 from public.participations
+                     where gn_id = new.gn_id and user_id = new.joueur_id and role = 'joueur' and not liste_attente) then
+        raise exception 'Vous pourrez créer votre personnage quand votre inscription de joueur sera sortie de la liste d''attente';
+      end if;
       new.commentaire_mj := null;
       new.archetype_id := null;
       new.valide_referent_par := null; new.valide_referent_le := null;
@@ -832,6 +864,49 @@ drop policy if exists "equipe: gestion MJ+" on public.equipe;
 create policy "equipe: lecture" on public.equipe for select using (public.gn_visible(gn_id));
 create policy "equipe: gestion MJ+" on public.equipe
   for all using (public.is_mjplus(gn_id)) with check (public.is_mjplus(gn_id));
+
+-- ---------- Codes d'invitation (lisibles des seuls ORGA+ du GN) ----------
+create table if not exists public.gn_codes (
+  gn_id uuid primary key references public.gns(id) on delete cascade,
+  code text not null check (length(code) >= 4)
+);
+alter table public.gn_codes enable row level security;
+drop policy if exists "codes: ORGA+" on public.gn_codes;
+create policy "codes: ORGA+" on public.gn_codes
+  for all using (public.is_mjplus(gn_id)) with check (public.is_mjplus(gn_id));
+
+-- Inscription de la personne connectée, comme joueur ou PNJ, avec le code si le GN est sur invitation
+create or replace function public.rejoindre_gn(g uuid, r text default 'joueur', code_saisi text default null)
+returns boolean
+language plpgsql security definer set search_path = public
+as $$
+declare
+  attente boolean;
+begin
+  if auth.uid() is null then
+    raise exception 'Connectez-vous d''abord';
+  end if;
+  if r not in ('joueur', 'pnj') then
+    raise exception 'Rôle invalide';
+  end if;
+  if not exists (select 1 from public.gns where id = g and statut = 'publie') then
+    raise exception 'Ce GN n''est pas ouvert aux inscriptions';
+  end if;
+  if exists (select 1 from public.gns where id = g and inscription_mode = 'invitation') then
+    if not exists (select 1 from public.gn_codes c where c.gn_id = g and lower(trim(c.code)) = lower(trim(coalesce(code_saisi, '')))) then
+      raise exception 'Code d''invitation incorrect';
+    end if;
+    perform set_config('forge.code_ok', g::text, true);
+  end if;
+  insert into public.participations (gn_id, user_id, role) values (g, auth.uid(), r)
+    on conflict (gn_id, user_id) do nothing;
+  perform set_config('forge.code_ok', '', true);
+  select liste_attente into attente from public.participations where gn_id = g and user_id = auth.uid();
+  return attente;
+end;
+$$;
+revoke execute on function public.rejoindre_gn(uuid, text, text) from public, anon;
+grant execute on function public.rejoindre_gn(uuid, text, text) to authenticated;
 
 -- ---------- Index : chaque page lit les données d'un seul GN ----------
 create index if not exists annonces_gn on public.annonces(gn_id, created_at desc);

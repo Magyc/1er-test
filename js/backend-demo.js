@@ -1,7 +1,7 @@
 // MODE DÉMO : fausses données enregistrées dans le navigateur (localStorage).
 // Sert à essayer le site sans rien configurer. Rien n'est envoyé sur Internet.
 
-const CLE_DB = 'forge-demo-db-v3';
+const CLE_DB = 'forge-demo-db-v4';
 const CLE_GN = 'forge-gn';
 const CLE_SESSION = 'gn-demo-session';
 const TAILLE_MAX = 1.5 * 1024 * 1024; // le navigateur a peu de place en démo
@@ -170,7 +170,7 @@ function versMultiGn(db) {
     delete p.role; delete p.inscription_valide_le; delete p.inscription_valide_par;
   });
   TABLES_GN.forEach((t) => (db[t] || []).forEach((x) => { x.gn_id ||= CHRONO; }));
-  db.gns = [{ ...db.evenement, id: CHRONO, slug: 'chronophages', statut: 'publie', places_max: 60 }];
+  db.gns = [{ ...db.evenement, id: CHRONO, slug: 'chronophages', statut: 'publie', places_max: 60, places_pnj: 15, prix_joueur: '60 € (repas compris)', prix_pnj: '25 €', billetterie_url: 'https://www.helloasso.com/', inscription_mode: 'directe' }];
   delete db.evenement;
 }
 
@@ -186,6 +186,7 @@ function autresGn(db) {
       presentation: 'Le royaume d\'Arvel s\'endort sous une brume qui efface les souvenirs. Chevaliers et herboristes partent à la recherche de sa source.\n\n(GN fictif du mode démo, pour essayer La Forge avec plusieurs jeux.)',
       infos_pratiques: 'Camp médiéval, tentes fournies.',
       accent: '#7fb77e', ambiance: 'foret', modules: { taches: false },
+      places_pnj: 3, prix_joueur: '45 €', prix_pnj: 'Gratuit', inscription_mode: 'invitation',
     },
     {
       id: OPUS2, slug: 'chronophages-2', statut: 'brouillon', nom: 'Chronophages II', sous_titre: 'Projet en préparation',
@@ -212,8 +213,11 @@ function autresGn(db) {
     { ...part(alice, 'joueur', true), remarques_gn: 'Je viens avec ma tente.' }, part(dorian, 'joueur'),
     part('demo-j01', 'joueur', true), part('demo-j02', 'joueur'), part('demo-j03', 'joueur', true), part('demo-j04', 'joueur'),
     { ...part('demo-j05', 'joueur'), liste_attente: true, remarques_gn: 'Je peux venir en covoiturage depuis Nantes.' },
+    { ...part('demo-j06', 'pnj', true) },
+    { ...part('demo-j07', 'joueur'), liste_attente: true, created_at: new Date(Date.now() + 60000).toISOString() },
     { gn_id: OPUS2, user_id: 'demo-mjplus', role: 'mjplus', created_at: maintenant() },
   );
+  db.gn_codes = [{ gn_id: BRUMES, code: 'ARVEL' }];
   db.referents.push(
     { gn_id: BRUMES, joueur_id: alice, mj_id: 'demo-mj2' }, { gn_id: BRUMES, joueur_id: dorian, mj_id: 'demo-mj2' },
     { gn_id: BRUMES, joueur_id: 'demo-j01', mj_id: 'demo-mj' }, { gn_id: BRUMES, joueur_id: 'demo-j02', mj_id: 'demo-mj2' },
@@ -418,7 +422,8 @@ export function create() {
     const p = moiBrut();
     return p ? avecGn(lireDb(), p) : null;
   };
-  const NIVEAU = { joueur: 0, mj: 1, mjplus: 2, admin: 3 };
+  const NIVEAU = { joueur: 0, pnj: 0, mj: 1, mjplus: 2, admin: 3 };
+  const ORGA = ['mj', 'mjplus'];
   const niveau = () => NIVEAU[moi()?.role] ?? -1;
   const exigerMembre = () => {
     if (niveau() < 0) throw new Error('Vous ne participez pas à ce GN.');
@@ -452,7 +457,7 @@ export function create() {
   };
   const bgVisible = (b) => duGn(b) && (peutGerer(b.joueur_id) || (b.joueur_id === moi()?.id && b.valide_referent_le && b.valide_mjplus_le));
   const PERSONNEL = ['email', 'date_naissance', 'telephone', 'discord', 'urgence_nom', 'urgence_telephone', 'regime', 'sante', 'remarques'];
-  const nbJoueurs = (db, g) => db.participations.filter((x) => x.gn_id === g && x.role === 'joueur' && !x.liste_attente).length;
+  const nbJoueurs = (db, g, role = 'joueur') => db.participations.filter((x) => x.gn_id === g && x.role === role && !x.liste_attente).length;
   // Comme dans la vraie base : seuls la personne et les ORGA+ du GN voient les infos personnelles
   const filtrer = (p) => {
     if (!p) return p;
@@ -488,7 +493,7 @@ export function create() {
       const rang = (p) => (p.super_admin ? 9 : Math.max(...db.participations.filter((x) => x.user_id === p.id).map((x) => NIVEAU[x.role]), -1));
       return db.profiles.filter((p) => !p.id.startsWith('demo-j')).map((p) => {
         const roles = db.participations.filter((x) => x.user_id === p.id)
-          .map((x) => `${{ joueur: 'joueur', mj: 'ORGA', mjplus: 'ORGA+' }[x.role]} ${db.gns.find((g) => g.id === x.gn_id)?.nom || ''}`);
+          .map((x) => `${{ joueur: 'joueur', pnj: 'PNJ', mj: 'ORGA', mjplus: 'ORGA+' }[x.role]} ${db.gns.find((g) => g.id === x.gn_id)?.nom || ''}`);
         return { email: p.email, rang: rang(p), nom: `${p.prenom || ''} ${p.nom || ''}`.trim(), description: p.super_admin ? 'Super admin' : roles.join(' · ') };
       }).sort((a, b) => b.rang - a.rang);
     },
@@ -549,15 +554,22 @@ export function create() {
       const db = lireDb();
       return copie(db.gns.find((g) => g.slug === slug && gnVisible(db, g)) || null);
     },
-    async rejoindreGn(gid) {
+    async rejoindreGn(gid, { role = 'joueur', code = null } = {}) {
       const db = lireDb();
       const p = moiBrut();
       if (!p) throw new Error('Connectez-vous d\'abord.');
       const g = db.gns.find((x) => x.id === gid);
       if (!g || g.statut !== 'publie') throw new Error('Ce GN n\'est pas ouvert aux inscriptions.');
+      if (!['joueur', 'pnj'].includes(role)) throw new Error('Rôle invalide.');
+      if (role === 'pnj' && !g.places_pnj) throw new Error('Ce GN ne recrute pas de PNJ.');
+      if (g.inscription_mode === 'invitation') {
+        const attendu = (db.gn_codes || []).find((x) => x.gn_id === gid)?.code || '';
+        if (!attendu || attendu.trim().toLowerCase() !== String(code || '').trim().toLowerCase()) throw new Error('Code d\'invitation incorrect.');
+      }
       let part = participation(db, p.id, gid);
       if (!part) {
-        part = { gn_id: gid, user_id: p.id, role: 'joueur', created_at: maintenant(), liste_attente: !!g.places_max && nbJoueurs(db, gid) >= g.places_max };
+        const places = role === 'pnj' ? g.places_pnj : g.places_max;
+        part = { gn_id: gid, user_id: p.id, role, created_at: maintenant(), liste_attente: !!places && nbJoueurs(db, gid, role) >= places };
         db.participations.push(part);
       }
       ecrireDb(db);
@@ -577,8 +589,20 @@ export function create() {
       part.remarques_gn = d.remarques_gn || '';
       ecrireDb(db);
     },
-    async nbJoueurs(g) {
-      return nbJoueurs(lireDb(), g);
+    async nbJoueurs(g, role = 'joueur') {
+      return nbJoueurs(lireDb(), g, role);
+    },
+    async getCodeInvitation() {
+      exigerMjPlus();
+      return (lireDb().gn_codes || []).find((x) => x.gn_id === G())?.code || '';
+    },
+    async saveCodeInvitation(code) {
+      exigerMjPlus();
+      if (code && code.trim().length < 4) throw new Error('Le code d\'invitation doit faire au moins 4 caractères.');
+      const db = lireDb();
+      db.gn_codes = (db.gn_codes || []).filter((x) => x.gn_id !== G());
+      if (code) db.gn_codes.push({ gn_id: G(), code: code.trim() });
+      ecrireDb(db);
     },
     // GN courant ; sur les pages publiques sans GN choisi : le premier GN publié
     async getEvent() {
@@ -630,7 +654,7 @@ export function create() {
       const db = lireDb();
       return db.profiles.filter((p) => participation(db, p.id))
         .map((p) => ({ ...avecGn(db, { ...p, super_admin: false }) }))
-        .filter((p) => p.role !== 'joueur' || peutGerer(p.id))
+        .filter((p) => ORGA.includes(p.role) || peutGerer(p.id))
         .map((p) => filtrer(copie(p)));
     },
     async getProfile(pid) {
@@ -638,7 +662,7 @@ export function create() {
       const brut = db.profiles.find((x) => x.id === pid);
       if (!brut) return null;
       const p = avecGn(db, { ...brut, super_admin: false });
-      if (pid !== moi()?.id && !(p.role && p.role !== 'joueur') && !(p.role === 'joueur' && peutGerer(pid))) return null;
+      if (pid !== moi()?.id && !ORGA.includes(p.role) && !(p.role && peutGerer(pid))) return null;
       return filtrer(copie(p));
     },
     async validerInscription(joueurId, oui) {
@@ -689,7 +713,7 @@ export function create() {
     // L'équipe orga (ORGA et ORGA+) du GN courant
     async listOrganisateurs() {
       const db = lireDb();
-      return db.participations.filter((x) => duGn(x) && x.role !== 'joueur').map((x) => {
+      return db.participations.filter((x) => duGn(x) && ORGA.includes(x.role)).map((x) => {
         const p = db.profiles.find((y) => y.id === x.user_id) || {};
         return { id: p.id, prenom: p.prenom, nom: p.nom, role: x.role };
       }).sort((a, b) => (a.prenom || '').localeCompare(b.prenom || ''));
@@ -709,10 +733,16 @@ export function create() {
       }).sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
     },
     // role : 'joueur', 'mj', 'mjplus', ou null pour retirer la personne du GN courant
+    // Le super admin attribue tous les rôles ; un ORGA+ choisit les ORGA parmi les inscrits de son GN
     async setRoleGn(userId, role, g = G()) {
-      exigerAdmin();
       const db = lireDb();
       const part = participation(db, userId, g);
+      if (niveau() < 3) {
+        exigerMjPlus();
+        if (g !== gn || !part || !role || role === 'mjplus' || part.role === 'mjplus' || userId === moi()?.id) {
+          throw new Error('Seul un super admin nomme les ORGA+ ; un ORGA+ choisit les ORGA parmi les inscrits.');
+        }
+      }
       if (!role) db.participations = db.participations.filter((x) => x !== part);
       else if (part) part.role = role;
       else db.participations.push({ gn_id: g, user_id: userId, role, created_at: maintenant() });
@@ -808,6 +838,10 @@ export function create() {
       if (d.statut === 'valide') d.statut = 'soumis'; // « validée » ne s'obtient que par la double validation
       if (d.archetype_id && !db.archetypes.some((a) => a.id === d.archetype_id && duGn(a))) throw new Error('Archétype d\'un autre GN.');
       if (d.competences && d.competences.some((cid) => !comps.some((c) => c.id === cid))) throw new Error('Une compétence choisie n\'appartient pas à ce GN.');
+      if (!estMj && !p) {
+        const part = participation(db, joueurId);
+        if (part?.role !== 'joueur' || part.liste_attente) throw new Error('Vous pourrez créer votre personnage quand votre inscription de joueur sera sortie de la liste d\'attente.');
+      }
       if (!estMj) {
         if (p && (p.statut === 'valide' || p.valide_referent_le || p.valide_mjplus_le)) {
           throw new Error('Votre fiche est en cours de validation ou validée par les ORGA : elle ne peut plus être modifiée.');

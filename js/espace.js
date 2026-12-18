@@ -1,11 +1,11 @@
 // Espace connecté : joueurs et ORGA.
-import { getApi } from './api.js?v=21';
+import { getApi } from './api.js?v=22';
 import {
   esc, fmtDateCourte, datesEvenement, compteARebours, joursAvant, texteEnParagraphes, toast, action,
   lireFormulaire, bandeauDemo, champsProfilHtml, profilComplet, nomComplet,
   badgeStatut, STATUTS_PERSO, age, boutonsFichierHtml, brancherBoutonsFichier, ROLES, ROLES_GN, STATUTS_GN, niveauRole, badgeRole, carteMembreHtml, redimensionnerImage, avatarHtml,
-  AMBIANCES, MODULES, modulesActifs, appliquerApparence, marqueHtml,
-} from './ui.js?v=21';
+  AMBIANCES, MODULES, modulesActifs, appliquerApparence, marqueHtml, estOrgaRole, demanderInscription, textePlaces, tarifsHtml,
+} from './ui.js?v=22';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -50,6 +50,7 @@ const MENU_MJ = [
   ['fichiers-mj', 'Espace ORGA', 1],
   ['documents', 'Documents publics', 1],
   ['taches', 'Tâches des joueurs', 2],
+  ['attente', 'Liste d\'attente', 2],
   ['equipe', 'Équipe orga', 2],
   ['evenement', 'Événement & site', 2],
 ];
@@ -70,11 +71,12 @@ const VUES = {
   competences: vueCompetences,
   taches: vueTaches,
   equipe: vueEquipe,
+  attente: vueListeAttente,
 };
 // Vues qui dépendent d'un module du GN (désactivable dans « Événement & site »)
 const MODULE_VUE = { competences: 'competences', taches: 'taches', equipe: 'equipe', documents: 'documents', bg: 'bg' };
 const mod = (m) => modulesActifs(gnCourant)[m];
-const NIVEAU_VUE = { taches: 2, equipe: 2, competences: 1, joueurs: 1, joueur: 1, annonces: 1, 'fichiers-mj': 1, documents: 1, evenement: 2 };
+const NIVEAU_VUE = { attente: 2, taches: 2, equipe: 2, competences: 1, joueurs: 1, joueur: 1, annonces: 1, 'fichiers-mj': 1, documents: 1, evenement: 2 };
 // Pages de la plateforme, hors de tout GN : [vue, libellé, réservé au super admin]
 const MENU_FORGE = [
   ['jeux', 'Mes jeux', false],
@@ -94,7 +96,8 @@ function dessinerMenu(courante) {
   let html = '';
   // Deux espaces séparés : la plateforme (hors GN) ou le GN ouvert, jamais les deux
   if (gnCourant) {
-    const items = (estMj() ? MENU_MJ.filter(([, , n]) => niveau() >= n) : MENU_JOUEUR)
+    // un PNJ n'a pas de fiche de personnage à remplir
+    const items = (estMj() ? MENU_MJ.filter(([, , n]) => niveau() >= n) : MENU_JOUEUR.filter(([id]) => !(id === 'personnage' && moi().role === 'pnj')))
       .filter(([id]) => !MODULE_VUE[id] || mod(MODULE_VUE[id]));
     html = items.map(lien).join('');
   } else {
@@ -404,6 +407,13 @@ function competencesCochees(zone) {
 }
 
 async function vuePersonnage() {
+  if (moi().role === 'pnj' || (moi().liste_attente && !(await api.getPersonnage(moi().id)))) {
+    vue.innerHTML = `<h1>Ma fiche de personnage</h1>
+      <div class="encart">${moi().role === 'pnj'
+    ? 'Vous êtes inscrit comme PNJ : l\'orga vous donnera vos rôles. Pas de fiche à remplir de votre côté.'
+    : 'Vous êtes sur la liste d\'attente. Vous pourrez créer votre personnage dès qu\'un ORGA+ vous aura donné une place.'}</div>`;
+    return;
+  }
   const [perso, regles, refs] = await Promise.all([api.getPersonnage(moi().id), chargerReglesCompetences(), mesReferents()]);
   const verrou = verrouillee(perso);
   const archetype = regles.archetypes.find((a) => a.id === perso?.archetype_id);
@@ -484,7 +494,7 @@ async function chargerTout() {
   const persoDe = new Map(persos.map((x) => [x.joueur_id, x]));
   const secretDe = new Map(secrets.map((x) => [x.joueur_id, x]));
   const orgaDe = new Map(orgas.map((o) => [o.id, o]));
-  const joueurs = profils.filter((p) => p.role === 'joueur').map((p) => {
+  const joueurs = profils.filter((p) => p.role === 'joueur' || p.role === 'pnj').map((p) => {
     const mesBg = bgDe.get(p.id) || [];
     const nbBgValides = mesBg.filter((b) => b.valide_referent_le && b.valide_mjplus_le).length;
     const refs = (refsDe.get(p.id) || []).map((r) => orgaDe.get(r.mj_id)).filter(Boolean);
@@ -497,9 +507,11 @@ async function chargerTout() {
       secret: secretDe.get(p.id) || null,
       referents: refs,
       jeSuisReferent: refs.some((o) => o.id === moi().id),
+      estPnj: p.role === 'pnj',
     };
   });
-  return { profils, joueurs, budget: regles.budget };
+  // les PNJ sont rangés à part : les fiches, jauges et statistiques concernent les joueurs
+  return { profils, joueurs: joueurs.filter((j) => !j.estPnj), pnjs: joueurs.filter((j) => j.estPnj), budget: regles.budget };
 }
 
 async function vueTableauDeBord() {
@@ -591,10 +603,11 @@ function alertePoints(j, budget) {
 }
 
 async function vueJoueurs() {
-  const [{ profils, joueurs, budget }, taches, faites] = await Promise.all([chargerTout(), api.listTaches(), api.listTachesFaites()]);
-  const mjs = profils.filter((p) => p.role !== 'joueur');
+  const [{ profils, joueurs, pnjs, budget }, taches, faites] = await Promise.all([chargerTout(), api.listTaches(), api.listTachesFaites()]);
+  const mjs = profils.filter((p) => estOrgaRole(p.role));
+  const tous = joueurs.concat(pnjs);
   const plus = estMjPlus();
-  const photos = await api.photoUrls(joueurs).catch(() => ({}));
+  const photos = await api.photoUrls(tous).catch(() => ({}));
   // part des tâches faites par chaque joueur (0 à 1)
   joueurs.forEach((j) => {
     const ctx = { profil: j, perso: j.perso, nbBg: j.nbBgValides, faites: new Set(faites.filter((f) => f.joueur_id === j.id).map((f) => f.tache_id)) };
@@ -627,7 +640,7 @@ async function vueJoueurs() {
   }).join('')}</div>`;
   const moyenneTaches = n && taches.length ? Math.round((joueurs.reduce((t, j) => t + j.tachesFaites, 0) / (n * taches.length)) * 100) : null;
   vue.innerHTML = `
-    <h1>${plus ? 'Joueurs' : 'Mes joueurs'} <span class="compteur">${joueurs.length}</span></h1>
+    <h1>${plus ? 'Joueurs' : 'Mes joueurs'} <span class="compteur">${joueurs.length}</span>${pnjs.length ? ` <small class="aide">+ ${pnjs.length} PNJ</small>` : ''}</h1>
     ${plus ? '' : '<p class="aide">Vous voyez les joueurs dont vous êtes ORGA référent. Les ORGA+ attribuent les joueurs aux ORGA. Les coordonnées et infos personnelles sont réservées aux ORGA+.</p>'}
     <h2 class="titre-jauges">Avancement ${moyenneTaches != null ? `<small class="aide">· tâches accomplies en moyenne : ${moyenneTaches} %</small>` : ''}</h2>
     ${jaugesHtml}
@@ -635,7 +648,8 @@ async function vueJoueurs() {
     <div class="barre-outils">
       <input type="search" id="recherche" placeholder="Rechercher un nom, un perso, un ORGA…" aria-label="Rechercher">
       <select id="filtre" aria-label="Filtrer">
-        <option value="">Tous les joueurs</option>
+        <option value="">Joueurs${pnjs.length ? ' et PNJ' : ''}</option>
+        ${pnjs.length ? '<option value="pj">Joueurs seulement</option><option value="pnj">PNJ seulement</option>' : ''}
         <optgroup label="Pas encore fait">${JAUGES.map(([cle, libelle]) => `<option value="manque-${cle}">${esc(libelle.replace(/^(Fiches|Profils|Inscriptions|BG) /, ''))} : non</option>`).join('')}</optgroup>
         ${plus ? `<optgroup label="À traiter">
         <option value="miens">Mes joueurs (dont je suis référent)</option>
@@ -661,6 +675,8 @@ async function vueJoueurs() {
   const tbody = document.getElementById('lignes');
   const filtre = document.getElementById('filtre');
   const FILTRES = {
+    pj: (j) => !j.estPnj,
+    pnj: (j) => j.estPnj,
     miens: (j) => j.jeSuisReferent,
     'sans-ref': (j) => !j.referents.length,
     inscription: (j) => !j.inscription_valide_le,
@@ -669,20 +685,20 @@ async function vueJoueurs() {
     bg: (j) => j.bgAValider > 0,
     points: (j) => j.perso && j.perso.points > budget,
   };
-  JAUGES.forEach(([cle, , test]) => { FILTRES[`manque-${cle}`] = (j) => !test(j); });
+  JAUGES.forEach(([cle, , test]) => { FILTRES[`manque-${cle}`] = (j) => !j.estPnj && !test(j); });
   const dessiner = () => {
     const f = document.getElementById('recherche').value.toLowerCase();
     const cle = filtre?.value;
-    const liste = joueurs.filter((j) => (!cle || FILTRES[cle](j))
+    const liste = tous.filter((j) => (!cle || FILTRES[cle](j))
       && (!f || [nomComplet(j), j.email, j.perso?.nom, j.perso?.archetype, ...j.referents.map(nomComplet)].join(' ').toLowerCase().includes(f)));
     tbody.innerHTML = liste.length ? liste.map((j) => `
       <tr>
-        <td><a class="nom-avatar" href="#joueur/${encodeURIComponent(j.id)}">${avatarHtml(photos[j.id], nomComplet(j))} ${esc(nomComplet(j))}</a></td>
+        <td><a class="nom-avatar" href="#joueur/${encodeURIComponent(j.id)}">${avatarHtml(photos[j.id], nomComplet(j))} ${esc(nomComplet(j))}</a>${j.estPnj ? ' ' + badgeRole('pnj') : ''}</td>
         ${plus ? `<td>${esc(j.email)}<br><small>${esc(j.telephone || '')}${j.discord ? ` · Discord : ${esc(j.discord)}` : ''}</small></td>
         <td>${j.liste_attente ? '<span class="badge badge-attente">Liste d\'attente</span><br>' : ''}${j.inscription_valide_le ? '<span class="badge badge-valide">Validée</span>'
     : profilComplet(j) ? '<span class="badge badge-soumis">À valider</span>' : '<span class="badge badge-brouillon">Incomplète</span>'}</td>` : ''}
         <td>${j.referents.length ? j.referents.map((o) => esc(nomComplet(o))).join('<br>') : '<span class="vide">—</span>'}</td>
-        <td>${j.perso?.nom ? esc(j.perso.nom) + '<br>' : ''}${j.perso?.archetype ? `<small>${esc(j.perso.archetype)}</small><br>` : ''}${badgeStatut(j.perso?.statut)}
+        <td>${j.estPnj ? '<span class="vide">PNJ</span>' : ''}${j.perso?.nom ? esc(j.perso.nom) + '<br>' : ''}${j.perso?.archetype ? `<small>${esc(j.perso.archetype)}</small><br>` : ''}${badgeStatut(j.perso?.statut)}
           ${j.perso && j.perso.statut !== 'brouillon' ? `<br>${etatValidations(j.perso)}` : ''} ${alertePoints(j, budget)}</td>
         <td>${j.nbBg ? `${j.nbBg} fichier(s)${j.bgAValider ? `<br><span class="badge badge-soumis">${j.bgAValider} à valider</span>` : ''}` : '—'}</td>
       </tr>`).join('') : `<tr><td colspan="${plus ? 6 : 4}" class="vide">Aucun joueur trouvé.</td></tr>`;
@@ -756,7 +772,7 @@ async function vueFicheJoueur(id) {
     <h1 class="titre-avatar">${avatarHtml(photo, nomComplet(p), 'moyen')} ${esc(nomComplet(p))} ${badgeRole(p.role)}</h1>
     <p class="aide">${voirInfos ? esc(p.email) + ' · ' : ''}inscrit le ${esc(fmtDateCourte(p.created_at))}</p>
 
-    ${p.role === 'joueur' ? `
+    ${p.role === 'joueur' || p.role === 'pnj' ? `
     <section class="carte">
       <h2>ORGA référents</h2>
       ${plus ? `<form id="form-referents" class="formulaire">
@@ -769,7 +785,7 @@ async function vueFicheJoueur(id) {
       <h2>Inscription et infos personnelles
         ${p.inscription_valide_le ? '<span class="badge badge-valide">Validée ✔</span>' : '<span class="badge badge-soumis">À valider</span>'}
         ${p.liste_attente ? '<span class="badge badge-attente">Liste d\'attente</span>' : ''}</h2>
-      ${p.liste_attente ? '<p class="aide">Ce joueur s\'est inscrit alors que le GN était complet. Valider son inscription lui donne une place.</p>' : ''}
+      ${p.liste_attente ? '<p class="aide">Cette personne s\'est inscrite alors qu\'il n\'y avait plus de place. Valider son inscription lui donne une place (voir la <a href="#attente">liste d\'attente</a>).</p>' : ''}
       ${p.remarques_gn ? `<p class="encart encart-discret"><strong>Remarques du joueur pour ce GN :</strong> ${esc(p.remarques_gn)}</p>` : ''}
       <form id="form-profil" class="formulaire grille">
         ${champsProfilHtml(p)}
@@ -1040,7 +1056,7 @@ async function vueDocuments() {
 }
 
 async function vueEvenement() {
-  const ev = await api.getEvent();
+  const [ev, code] = await Promise.all([api.getEvent(), api.getCodeInvitation().catch(() => '')]);
   vue.innerHTML = `
     <h1>Événement & site</h1>
     <p class="aide">Ces informations s'affichent sur la page d'accueil publique et dans l'espace des joueurs.</p>
@@ -1051,6 +1067,16 @@ async function vueEvenement() {
       <div class="champ"><label for="e-fin">Date de fin</label><input id="e-fin" name="date_fin" type="date" value="${esc(ev.date_fin)}"></div>
       <div class="champ"><label for="e-lieu">Lieu</label><input id="e-lieu" name="lieu" value="${esc(ev.lieu)}"></div>
       <div class="champ"><label for="e-places">Nombre de places joueurs</label><input id="e-places" name="places_max" type="number" min="1" value="${esc(ev.places_max ?? '')}" placeholder="Illimité"><small>Au-delà, les inscriptions passent en liste d'attente.</small></div>
+      <div class="champ"><label for="e-pnj">Nombre de places PNJ</label><input id="e-pnj" name="places_pnj" type="number" min="1" value="${esc(ev.places_pnj ?? '')}" placeholder="Pas de PNJ"><small>Vide : pas d'inscription comme PNJ.</small></div>
+      <div class="champ"><label for="e-prix-j">Prix joueur</label><input id="e-prix-j" name="prix_joueur" value="${esc(ev.prix_joueur)}" placeholder="Ex. : 60 € (repas compris)"></div>
+      <div class="champ"><label for="e-prix-p">Prix PNJ</label><input id="e-prix-p" name="prix_pnj" value="${esc(ev.prix_pnj)}" placeholder="Ex. : 25 €"></div>
+      <div class="champ"><label for="e-billet">Lien de la billetterie</label><input id="e-billet" name="billetterie_url" type="url" value="${esc(ev.billetterie_url)}" placeholder="https://…"><small>HelloAsso, Weezevent… Affiché sur la page du GN.</small></div>
+      <div class="champ"><label for="e-mode">Mode d'inscription</label>
+        <select id="e-mode" name="inscription_mode">
+          <option value="directe"${ev.inscription_mode !== 'invitation' ? ' selected' : ''}>Directe : tout le monde s'inscrit, un ORGA+ valide</option>
+          <option value="invitation"${ev.inscription_mode === 'invitation' ? ' selected' : ''}>Sur invitation : il faut un code</option>
+        </select></div>
+      <div class="champ" id="zone-code"${ev.inscription_mode === 'invitation' ? '' : ' hidden'}><label for="e-code">Code d'invitation <span class="requis">*</span></label><input id="e-code" name="code" value="${esc(code)}" minlength="4" autocomplete="off"><small>À donner aux personnes invitées. Visible des seuls ORGA+.</small></div>
       <div class="champ pleine"><label for="e-pres">Présentation du jeu (page d'accueil)</label><textarea id="e-pres" name="presentation" rows="8">${esc(ev.presentation)}</textarea><small>Laissez une ligne vide entre deux paragraphes.</small></div>
       <div class="champ pleine"><label for="e-infos">Infos pratiques</label><textarea id="e-infos" name="infos_pratiques" rows="6">${esc(ev.infos_pratiques)}</textarea></div>
       <div class="actions pleine"><a class="bouton bouton-secondaire" href="gn.html?g=${encodeURIComponent(gnCourant.slug)}" target="_blank">Voir la page du GN</a><button class="bouton" type="submit">Enregistrer</button></div>
@@ -1102,15 +1128,28 @@ async function vueEvenement() {
     }, 'Apparence enregistrée.');
   };
   const form = document.getElementById('form-ev');
+  form.inscription_mode.onchange = () => { document.getElementById('zone-code').hidden = form.inscription_mode.value !== 'invitation'; };
   form.onsubmit = (e) => {
     e.preventDefault();
     const d = lireFormulaire(form);
+    const codeSaisi = (d.code || '').trim();
+    delete d.code;
     d.places_max = d.places_max ? Number(d.places_max) : null;
+    d.places_pnj = d.places_pnj ? Number(d.places_pnj) : null;
+    d.billetterie_url = d.billetterie_url || null;
+    if (d.inscription_mode === 'invitation' && codeSaisi.length < 4) {
+      toast('Choisissez un code d\'invitation d\'au moins 4 caractères.', 'erreur');
+      return;
+    }
     if (d.date_debut && d.date_fin && d.date_fin < d.date_debut) {
       toast('La date de fin est avant la date de début.', 'erreur');
       return;
     }
-    action(e.submitter, () => api.saveEvent(d), 'Événement enregistré.');
+    action(e.submitter, async () => {
+      await api.saveEvent(d);
+      if (codeSaisi !== code) await api.saveCodeInvitation(codeSaisi);
+      gnCourant = { ...gnCourant, ...d };
+    }, 'Événement enregistré.');
   };
 }
 
@@ -1341,10 +1380,57 @@ async function vueTaches() {
 // ---------------------------------------------------------------------
 //  Équipe orga (page publique, gérée par les ORGA+)
 // ---------------------------------------------------------------------
+// ---------------------------------------------------------------------
+//  Liste d'attente (ORGA+) : par ordre d'arrivée
+// ---------------------------------------------------------------------
+async function vueListeAttente() {
+  const { joueurs, pnjs } = await chargerTout();
+  const ev = gnCourant;
+  const tous = joueurs.concat(pnjs);
+  const occupe = (role) => tous.filter((j) => (role === 'pnj') === j.estPnj && !j.liste_attente).length;
+  const attente = tous.filter((j) => j.liste_attente).sort((a, b) => (a.inscrit_le || '').localeCompare(b.inscrit_le || ''));
+  const ligne = (j, i) => `
+    <tr>
+      <td><strong>${i + 1}</strong></td>
+      <td><a href="#joueur/${encodeURIComponent(j.id)}">${esc(nomComplet(j))}</a> ${j.estPnj ? badgeRole('pnj') : ''}</td>
+      <td>${esc(fmtDateCourte(j.inscrit_le))}</td>
+      <td>${profilComplet(j) ? '<span class="badge badge-valide">Complet</span>' : '<span class="badge badge-brouillon">Incomplet</span>'}</td>
+      <td>${j.remarques_gn ? `<small>${esc(j.remarques_gn)}</small>` : '<span class="vide">—</span>'}</td>
+      <td><button type="button" class="bouton bouton-petit" data-place="${esc(j.id)}"${profilComplet(j) ? '' : ' disabled title="Profil incomplet : la personne doit d\'abord le compléter"'}>Donner une place</button></td>
+    </tr>`;
+  vue.innerHTML = `
+    <h1>Liste d'attente <span class="compteur">${attente.length}</span></h1>
+    <p class="aide">Par ordre d'arrivée. « Donner une place » valide l'inscription : la personne sort de la liste et peut créer son personnage.</p>
+    <div class="tuiles">
+      <div class="tuile"><span class="tuile-valeur">${occupe('joueur')}${ev.places_max ? ` / ${ev.places_max}` : ''}</span><span class="tuile-libelle">places joueurs occupées</span></div>
+      ${ev.places_pnj ? `<div class="tuile"><span class="tuile-valeur">${occupe('pnj')} / ${ev.places_pnj}</span><span class="tuile-libelle">places PNJ occupées</span></div>` : ''}
+    </div>
+    ${attente.length ? `<div class="tableau-conteneur"><table class="tableau">
+      <thead><tr><th>#</th><th>Nom</th><th>Inscrit le</th><th>Profil</th><th>Remarques</th><th></th></tr></thead>
+      <tbody>${attente.map(ligne).join('')}</tbody></table></div>` : '<p class="vide">Personne en liste d\'attente.</p>'}`;
+  vue.querySelectorAll('[data-place]').forEach((b) => {
+    b.onclick = () => action(b, async () => { await api.validerInscription(b.dataset.place, true); await vueListeAttente(); }, 'Place donnée : inscription validée.');
+  });
+}
+
 async function vueEquipe() {
-  const equipe = await api.listEquipe();
+  const [equipe, { profils }] = await Promise.all([api.listEquipe(), chargerTout()]);
+  const orgas = profils.filter((p) => estOrgaRole(p.role)).sort((a, b) => nomComplet(a).localeCompare(nomComplet(b)));
+  const inscrits = profils.filter((p) => p.role === 'joueur' || p.role === 'pnj').sort((a, b) => nomComplet(a).localeCompare(nomComplet(b)));
   vue.innerHTML = `
     <h1>Équipe orga</h1>
+    <section class="carte">
+      <h2>Les ORGA de ce GN</h2>
+      <p class="aide">Choisissez vos ORGA parmi les personnes déjà inscrites à ce GN (joueurs ou PNJ). Seul le super admin nomme les ORGA+.</p>
+      <ul class="liste-equipe">${orgas.map((o) => `<li>${esc(nomComplet(o))} ${badgeRole(o.role)}
+        ${o.role === 'mj' ? `<button type="button" class="lien lien-danger" data-retirer-orga="${esc(o.id)}">Retirer de l'équipe</button>` : ''}</li>`).join('')}</ul>
+      <form id="form-nommer" class="formulaire en-ligne">
+        <select name="user" aria-label="Personne inscrite" required><option value="">Choisir une personne inscrite…</option>
+          ${inscrits.map((p) => `<option value="${esc(p.id)}">${esc(nomComplet(p))}${p.role === 'pnj' ? ' (PNJ)' : ''}</option>`).join('')}</select>
+        <button class="bouton" type="submit"${inscrits.length ? '' : ' disabled'}>Nommer ORGA</button>
+      </form>
+    </section>
+    <h2>Page publique « L'équipe »</h2>
     <p class="aide">Ces fiches s'affichent sur la page publique <a href="equipe.html" target="_blank">« L'équipe »</a>.</p>
     <div class="equipe">${equipe.map((m) => `<article class="membre">${carteMembreHtml(m)}
       <p class="actions-carte"><button type="button" class="lien" data-modif="${esc(m.id)}">Modifier</button>
@@ -1353,7 +1439,9 @@ async function vueEquipe() {
       <h2 id="titre-form-membre">Ajouter un membre</h2>
       <form id="form-membre" class="formulaire grille">
         <input type="hidden" name="mid">
-        <div class="champ"><label for="m-nom">Nom ou pseudo</label><input id="m-nom" name="nom" required></div>
+        <div class="champ pleine"><label for="m-choix">Reprendre un ORGA du GN (facultatif)</label>
+          <select id="m-choix"><option value="">— Saisir à la main —</option>${orgas.map((o) => `<option value="${esc(o.id)}">${esc(nomComplet(o))}</option>`).join('')}</select></div>
+        <div class="champ"><label for="m-nom">Nom ou pseudo <span class="requis">*</span></label><input id="m-nom" name="nom" required></div>
         <div class="champ"><label for="m-role">Rôle dans l'orga</label><input id="m-role" name="role_orga" placeholder="Ex. : Scénario, logistique, PNJ…"></div>
         <div class="champ pleine"><label for="m-bio">Présentation</label><textarea id="m-bio" name="bio" rows="3"></textarea></div>
         <div class="champ"><label for="m-photo">Photo (facultatif)</label><input id="m-photo" name="photo" type="file" accept="image/*"></div>
@@ -1361,7 +1449,23 @@ async function vueEquipe() {
         <div class="actions pleine"><button type="button" class="bouton bouton-secondaire" id="annuler-membre" hidden>Annuler</button><button class="bouton" type="submit">Enregistrer</button></div>
       </form>
     </section>`;
+  const formNommer = document.getElementById('form-nommer');
+  formNommer.onsubmit = (e) => {
+    e.preventDefault();
+    action(e.submitter, async () => { await api.setRoleGn(formNommer.user.value, 'mj'); await vueEquipe(); }, 'Nouvel ORGA nommé.');
+  };
+  vue.querySelectorAll('[data-retirer-orga]').forEach((b) => {
+    b.onclick = () => {
+      const o = orgas.find((x) => x.id === b.dataset.retirerOrga);
+      if (!confirm(`Retirer ${nomComplet(o)} de l'équipe ? Cette personne redevient joueur de ce GN.`)) return;
+      action(b, async () => { await api.setRoleGn(o.id, 'joueur'); await vueEquipe(); }, 'Retiré de l\'équipe.');
+    };
+  });
   const form = document.getElementById('form-membre');
+  document.getElementById('m-choix').onchange = (e) => {
+    const o = orgas.find((x) => x.id === e.target.value);
+    if (o) form.nom.value = nomComplet(o);
+  };
   const annuler = document.getElementById('annuler-membre');
   annuler.onclick = () => vueEquipe();
   form.onsubmit = (e) => {
@@ -1402,7 +1506,7 @@ async function vueInscription() {
   const p = moi();
   const refs = await mesReferents();
   const statut = p.liste_attente
-    ? '<span class="badge badge-attente">Liste d\'attente</span> Le GN était complet lors de votre inscription. Un ORGA+ vous préviendra si une place se libère.'
+    ? '<span class="badge badge-attente">Liste d\'attente</span> Il n\'y avait plus de place lors de votre inscription. Un ORGA+ vous préviendra si une place se libère.'
     : p.inscription_valide_le
       ? '<span class="badge badge-valide">Validée ✔</span> Un ORGA+ a validé votre inscription.'
       : `<span class="badge badge-soumis">En attente</span> Un ORGA+ doit valider votre inscription.${profilComplet(p) ? '' : ' Pensez d\'abord à <a href="#profil">compléter votre profil</a>.'}`;
@@ -1410,8 +1514,10 @@ async function vueInscription() {
     <h1>Mon inscription à ${esc(gnCourant.nom)}</h1>
     <section class="carte">
       <h2>Statut</h2>
+      <p>Inscrit comme <strong>${esc(ROLES[p.role] || p.role)}</strong></p>
       <p>${statut}</p>
       ${p.inscrit_le ? `<p class="aide">Inscrit le ${esc(fmtDateCourte(p.inscrit_le))}.</p>` : ''}
+      ${tarifsHtml(gnCourant)}
       <p>Vos ORGA référents : ${nomsReferents(refs)}</p>
       <p class="aide">Vos infos personnelles (contacts, urgence, santé…) sont dans votre <a href="#profil">profil global</a> (La Forge), commun à tous vos GN.</p>
     </section>
@@ -1457,13 +1563,13 @@ async function vueGns(ouvert) {
         <thead><tr><th>GN</th><th>Adresse</th><th>Dates</th><th>Statut</th><th>Joueurs</th><th>Équipe orga</th><th>Actions</th></tr></thead>
         <tbody>${tous.map((g) => {
           const p = de(g);
-          const orga = p.filter((x) => x.role !== 'joueur');
+          const orga = p.filter((x) => estOrgaRole(x.role));
           return `<tr data-gn="${esc(g.id)}"${g.id === ouvert ? ' class="ligne-active"' : ''}>
             <td><strong>${esc(g.nom)}</strong>${g.id === gnCourant?.id ? ' <small>(ouvert)</small>' : ''}${g.sous_titre ? `<br><small>${esc(g.sous_titre)}</small>` : ''}</td>
             <td><a href="gn.html?g=${encodeURIComponent(g.slug)}" target="_blank">${esc(g.slug)}</a></td>
             <td>${esc(g.date_debut ? fmtDateCourte(g.date_debut) : '—')}</td>
             <td><select class="choix-statut" aria-label="Statut de ${esc(g.nom)}">${options(g.statut)}</select></td>
-            <td>${p.filter((x) => x.role === 'joueur').length}${g.places_max ? ` / ${g.places_max}` : ''}</td>
+            <td>${p.filter((x) => x.role === 'joueur').length}${g.places_max ? ` / ${g.places_max}` : ''}${g.places_pnj ? `<br><small>PNJ : ${p.filter((x) => x.role === 'pnj').length} / ${g.places_pnj}</small>` : ''}</td>
             <td>${orga.length ? orga.map((x) => `${esc(nom(x.user_id))} ${badgeRole(x.role)}`).join('<br>') : '<span class="vide">personne</span>'}</td>
             <td class="actions-ligne">
               <button type="button" class="lien" data-entrer>Entrer</button>
@@ -1555,7 +1661,7 @@ async function vueGns(ouvert) {
 
   function dessinerEquipe(g) {
     vue.querySelectorAll('tr[data-gn]').forEach((x) => x.classList.toggle('ligne-active', x.dataset.gn === g.id));
-    const orga = de(g).filter((x) => x.role !== 'joueur');
+    const orga = de(g).filter((x) => estOrgaRole(x.role));
     const zone = document.getElementById('zone-equipe');
     zone.innerHTML = `
       <section class="carte">
@@ -1563,7 +1669,7 @@ async function vueGns(ouvert) {
         ${orga.length ? `<ul class="liste-equipe">${orga.map((x) => `
           <li data-user="${esc(x.user_id)}">${esc(nom(x.user_id))}
             <select class="choix-role-orga" aria-label="Rôle de ${esc(nom(x.user_id))}">
-              ${['mj', 'mjplus', 'joueur'].map((r) => `<option value="${r}"${x.role === r ? ' selected' : ''}>${esc(ROLES_GN[r])}</option>`).join('')}
+              ${['mj', 'mjplus', 'joueur', 'pnj'].map((r) => `<option value="${r}"${x.role === r ? ' selected' : ''}>${esc(ROLES_GN[r])}</option>`).join('')}
               <option value="">Retirer de ce GN</option>
             </select></li>`).join('')}</ul>` : '<p class="vide">Personne pour l\'instant.</p>'}
         <form id="form-ajout-orga" class="formulaire en-ligne">
@@ -1622,7 +1728,7 @@ async function vueAdmin(recherche) {
   const jamais = comptes.filter((c) => !c.last_sign_in_at).length;
   const nonConfirmes = comptes.filter((c) => !c.email_confirmed_at).length;
   const sansGn = comptes.filter((c) => !gnsDe(c).length).length;
-  const orgas = comptes.filter((c) => gnsDe(c).some((x) => x.role !== 'joueur')).length;
+  const orgas = comptes.filter((c) => gnsDe(c).some((x) => estOrgaRole(x.role))).length;
 
   vue.innerHTML = `
     <h1>Comptes</h1>
@@ -1673,7 +1779,7 @@ async function vueAdmin(recherche) {
       if (!r) return true;
       if (r === 'super') return c.super_admin;
       if (r === 'aucun') return !p.length;
-      if (r === 'orga') return p.some((x) => x.role !== 'joueur');
+      if (r === 'orga') return p.some((x) => estOrgaRole(x.role));
       return p.some((x) => x.gn_id === r.slice(3));
     };
     const liste = comptes.filter((c) => garde(c) && (!f || [nomComplet(c), c.email].join(' ').toLowerCase().includes(f)));
@@ -1683,7 +1789,7 @@ async function vueAdmin(recherche) {
       return `<tr data-id="${esc(c.id)}">
         <td>${esc(nomComplet(c))}${cEstMoi ? ' <small>(vous)</small>' : ''}</td>
         <td>${esc(c.email)}${c.email_confirmed_at ? '' : '<br><span class="badge badge-soumis">non confirmé</span>'}</td>
-        <td>${p.length ? p.map((x) => `${esc(nomGn(x.gn_id))} <span class="badge${x.role !== 'joueur' ? ' badge-mj' : ''}">${esc(ROLES_GN[x.role])}</span>`).join('<br>') : '<span class="vide">aucun</span>'}</td>
+        <td>${p.length ? p.map((x) => `${esc(nomGn(x.gn_id))} <span class="badge${estOrgaRole(x.role) ? ' badge-mj' : ''}">${esc(ROLES_GN[x.role])}</span>`).join('<br>') : '<span class="vide">aucun</span>'}</td>
         <td><input type="checkbox" class="choix-super" aria-label="${esc(nomComplet(c))} est super admin"${c.super_admin ? ' checked' : ''}${cEstMoi ? ' disabled' : ''}></td>
         <td>${esc(fmtDateCourte(c.created_at))}</td>
         <td>${esc(dateHeure(c.last_sign_in_at))}</td>
@@ -1745,10 +1851,10 @@ async function ecranChoixGn(gns) {
   const miens = gns.filter((g) => g.mon_role);
   const ouverts = gns.filter((g) => !g.mon_role && g.statut === 'publie');
   const inscrits = Object.fromEntries(await Promise.all(ouverts.map(async (g) => [g.id, await api.nbJoueurs(g.id)])));
-  const complet = (g) => g.places_max && inscrits[g.id] >= g.places_max;
-  const places = (g) => (!g.places_max ? '' : complet(g)
-    ? '<p><span class="badge badge-attente">Complet</span> Inscription en liste d\'attente</p>'
-    : `<p class="aide">${g.places_max - inscrits[g.id]} place(s) restante(s) sur ${g.places_max}</p>`);
+  const complet = (g) => g.places_max && inscrits[g.id] >= g.places_max && !g.places_pnj;
+  const places = (g) => `${g.places_max ? `<p class="aide">Joueurs : ${esc(textePlaces(g.places_max, inscrits[g.id]))}</p>` : ''}
+    ${g.places_pnj ? '<p class="aide">Recrute aussi des PNJ</p>' : ''}
+    ${g.inscription_mode === 'invitation' ? '<p class="aide">🔑 Sur invitation (code de l\'orga)</p>' : ''}${tarifsHtml(g)}`;
   const carte = (g, bouton) => `
     <article class="carte carte-gn">
       <div>
@@ -1772,9 +1878,10 @@ async function ecranChoixGn(gns) {
   vue.querySelectorAll('[data-rejoindre]').forEach((b) => {
     b.onclick = () => {
       const g = ouverts.find((x) => x.id === b.dataset.rejoindre);
-      if (!confirm(`Vous inscrire comme joueur à ${g.nom} ? Un ORGA+ de ce GN validera votre inscription.${complet(g) ? ' Le GN est complet : vous serez en liste d\'attente.' : ''}`)) return;
       action(b, async () => {
-        await api.rejoindreGn(g.id);
+        const choix = await demanderInscription(api, g);
+        if (!choix) return;
+        await api.rejoindreGn(g.id, choix);
         api.choisirGn(g.id);
         location.hash = 'inscription';
         location.reload();
@@ -1784,13 +1891,18 @@ async function ecranChoixGn(gns) {
 }
 
 // Inscription demandée depuis la page publique d'un GN avant de se connecter
-const aInscrire = localStorage.getItem('forge-inscrire');
-if (aInscrire) {
+// (forme ancienne : l'identifiant seul ; nouvelle : { id, role, code })
+const brutInscrire = localStorage.getItem('forge-inscrire');
+if (brutInscrire) {
   localStorage.removeItem('forge-inscrire');
+  let demande;
+  try { demande = JSON.parse(brutInscrire); } catch { demande = null; }
+  if (!demande?.id) demande = { id: brutInscrire };
+  const aInscrire = demande.id;
   try {
     const deja = (await api.listGns()).find((g) => g.id === aInscrire);
     if (deja && !deja.inscrit && deja.statut === 'publie') {
-      const r = await api.rejoindreGn(aInscrire);
+      const r = await api.rejoindreGn(aInscrire, { role: demande.role || 'joueur', code: demande.code || null });
       toast(r?.liste_attente ? `Inscription à ${deja.nom} enregistrée en liste d'attente.` : `Vous êtes inscrit à ${deja.nom} ! Un ORGA+ validera votre inscription.`);
       location.hash = 'inscription';
     }

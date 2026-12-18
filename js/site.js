@@ -1,6 +1,6 @@
 // Page publique : présentation du GN et documents de jeu.
-import { getApi } from './api.js?v=21';
-import { esc, datesEvenement, compteARebours, texteEnParagraphes, bandeauDemo, toast, boutonsFichierHtml, brancherBoutonsFichier, niveauRole, gnDeLAdresse } from './ui.js?v=21';
+import { getApi } from './api.js?v=22';
+import { esc, datesEvenement, compteARebours, texteEnParagraphes, bandeauDemo, toast, boutonsFichierHtml, brancherBoutonsFichier, niveauRole, gnDeLAdresse, demanderInscription, textePlaces, tarifsHtml } from './ui.js?v=22';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -27,31 +27,32 @@ try {
   if (ev.id && ev.statut === 'publie') {
     const bouton = document.getElementById('btn-inscription');
     const info = document.getElementById('hero-places');
-    const nb = await api.nbJoueurs(ev.id);
+    const [nb, nbPnj] = await Promise.all([api.nbJoueurs(ev.id), ev.places_pnj ? api.nbJoueurs(ev.id, 'pnj') : 0]);
     const complet = ev.places_max && nb >= ev.places_max;
-    if (ev.places_max) {
-      info.textContent = complet
-        ? `Complet (${ev.places_max} places) : les nouvelles inscriptions passent en liste d'attente.`
-        : `${ev.places_max - nb} place(s) restante(s) sur ${ev.places_max}`;
-    }
+    const lignes = [];
+    if (ev.places_max) lignes.push(`Joueurs : ${textePlaces(ev.places_max, nb)}`);
+    if (ev.places_pnj) lignes.push(`PNJ : ${textePlaces(ev.places_pnj, nbPnj)}`);
+    if (ev.inscription_mode === 'invitation') lignes.push('Inscription sur invitation (code donné par l\'orga)');
+    info.innerHTML = lignes.map(esc).join('<br>') + tarifsHtml(ev);
     const moiDansGn = session ? (await api.listGns()).find((g) => g.id === ev.id) : null;
     bouton.hidden = false;
     if (moiDansGn?.inscrit) {
-      bouton.textContent = moiDansGn.mon_role === 'joueur' ? 'Vous êtes inscrit · Mon espace' : 'Vous êtes dans l\'équipe · Mon espace';
+      bouton.textContent = ['joueur', 'pnj'].includes(moiDansGn.mon_role) ? 'Vous êtes inscrit · Mon espace' : 'Vous êtes dans l\'équipe · Mon espace';
       bouton.onclick = () => { api.choisirGn(ev.id); location.href = 'espace.html'; };
     } else {
-      bouton.textContent = complet ? 'Rejoindre la liste d\'attente' : 'S\'inscrire à ce GN';
+      bouton.textContent = complet && !ev.places_pnj ? 'Rejoindre la liste d\'attente' : 'S\'inscrire à ce GN';
       bouton.onclick = async () => {
+        const choix = await demanderInscription(api, ev);
+        if (!choix) return;
         if (!session) {
           // l'inscription se termine après la connexion ou la création du compte
-          localStorage.setItem('forge-inscrire', ev.id);
+          localStorage.setItem('forge-inscrire', JSON.stringify({ id: ev.id, ...choix }));
           api.choisirGn(ev.id);
           location.href = `connexion.html?inscription=${encodeURIComponent(ev.nom)}`;
           return;
         }
-        if (!confirm(`Vous inscrire comme joueur à ${ev.nom} ? Un ORGA+ validera votre inscription.${complet ? ' Le GN est complet : vous serez en liste d\'attente.' : ''}`)) return;
         try {
-          await api.rejoindreGn(ev.id);
+          await api.rejoindreGn(ev.id, choix);
           api.choisirGn(ev.id);
           location.href = 'espace.html#inscription';
         } catch (e) {
