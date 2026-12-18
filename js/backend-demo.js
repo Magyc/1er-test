@@ -110,7 +110,7 @@ function cinquanteJoueurs(comps, orgas, mjplus) {
       } : {}),
       ...(valideInscr ? { inscription_valide_le: ilya, inscription_valide_par: mjplus } : {}),
     });
-    // 1 joueur sur 10 n'a pas encore de MJ référent
+    // 1 joueur sur 10 n'a pas encore de ORGA référent
     const aUnReferent = r() > 0.1;
     if (aUnReferent) out.referents.push({ joueur_id: jid, mj_id: referent });
     const tirage = r();
@@ -183,7 +183,7 @@ function autresGn(db) {
     {
       id: BRUMES, slug: 'brumes-arvel', statut: 'publie', nom: 'Les Brumes d\'Arvel', sous_titre: 'GN médiéval-fantastique',
       date_debut: dansNJours(200), date_fin: dansNJours(202), lieu: 'Forêt de Brocéliande', points_competences: 8, places_max: 6,
-      presentation: 'Le royaume d\'Arvel s\'endort sous une brume qui efface les souvenirs. Chevaliers et herboristes partent à la recherche de sa source.\n\n(GN fictif du mode démo, pour essayer La Forge à GN avec plusieurs jeux.)',
+      presentation: 'Le royaume d\'Arvel s\'endort sous une brume qui efface les souvenirs. Chevaliers et herboristes partent à la recherche de sa source.\n\n(GN fictif du mode démo, pour essayer La Forge avec plusieurs jeux.)',
       infos_pratiques: 'Camp médiéval, tentes fournies.',
       accent: '#7fb77e', ambiance: 'foret', modules: { taches: false },
     },
@@ -229,7 +229,7 @@ function autresGn(db) {
     { id: 'brumes-t3', gn_id: BRUMES, ordre: 3, titre: 'Préparer mon costume', verification: 'manuelle', description: 'Tons bruns et verts.', echeance: dansNJours(190) },
   );
   db.documents.push({ id: 'doc-brumes', gn_id: BRUMES, titre: 'Règles des Brumes', description: 'Système de combat et de magie.', nom: 'regles-brumes.txt', created_at: maintenant(), url: fichierTexte('Règles des Brumes d\'Arvel\n\n(Fichier d\'exemple du mode démo.)') });
-  db.equipe.push({ id: 'eq-brumes', gn_id: BRUMES, ordre: 1, nom: 'Léa Dumas', role_orga: 'Coordination', bio: 'MJ+ des Brumes d\'Arvel.', photo_url: null });
+  db.equipe.push({ id: 'eq-brumes', gn_id: BRUMES, ordre: 1, nom: 'Léa Dumas', role_orga: 'Coordination', bio: 'ORGA+ des Brumes d\'Arvel.', photo_url: null });
   db.secrets_mj.push({ gn_id: BRUMES, joueur_id: alice, annees_vie: null, traits_secrets: 'Est la fille de la reine des brumes.', notes: '' });
 }
 
@@ -259,7 +259,7 @@ function donneesDeBase() {
       date_debut: dansNJours(120),
       date_fin: dansNJours(122),
       lieu: 'Lieu à confirmer',
-      presentation: 'Le temps est en train d\'être dévoré. Des créatures appelées Chronophages rongent la chronologie comme des mites rongent un tissu : elles peuvent frapper une personne aujourd\'hui et, à travers elle, effacer un ancêtre dans le passé ou un descendant dans le futur.\n\nRéfugiés dans une zone de non-temps, vous partirez en instance à différentes époques pour traquer les anomalies temporelles et réparer le temps. Mais modifier la chronologie a un prix : chacun possède un nombre caché d\'années de vie…\n\nCe texte est un exemple : les MJ peuvent le modifier depuis l\'espace MJ, onglet « Événement & site ».',
+      presentation: 'Le temps est en train d\'être dévoré. Des créatures appelées Chronophages rongent la chronologie comme des mites rongent un tissu : elles peuvent frapper une personne aujourd\'hui et, à travers elle, effacer un ancêtre dans le passé ou un descendant dans le futur.\n\nRéfugiés dans une zone de non-temps, vous partirez en instance à différentes époques pour traquer les anomalies temporelles et réparer le temps. Mais modifier la chronologie a un prix : chacun possède un nombre caché d\'années de vie…\n\nCe texte est un exemple : les ORGA peuvent le modifier depuis l\'espace ORGA, onglet « Événement & site ».',
       points_competences: 10,
       infos_pratiques: 'Arrivée la veille du jeu à partir de 16 h.\nRepas fournis pendant tout le jeu.\nPrévoir un costume, un sac de couchage et une lampe.',
     },
@@ -329,17 +329,17 @@ function donneesDeBase() {
     ],
     taches: [
       { id: 'tache-1', ordre: 1, titre: 'Compléter mon profil', verification: 'profil_complet', description: 'Nom, téléphone, contact d\'urgence…', echeance: dansNJours(14) },
-      { id: 'tache-2', ordre: 2, titre: 'Faire valider mon inscription', verification: 'inscription_validee', description: 'Un MJ+ vérifie vos informations.', echeance: dansNJours(21) },
-      { id: 'tache-3', ordre: 3, titre: 'Créer ma fiche et l\'envoyer aux MJ', verification: 'fiche_envoyee', description: 'Choisissez vos compétences puis cliquez sur « Envoyer aux MJ ».', echeance: dansNJours(5) },
-      { id: 'tache-4', ordre: 4, titre: 'Obtenir la validation de ma fiche', verification: 'fiche_validee', description: 'Votre MJ référent puis un MJ+ valident la fiche.', echeance: dansNJours(45) },
-      { id: 'tache-5', ordre: 5, titre: 'Recevoir mon BG', verification: 'bg_recu', description: 'Les MJ le déposent dans « Mon BG ».', echeance: dansNJours(75) },
+      { id: 'tache-2', ordre: 2, titre: 'Faire valider mon inscription', verification: 'inscription_validee', description: 'Un ORGA+ vérifie vos informations.', echeance: dansNJours(21) },
+      { id: 'tache-3', ordre: 3, titre: 'Créer ma fiche et l\'envoyer aux ORGA', verification: 'fiche_envoyee', description: 'Choisissez vos compétences puis cliquez sur « Envoyer aux ORGA ».', echeance: dansNJours(5) },
+      { id: 'tache-4', ordre: 4, titre: 'Obtenir la validation de ma fiche', verification: 'fiche_validee', description: 'Votre ORGA référent puis un ORGA+ valident la fiche.', echeance: dansNJours(45) },
+      { id: 'tache-5', ordre: 5, titre: 'Recevoir mon BG', verification: 'bg_recu', description: 'Les ORGA le déposent dans « Mon BG ».', echeance: dansNJours(75) },
       { id: 'tache-6', ordre: 6, titre: 'Apporter mon ancre temporelle', verification: 'manuelle', description: 'Préparez l\'objet réel qui représente votre ancre et prévoyez de le protéger.', echeance: dansNJours(110) },
     ],
     taches_faites: [],
     equipe: [
       { id: 'eq-1', ordre: 1, nom: 'Morgane Jardin', role_orga: 'Coordination générale', bio: 'Organise des GN depuis dix ans. Garde le planning et la boussole du projet.', photo_url: null },
       { id: 'eq-2', ordre: 2, nom: 'Théo Brunel', role_orga: 'Scénario et lore', bio: 'Écrit la trame des Chronophages et la vérité sur leur origine… que vous ne connaîtrez pas tout de suite.', photo_url: null },
-      { id: 'eq-3', ordre: 3, nom: 'Léa Dumas', role_orga: 'Suivi des joueurs', bio: 'MJ référente : votre interlocutrice pour votre personnage et votre BG.', photo_url: null },
+      { id: 'eq-3', ordre: 3, nom: 'Léa Dumas', role_orga: 'Suivi des joueurs', bio: 'ORGA référente : votre interlocutrice pour votre personnage et votre BG.', photo_url: null },
     ],
     referents: [
       { joueur_id: alice, mj_id: mj },
@@ -424,25 +424,25 @@ export function create() {
     if (niveau() < 0) throw new Error('Vous ne participez pas à ce GN.');
   };
   const exigerMj = () => {
-    if (niveau() < 1) throw new Error('Réservé aux MJ.');
+    if (niveau() < 1) throw new Error('Réservé aux ORGA.');
   };
   const exigerMjPlus = () => {
-    if (niveau() < 2) throw new Error('Réservé aux MJ+.');
+    if (niveau() < 2) throw new Error('Réservé aux ORGA+.');
   };
   const exigerAdmin = () => {
     if (niveau() < 3) throw new Error('Réservé au super admin.');
   };
   const participe = (uid) => !!participation(lireDb(), uid);
   const estReferent = (jid) => (lireDb().referents || []).some((r) => duGn(r) && r.joueur_id === jid && r.mj_id === moi()?.id);
-  // Comme dans la vraie base : un MJ ne gère que les joueurs dont il est référent, un MJ+ gère tout le GN
+  // Comme dans la vraie base : un ORGA ne gère que les joueurs dont il est référent, un ORGA+ gère tout le GN
   const peutGerer = (jid) => niveau() >= 2 || (niveau() >= 1 && estReferent(jid));
   const exigerGerer = (jid) => {
-    if (!peutGerer(jid)) throw new Error('Vous n\'êtes pas MJ référent de ce joueur.');
+    if (!peutGerer(jid)) throw new Error('Vous n\'êtes pas ORGA référent de ce joueur.');
     if (!participe(jid)) throw new Error('Cette personne ne participe pas à ce GN.');
   };
   const appliquerValidation = (obj, type, oui) => {
     if (type === 'referent') {
-      if (oui && !estReferent(obj.joueur_id)) throw new Error('Seul un MJ référent de ce joueur peut donner cette validation.');
+      if (oui && !estReferent(obj.joueur_id)) throw new Error('Seul un ORGA référent de ce joueur peut donner cette validation.');
       if (!oui) exigerGerer(obj.joueur_id);
     } else {
       exigerMjPlus();
@@ -453,7 +453,7 @@ export function create() {
   const bgVisible = (b) => duGn(b) && (peutGerer(b.joueur_id) || (b.joueur_id === moi()?.id && b.valide_referent_le && b.valide_mjplus_le));
   const PERSONNEL = ['email', 'date_naissance', 'telephone', 'discord', 'urgence_nom', 'urgence_telephone', 'regime', 'sante', 'remarques'];
   const nbJoueurs = (db, g) => db.participations.filter((x) => x.gn_id === g && x.role === 'joueur' && !x.liste_attente).length;
-  // Comme dans la vraie base : seuls la personne et les MJ+ du GN voient les infos personnelles
+  // Comme dans la vraie base : seuls la personne et les ORGA+ du GN voient les infos personnelles
   const filtrer = (p) => {
     if (!p) return p;
     const visible = p.id === moi()?.id || niveau() >= 2;
@@ -488,7 +488,7 @@ export function create() {
       const rang = (p) => (p.super_admin ? 9 : Math.max(...db.participations.filter((x) => x.user_id === p.id).map((x) => NIVEAU[x.role]), -1));
       return db.profiles.filter((p) => !p.id.startsWith('demo-j')).map((p) => {
         const roles = db.participations.filter((x) => x.user_id === p.id)
-          .map((x) => `${{ joueur: 'joueur', mj: 'MJ', mjplus: 'MJ+' }[x.role]} ${db.gns.find((g) => g.id === x.gn_id)?.nom || ''}`);
+          .map((x) => `${{ joueur: 'joueur', mj: 'ORGA', mjplus: 'ORGA+' }[x.role]} ${db.gns.find((g) => g.id === x.gn_id)?.nom || ''}`);
         return { email: p.email, rang: rang(p), nom: `${p.prenom || ''} ${p.nom || ''}`.trim(), description: p.super_admin ? 'Super admin' : roles.join(' · ') };
       }).sort((a, b) => b.rang - a.rang);
     },
@@ -681,12 +681,12 @@ export function create() {
       exigerMjPlus();
       const db = lireDb();
       if (!participation(db, joueurId)) throw new Error('Cette personne ne participe pas à ce GN.');
-      if (mjIds.some((m) => !['mj', 'mjplus'].includes(participation(db, m)?.role))) throw new Error('Un MJ référent doit faire partie de l\'équipe de ce GN.');
+      if (mjIds.some((m) => !['mj', 'mjplus'].includes(participation(db, m)?.role))) throw new Error('Un ORGA référent doit faire partie de l\'équipe de ce GN.');
       db.referents = (db.referents || []).filter((r) => !(duGn(r) && r.joueur_id === joueurId))
         .concat(mjIds.map((m) => ({ gn_id: G(), joueur_id: joueurId, mj_id: m })));
       ecrireDb(db);
     },
-    // L'équipe orga (MJ et MJ+) du GN courant
+    // L'équipe orga (ORGA et ORGA+) du GN courant
     async listOrganisateurs() {
       const db = lireDb();
       return db.participations.filter((x) => duGn(x) && x.role !== 'joueur').map((x) => {
@@ -775,7 +775,7 @@ export function create() {
       const db = lireDb();
       const p = db.profiles.find((x) => x.id === pid);
       if (!p) throw new Error('Profil introuvable.');
-      if (pid !== moi()?.id && niveau() < 2) throw new Error('Réservé aux MJ+.');
+      if (pid !== moi()?.id && niveau() < 2) throw new Error('Réservé aux ORGA+.');
       const champs = { ...d };
       ['role', 'super_admin', 'inscription_valide_le', 'inscription_valide_par', 'liste_attente', 'remarques_gn', 'inscrit_le', 'email'].forEach((k) => delete champs[k]);
       const modifiePerso = PERSONNEL.some((k) => k in champs && champs[k] !== p[k]);
@@ -810,7 +810,7 @@ export function create() {
       if (d.competences && d.competences.some((cid) => !comps.some((c) => c.id === cid))) throw new Error('Une compétence choisie n\'appartient pas à ce GN.');
       if (!estMj) {
         if (p && (p.statut === 'valide' || p.valide_referent_le || p.valide_mjplus_le)) {
-          throw new Error('Votre fiche est en cours de validation ou validée par les MJ : elle ne peut plus être modifiée.');
+          throw new Error('Votre fiche est en cours de validation ou validée par les ORGA : elle ne peut plus être modifiée.');
         }
         delete d.commentaire_mj;
         delete d.archetype_id;
@@ -829,7 +829,7 @@ export function create() {
       } else if (niveau() < 2 && d.competences) {
         const total = d.competences.map((cid) => comps.find((c) => c.id === cid)).filter(Boolean).reduce((t, c) => t + c.cout, 0);
         const budget = ev.points_competences ?? 10;
-        if (total > budget) throw new Error(`Trop de points dépensés (${total} sur ${budget}). Seul un MJ+ peut dépasser le budget.`);
+        if (total > budget) throw new Error(`Trop de points dépensés (${total} sur ${budget}). Seul un ORGA+ peut dépasser le budget.`);
       }
       if (!p) {
         p = { id: id(), gn_id: G(), joueur_id: joueurId, competences: [], statut: 'brouillon' };
@@ -931,7 +931,7 @@ export function create() {
       ecrireDb(db);
     },
 
-    // ----- Fiche secrète MJ -----
+    // ----- Fiche secrète ORGA -----
     async getSecret(joueurId) {
       if (!peutGerer(joueurId)) return null;
       return copie(liste('secrets_mj').find((x) => x.joueur_id === joueurId) || null);
@@ -966,7 +966,7 @@ export function create() {
       ecrireDb(db);
     },
 
-    // ----- Espace privé MJ -----
+    // ----- Espace privé ORGA -----
     async listMjFichiers() {
       exigerMj();
       return copie(liste('mj_fichiers')).sort((a, b) => b.created_at.localeCompare(a.created_at));

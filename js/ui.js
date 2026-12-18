@@ -153,7 +153,7 @@ export function champsProfilHtml(p) {
 
 export const STATUTS_PERSO = {
   brouillon: 'Brouillon',
-  soumis: 'Envoyé aux MJ',
+  soumis: 'Envoyé aux ORGA',
   valide: 'Fiche PJ validée 🔒',
 };
 
@@ -294,12 +294,12 @@ export function brancherBoutonsFichier(racine, liste, obtenirUrl) {
 // ---------------------------------------------------------------------
 export const ROLES = {
   joueur: 'Joueur',
-  mj: 'MJ',
-  mjplus: 'MJ+',
+  mj: 'ORGA',
+  mjplus: 'ORGA+',
   admin: 'Super admin',
 };
 // Rôles qu'on peut avoir dans un GN (le super admin est global)
-export const ROLES_GN = { joueur: 'Joueur', mj: 'MJ', mjplus: 'MJ+' };
+export const ROLES_GN = { joueur: 'Joueur', mj: 'ORGA', mjplus: 'ORGA+' };
 export const STATUTS_GN = { brouillon: 'Brouillon', publie: 'Publié', archive: 'Archivé' };
 const NIVEAUX = { joueur: 0, mj: 1, mjplus: 2, admin: 3 };
 export const niveauRole = (role) => NIVEAUX[role] ?? -1;
@@ -309,7 +309,7 @@ export function badgeRole(role) {
   return `<span class="badge badge-mj">${esc(ROLES[role] || role)}</span>`;
 }
 
-// Carte d'un membre de l'équipe orga (page publique et espace MJ)
+// Carte d'un membre de l'équipe orga (page publique et espace ORGA)
 export function carteMembreHtml(m) {
   const initiales = m.nom.split(/\s+/).map((x) => x[0] || '').join('').slice(0, 2).toUpperCase();
   return `<div class="membre-photo">${m.photo_url ? `<img src="${esc(m.photo_url)}" alt="">` : `<span>${esc(initiales)}</span>`}</div>
@@ -387,7 +387,7 @@ export const AMBIANCES = {
 // Modules qu'un GN peut activer ou non
 export const MODULES = [
   ['competences', 'Compétences', 'Choix des compétences avec un budget de points sur la fiche de perso.'],
-  ['bg', 'BG', 'Les MJ déposent un BG par joueur, visible après double validation.'],
+  ['bg', 'BG', 'Les ORGA déposent un BG par joueur, visible après double validation.'],
   ['taches', 'Tâches des joueurs', 'Liste des choses à faire avant le jeu, avec échéances.'],
   ['equipe', 'Page équipe', 'Présentation publique de l\'équipe orga.'],
   ['documents', 'Documents publics', 'Règles et documents à lire sur la page du GN.'],

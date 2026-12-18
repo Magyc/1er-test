@@ -1,5 +1,5 @@
 -- =====================================================================
---  La Forge à GN : base de données (à coller dans Supabase > SQL Editor)
+--  La Forge : base de données (à coller dans Supabase > SQL Editor)
 --  Une seule base pour plusieurs GN. Chaque donnée de jeu porte l'étiquette
 --  de son GN (gn_id) et les règles de sécurité cloisonnent les GN entre eux.
 --  Peut être relancé sans danger après une mise à jour du site.
@@ -300,7 +300,7 @@ begin
     return new;
   end if;
   if new.liste_attente is distinct from old.liste_attente and not public.is_mjplus(new.gn_id) then
-    raise exception 'Seul un MJ+ sort un joueur de la liste d''attente';
+    raise exception 'Seul un ORGA+ sort un joueur de la liste d''attente';
   end if;
   if new.remarques_gn is distinct from old.remarques_gn and new.user_id <> auth.uid() then
     raise exception 'Seule la personne inscrite écrit ses remarques';
@@ -312,7 +312,7 @@ begin
   if (new.inscription_valide_le, new.inscription_valide_par) is distinct from (old.inscription_valide_le, old.inscription_valide_par)
      and not public.is_mjplus(new.gn_id)
      and not (new.user_id = auth.uid() and new.inscription_valide_le is null and new.inscription_valide_par is null) then
-    raise exception 'Seul un MJ+ valide une inscription';
+    raise exception 'Seul un ORGA+ valide une inscription';
   end if;
   if new.gn_id <> old.gn_id or new.user_id <> old.user_id then
     raise exception 'Modification interdite';
@@ -505,10 +505,10 @@ language plpgsql security definer set search_path = public
 as $$
 begin
   if nouveau_ref is not null and ancien_ref is null and not public.est_referent(g, joueur) then
-    raise exception 'Seul un MJ référent de ce joueur peut donner la validation « référent »';
+    raise exception 'Seul un ORGA référent de ce joueur peut donner la validation « référent »';
   end if;
   if nouveau_plus is not null and ancien_plus is null and not public.is_mjplus(g) then
-    raise exception 'Seul un MJ+ peut donner la validation « MJ+ »';
+    raise exception 'Seul un ORGA+ peut donner la validation « ORGA+ »';
   end if;
   if ((ancien_ref is not null and nouveau_ref is null) or (ancien_plus is not null and nouveau_plus is null))
      and not public.peut_gerer(g, joueur) then
@@ -548,7 +548,7 @@ begin
   joueur := not public.is_staff(new.gn_id);
   if joueur then
     if tg_op = 'UPDATE' and (old.statut = 'valide' or old.valide_referent_le is not null or old.valide_mjplus_le is not null) then
-      raise exception 'Votre fiche est en cours de validation ou validée par les MJ : elle ne peut plus être modifiée.';
+      raise exception 'Votre fiche est en cours de validation ou validée par les ORGA : elle ne peut plus être modifiée.';
     end if;
     if tg_op = 'INSERT' then
       new.commentaire_mj := null;
@@ -592,7 +592,7 @@ begin
   end if;
   select coalesce(points_competences, 10) into budget from public.gns where id = new.gn_id;
   if total > coalesce(budget, 10) and not public.is_mjplus(new.gn_id) then
-    raise exception 'Trop de points dépensés (% sur %). Seul un MJ+ peut dépasser le budget.', total, budget;
+    raise exception 'Trop de points dépensés (% sur %). Seul un ORGA+ peut dépasser le budget.', total, budget;
   end if;
 
   new.updated_at := now();

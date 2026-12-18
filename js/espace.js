@@ -1,11 +1,11 @@
-// Espace connecté : joueurs et MJ.
-import { getApi } from './api.js?v=19';
+// Espace connecté : joueurs et ORGA.
+import { getApi } from './api.js?v=20';
 import {
   esc, fmtDateCourte, datesEvenement, compteARebours, joursAvant, texteEnParagraphes, toast, action,
   lireFormulaire, bandeauDemo, champsProfilHtml, profilComplet, nomComplet,
   badgeStatut, STATUTS_PERSO, age, boutonsFichierHtml, brancherBoutonsFichier, ROLES, ROLES_GN, STATUTS_GN, niveauRole, badgeRole, carteMembreHtml, redimensionnerImage, avatarHtml,
   AMBIANCES, MODULES, modulesActifs, appliquerApparence, marqueHtml,
-} from './ui.js?v=19';
+} from './ui.js?v=20';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -26,7 +26,7 @@ async function chargerSession() {
 }
 
 const niveau = () => niveauRole(session.profile.role);
-const estMj = () => niveau() >= 1; // tous les organisateurs : MJ, MJ+, admin
+const estMj = () => niveau() >= 1; // tous les organisateurs : ORGA, ORGA+, admin
 const estMjPlus = () => niveau() >= 2;
 const estAdmin = () => niveau() >= 3;
 const moi = () => session.profile;
@@ -41,13 +41,13 @@ const MENU_JOUEUR = [
   ['bg', 'Mon BG'],
   ['envois', 'Envoyer un document'],
 ];
-// [vue, libellé, niveau minimum : 1 = MJ, 2 = MJ+, 3 = admin]
+// [vue, libellé, niveau minimum : 1 = ORGA, 2 = ORGA+, 3 = admin]
 const MENU_MJ = [
   ['accueil', 'Tableau de bord', 1],
   ['joueurs', 'Joueurs', 1],
   ['annonces', 'Annonces', 1],
   ['competences', 'Compétences', 1],
-  ['fichiers-mj', 'Espace MJ', 1],
+  ['fichiers-mj', 'Espace ORGA', 1],
   ['documents', 'Documents publics', 1],
   ['taches', 'Tâches des joueurs', 2],
   ['equipe', 'Équipe orga', 2],
@@ -160,8 +160,8 @@ async function rafraichirSession() {
 const VERIFICATIONS = {
   manuelle: ['Le joueur coche lui-même', null],
   profil_complet: ['Automatique : profil complet', '#profil'],
-  inscription_validee: ['Automatique : inscription validée par un MJ+', '#inscription'],
-  fiche_envoyee: ['Automatique : fiche envoyée aux MJ', '#personnage'],
+  inscription_validee: ['Automatique : inscription validée par un ORGA+', '#inscription'],
+  fiche_envoyee: ['Automatique : fiche envoyée aux ORGA', '#personnage'],
   fiche_validee: ['Automatique : fiche PJ validée', '#personnage'],
   bg_recu: ['Automatique : BG reçu (validé)', '#bg'],
 };
@@ -210,7 +210,7 @@ async function vueAccueilJoueur() {
       <p class="hero-date">${esc(datesEvenement(ev))}</p>
       ${ev.lieu ? `<p>📍 ${esc(ev.lieu)}</p>` : ''}
     </section>
-    <p>Vos MJ référents : ${nomsReferents(refs)}</p>
+    <p>Vos ORGA référents : ${nomsReferents(refs)}</p>
     <section class="carte"${mod('taches') ? '' : ' hidden'}>
       <h2>À faire ${reste ? `<span class="compteur">${reste}</span>` : '<span class="badge badge-valide">Tout est fait ✔</span>'}</h2>
       <ul class="taches">${liste.map((t) => {
@@ -226,7 +226,7 @@ async function vueAccueilJoueur() {
   }).join('') || '<li class="vide">Rien à faire pour l\'instant.</li>'}</ul>
     </section>
     <section>
-      <h2>Communications des MJ</h2>
+      <h2>Communications des ORGA</h2>
       ${listeAnnoncesHtml(annonces, false)}
     </section>`;
   vue.querySelectorAll('[data-tache]').forEach((c) => {
@@ -266,12 +266,12 @@ async function vueProfil() {
   vue.innerHTML = `
     <h1>Mon profil</h1>
     <p class="encart">Ce profil est <strong>commun à tous vos GN</strong> : vous le remplissez une seule fois. Votre personnage, votre BG et vos tâches sont propres à chaque jeu.</p>
-    <p class="aide">Vos infos personnelles ne sont visibles que par vous et les MJ+ des GN où vous êtes inscrit. Les champs marqués <span class="requis">*</span> sont obligatoires. Si vous les modifiez, vos inscriptions repassent en attente de validation.</p>
+    <p class="aide">Vos infos personnelles ne sont visibles que par vous et les ORGA+ des GN où vous êtes inscrit. Les champs marqués <span class="requis">*</span> sont obligatoires. Si vous les modifiez, vos inscriptions repassent en attente de validation.</p>
     <section class="carte bloc-photo">
       ${avatarHtml(photo, nomComplet(p), 'grand')}
       <div>
         <h2>Photo de profil <small class="aide">(facultative)</small></h2>
-        <p class="aide">Elle aide les MJ à vous reconnaître. Visible uniquement par vous et les organisateurs.</p>
+        <p class="aide">Elle aide les ORGA à vous reconnaître. Visible uniquement par vous et les organisateurs.</p>
         <label class="bouton bouton-secondaire bouton-petit" for="photo-fichier">${photo ? 'Changer la photo' : 'Ajouter une photo'}</label>
         <input id="photo-fichier" type="file" accept="image/*" hidden>
         ${photo ? '<button type="button" class="lien lien-danger" id="photo-suppr">Supprimer</button>' : ''}
@@ -309,8 +309,6 @@ function champsPersoHtml(perso, lectureSeule) {
   return `
     <div class="champ pleine"><label for="p-nom">Nom du personnage</label><input id="p-nom" name="nom" value="${esc(perso?.nom)}" required${dis}></div>
     <div class="champ pleine"><label for="p-concept">Concept en une phrase</label><input id="p-concept" name="concept" value="${esc(perso?.concept)}"${dis}></div>
-    <div class="champ pleine"><label for="p-ancre">Ancre temporelle</label><input id="p-ancre" name="ancre" value="${esc(perso?.ancre)}"${dis}>
-      <small>L'objet réel, apporté sur le jeu, qui vous maintient dans le non-temps. Protégez-le bien !</small></div>
     <div class="champ pleine"><label for="p-desc">Description, histoire, envies de jeu</label><textarea id="p-desc" name="description" rows="8"${dis}>${esc(perso?.description)}</textarea></div>`;
 }
 
@@ -352,7 +350,7 @@ function rendreCompetences(zone, regles, archetypeId, choisies, { lectureSeule =
     <div class="competences">${generales.map((c) => competenceHtml(c, coches.has(c.id), lectureSeule, comps)).join('') || '<p class="vide">Aucune.</p>'}</div>
     ${archetype ? `<h3>Compétences de ${esc(archetype.nom)}</h3>
       <div class="competences">${speciales.map((c) => competenceHtml(c, coches.has(c.id), lectureSeule, comps)).join('') || '<p class="vide">Aucune pour l\'instant.</p>'}</div>`
-    : '<p class="encart encart-discret">Les compétences d\'archétype apparaîtront quand les MJ auront attribué un archétype.</p>'}`;
+    : '<p class="encart encart-discret">Les compétences d\'archétype apparaîtront quand les ORGA auront attribué un archétype.</p>'}`;
 
   const cases = [...zone.querySelectorAll('[data-comp]')];
   const parId = Object.fromEntries(cases.map((x) => [x.dataset.comp, x]));
@@ -386,10 +384,10 @@ function totalPoints(perso, comps) {
 
 const verrouillee = (perso) => !!(perso && (perso.statut === 'valide' || perso.valide_referent_le || perso.valide_mjplus_le));
 
-// Affiche l'état de la double validation (référent + MJ+)
+// Affiche l'état de la double validation (référent + ORGA+)
 function etatValidations(obj) {
   const etape = (fait, libelle) => `<span class="validation ${fait ? 'faite' : ''}">${fait ? '✔' : '○'} ${libelle}</span>`;
-  return `<span class="validations">${etape(obj?.valide_referent_le, 'MJ référent')}${etape(obj?.valide_mjplus_le, 'MJ+')}</span>`;
+  return `<span class="validations">${etape(obj?.valide_referent_le, 'ORGA référent')}${etape(obj?.valide_mjplus_le, 'ORGA+')}</span>`;
 }
 
 function nomsReferents(refs) {
@@ -412,15 +410,15 @@ async function vuePersonnage() {
   vue.innerHTML = `
     <h1>Ma fiche de personnage</h1>
     <p>Statut : ${badgeStatut(perso?.statut)} ${perso && perso.statut !== 'brouillon' ? etatValidations(perso) : ''}</p>
-    <p>Vos MJ référents : ${nomsReferents(refs)}</p>
-    ${perso?.commentaire_mj ? `<div class="encart"><strong>Message des MJ :</strong> ${esc(perso.commentaire_mj)}</div>` : ''}
-    ${perso?.statut === 'valide' ? '<div class="encart encart-ok">🔒 Votre fiche est validée par votre MJ référent et par un MJ+. Elle est verrouillée : contactez vos MJ pour toute modification.</div>'
+    <p>Vos ORGA référents : ${nomsReferents(refs)}</p>
+    ${perso?.commentaire_mj ? `<div class="encart"><strong>Message des ORGA :</strong> ${esc(perso.commentaire_mj)}</div>` : ''}
+    ${perso?.statut === 'valide' ? '<div class="encart encart-ok">🔒 Votre fiche est validée par votre ORGA référent et par un ORGA+. Elle est verrouillée : contactez vos ORGA pour toute modification.</div>'
     : verrou ? '<div class="encart">🔒 Votre fiche est en cours de validation : elle est verrouillée en attendant la seconde validation.</div>' : ''}
     <form id="form-perso" class="formulaire carte">
       <div class="formulaire grille">
         ${champsPersoHtml(perso, verrou)}
         <div class="champ pleine"><label>Archétype</label>
-          <p class="archetype">${archetype ? `<strong>${esc(archetype.nom)}</strong>${archetype.description ? ` · ${esc(archetype.description)}` : ''}` : '<span class="vide">Pas encore attribué par les MJ.</span>'}</p></div>
+          <p class="archetype">${archetype ? `<strong>${esc(archetype.nom)}</strong>${archetype.description ? ` · ${esc(archetype.description)}` : ''}` : '<span class="vide">Pas encore attribué par les ORGA.</span>'}</p></div>
       </div>
       <div${mod('competences') ? '' : ' hidden'}>
         <h2>Compétences</h2>
@@ -428,7 +426,7 @@ async function vuePersonnage() {
       </div>
       ${verrou ? '' : `<div class="actions">
         <button class="bouton bouton-secondaire" type="submit" data-statut="brouillon">Enregistrer le brouillon</button>
-        <button class="bouton" type="submit" data-statut="soumis">Envoyer aux MJ</button>
+        <button class="bouton" type="submit" data-statut="soumis">Envoyer aux ORGA</button>
       </div>`}
     </form>`;
   const zone = document.getElementById('zone-competences');
@@ -441,7 +439,7 @@ async function vuePersonnage() {
     action(e.submitter, async () => {
       await api.savePersonnage(moi().id, { ...lireFormulaire(form), competences: competencesCochees(zone), statut });
       await vuePersonnage();
-    }, statut === 'soumis' ? 'Fiche envoyée aux MJ !' : 'Brouillon enregistré.');
+    }, statut === 'soumis' ? 'Fiche envoyée aux ORGA !' : 'Brouillon enregistré.');
   };
 }
 
@@ -449,22 +447,22 @@ async function vueBg() {
   const bgs = await api.listBg(moi().id);
   vue.innerHTML = `
     <h1>Mon BG</h1>
-    <p class="aide">Le BG (background) de votre personnage, rédigé par les MJ.</p>
+    <p class="aide">Le BG (background) de votre personnage, rédigé par les ORGA.</p>
     ${bgs.length ? `<ul class="liste-fichiers">${bgs.map((b, i) => `
       <li><div><strong>${esc(b.nom)}</strong><p>Ajouté le ${esc(fmtDateCourte(b.created_at))}</p></div>
       ${boutonsFichierHtml(i, b.nom)}</li>`).join('')}</ul>`
-    : '<p class="vide">Votre BG n\'est pas encore disponible. Les MJ le déposeront ici.</p>'}`;
+    : '<p class="vide">Votre BG n\'est pas encore disponible. Les ORGA le déposeront ici.</p>'}`;
   brancherBoutonsFichier(vue, bgs, api.bgUrl);
 }
 
 async function vueEnvois() {
   vue.innerHTML = `
-    <h1>Envoyer un document aux MJ</h1>
-    <div class="encart encart-discret">Bientôt disponible : vous pourrez déposer ici des documents pour les MJ (autorisation parentale, photo, certificat…).</div>`;
+    <h1>Envoyer un document aux ORGA</h1>
+    <div class="encart encart-discret">Bientôt disponible : vous pourrez déposer ici des documents pour les ORGA (autorisation parentale, photo, certificat…).</div>`;
 }
 
 // ---------------------------------------------------------------------
-//  Vues MJ
+//  Vues ORGA
 // ---------------------------------------------------------------------
 async function chargerTout() {
   const [profils, persos, bgs, secrets, regles, referents, orgas] = await Promise.all([
@@ -512,9 +510,9 @@ async function vueTableauDeBord() {
   const aFaire = [
     plus && [joueurs.filter((j) => !j.inscription_valide_le && profilComplet(j)), 'inscription(s) à valider', 'inscription'],
     [joueurs.filter((j) => envoyee(j) && j.jeSuisReferent && !j.perso.valide_referent_le), 'fiche(s) à valider en tant que référent', 'perso'],
-    plus && [joueurs.filter((j) => envoyee(j) && !j.perso.valide_mjplus_le), 'fiche(s) à valider en tant que MJ+', 'perso'],
+    plus && [joueurs.filter((j) => envoyee(j) && !j.perso.valide_mjplus_le), 'fiche(s) à valider en tant que ORGA+', 'perso'],
     [joueurs.filter((j) => j.bgAValider > 0), 'joueur(s) avec un BG à valider', 'bg'],
-    plus && [joueurs.filter((j) => !j.referents.length), 'joueur(s) sans MJ référent', 'sans-ref'],
+    plus && [joueurs.filter((j) => !j.referents.length), 'joueur(s) sans ORGA référent', 'sans-ref'],
     [joueurs.filter((j) => j.perso && j.perso.points > budget), 'dépassement(s) de points', 'points'],
   ].filter(Boolean);
   const complets = joueurs.filter(profilComplet).length;
@@ -584,11 +582,11 @@ async function vueTableauDeBord() {
         <h2>Raccourcis</h2>
         <p><a href="#joueurs">Voir la liste des joueurs</a></p>
         <p><a href="#annonces">${estMjPlus() ? 'Publier une annonce' : 'Lire les annonces'}</a></p>
-        <p><a href="#fichiers-mj">Ouvrir l'espace MJ</a></p>
+        <p><a href="#fichiers-mj">Ouvrir l'espace ORGA</a></p>
         ${estAdmin() ? '<p><a href="#admin">Gérer les comptes</a></p>' : ''}
       </section>
     </div>
-    ${perso ? '' : '<p class="aide">Les statistiques sur les infos personnelles (profils, âges, régimes) sont réservées aux MJ+.</p>'}`;
+    ${perso ? '' : '<p class="aide">Les statistiques sur les infos personnelles (profils, âges, régimes) sont réservées aux ORGA+.</p>'}`;
 }
 
 function alertePoints(j, budget) {
@@ -608,13 +606,13 @@ async function vueJoueurs() {
     j.tachesToutes = taches.length > 0 && j.tachesFaites === taches.length;
   });
   const envoyee = (j) => j.perso && j.perso.statut !== 'brouillon';
-  // [clé, libellé, test « c'est fait », réservé MJ+]
+  // [clé, libellé, test « c'est fait », réservé ORGA+]
   const JAUGES = [
     ['profil', 'Profils complets', (j) => profilComplet(j), true],
     ['inscription', 'Inscriptions validées', (j) => !!j.inscription_valide_le, true],
-    ['referent', 'Ont un MJ référent', (j) => j.referents.length > 0, true],
+    ['referent', 'Ont un ORGA référent', (j) => j.referents.length > 0, true],
     ['fiche-creee', 'Fiches créées', (j) => !!j.perso, false],
-    ['fiche-envoyee', 'Fiches envoyées aux MJ', envoyee, false],
+    ['fiche-envoyee', 'Fiches envoyées aux ORGA', envoyee, false],
     ['valide-ref', 'Fiches validées par le référent', (j) => !!j.perso?.valide_referent_le, false],
     ['fiche-validee', 'Fiches PJ validées', (j) => j.perso?.statut === 'valide', false],
     ['bg', 'BG reçus (validés)', (j) => j.nbBgValides > 0, false],
@@ -634,18 +632,18 @@ async function vueJoueurs() {
   const moyenneTaches = n && taches.length ? Math.round((joueurs.reduce((t, j) => t + j.tachesFaites, 0) / (n * taches.length)) * 100) : null;
   vue.innerHTML = `
     <h1>${plus ? 'Joueurs' : 'Mes joueurs'} <span class="compteur">${joueurs.length}</span></h1>
-    ${plus ? '' : '<p class="aide">Vous voyez les joueurs dont vous êtes MJ référent. Les MJ+ attribuent les joueurs aux MJ. Les coordonnées et infos personnelles sont réservées aux MJ+.</p>'}
+    ${plus ? '' : '<p class="aide">Vous voyez les joueurs dont vous êtes ORGA référent. Les ORGA+ attribuent les joueurs aux ORGA. Les coordonnées et infos personnelles sont réservées aux ORGA+.</p>'}
     <h2 class="titre-jauges">Avancement ${moyenneTaches != null ? `<small class="aide">· tâches accomplies en moyenne : ${moyenneTaches} %</small>` : ''}</h2>
     ${jaugesHtml}
     <p class="aide">Cliquez sur une jauge pour afficher les joueurs qui n'y sont pas encore.</p>
     <div class="barre-outils">
-      <input type="search" id="recherche" placeholder="Rechercher un nom, un perso, un MJ…" aria-label="Rechercher">
+      <input type="search" id="recherche" placeholder="Rechercher un nom, un perso, un ORGA…" aria-label="Rechercher">
       <select id="filtre" aria-label="Filtrer">
         <option value="">Tous les joueurs</option>
         <optgroup label="Pas encore fait">${JAUGES.map(([cle, libelle]) => `<option value="manque-${cle}">${esc(libelle.replace(/^(Fiches|Profils|Inscriptions|BG) /, ''))} : non</option>`).join('')}</optgroup>
         ${plus ? `<optgroup label="À traiter">
         <option value="miens">Mes joueurs (dont je suis référent)</option>
-        <option value="sans-ref">Sans MJ référent</option>
+        <option value="sans-ref">Sans ORGA référent</option>
         <option value="inscription">Inscription à valider</option>
         <option value="attente">Liste d'attente</option>
         <option value="perso">Fiche à valider</option>
@@ -657,7 +655,7 @@ async function vueJoueurs() {
     </div>
     <div class="tableau-conteneur">
       <table class="tableau">
-        <thead><tr><th>Nom</th>${plus ? '<th>Contact</th><th>Inscription</th>' : ''}<th>MJ référents</th><th>Personnage</th><th>BG</th></tr></thead>
+        <thead><tr><th>Nom</th>${plus ? '<th>Contact</th><th>Inscription</th>' : ''}<th>ORGA référents</th><th>Personnage</th><th>BG</th></tr></thead>
         <tbody id="lignes"></tbody>
       </table>
     </div>
@@ -713,8 +711,8 @@ function exporterCsv(joueurs) {
     ['Prénom', (j) => j.prenom], ['Nom', (j) => j.nom], ['Email', (j) => j.email], ['Téléphone', (j) => j.telephone], ['Discord', (j) => j.discord],
     ['Date de naissance', (j) => j.date_naissance], ['Contact urgence', (j) => j.urgence_nom],
     ['Tél. urgence', (j) => j.urgence_telephone], ['Régime', (j) => j.regime], ['Santé', (j) => j.sante],
-    ['Remarques', (j) => j.remarques], ['Personnage', (j) => j.perso?.nom], ['Archétype', (j) => j.perso?.archetype], ['Ancre temporelle', (j) => j.perso?.ancre],
-    ['MJ référents', (j) => j.referents.map(nomComplet).join(', ')], ['Inscription validée', (j) => (j.inscription_valide_le ? 'oui' : 'non')],
+    ['Remarques', (j) => j.remarques], ['Personnage', (j) => j.perso?.nom], ['Archétype', (j) => j.perso?.archetype],
+    ['ORGA référents', (j) => j.referents.map(nomComplet).join(', ')], ['Inscription validée', (j) => (j.inscription_valide_le ? 'oui' : 'non')],
     ['Statut perso', (j) => STATUTS_PERSO[j.perso?.statut] || ''], ['Points utilisés', (j) => j.perso?.points ?? ''], ['Note dépassement', (j) => j.secret?.note_points],
     ['BG fournis', (j) => j.nbBg], ['Années de vie (secret)', (j) => j.secret?.annees_vie],
   ];
@@ -723,18 +721,18 @@ function exporterCsv(joueurs) {
   telechargerCsv(csv, 'joueurs');
 }
 
-// Boutons de double validation (référent puis MJ+) pour un objet (fiche ou BG)
+// Boutons de double validation (référent puis ORGA+) pour un objet (fiche ou BG)
 function boutonsValidationHtml(obj, jeSuisReferent, attr) {
   const b = [];
   if (jeSuisReferent) {
     b.push(obj.valide_referent_le
       ? `<button type="button" class="lien" ${attr}="referent" data-oui="0">Retirer ma validation (référent)</button>`
-      : `<button type="button" class="bouton bouton-petit" ${attr}="referent" data-oui="1">✔ Valider (MJ référent)</button>`);
+      : `<button type="button" class="bouton bouton-petit" ${attr}="referent" data-oui="1">✔ Valider (ORGA référent)</button>`);
   }
   if (estMjPlus()) {
     b.push(obj.valide_mjplus_le
-      ? `<button type="button" class="lien" ${attr}="mjplus" data-oui="0">Retirer la validation MJ+</button>`
-      : `<button type="button" class="bouton bouton-petit" ${attr}="mjplus" data-oui="1">✔ Valider (MJ+)</button>`);
+      ? `<button type="button" class="lien" ${attr}="mjplus" data-oui="0">Retirer la validation ORGA+</button>`
+      : `<button type="button" class="bouton bouton-petit" ${attr}="mjplus" data-oui="1">✔ Valider (ORGA+)</button>`);
   }
   return b.join(' ');
 }
@@ -745,7 +743,7 @@ async function vueFicheJoueur(id) {
     api.listReferents(), api.listOrganisateurs(),
   ]);
   if (!p) {
-    vue.innerHTML = '<p class="vide">Ce joueur n\'existe pas ou vous n\'en êtes pas MJ référent.</p><p><a href="#joueurs">← Retour</a></p>';
+    vue.innerHTML = '<p class="vide">Ce joueur n\'existe pas ou vous n\'en êtes pas ORGA référent.</p><p><a href="#joueurs">← Retour</a></p>';
     return;
   }
   const plus = estMjPlus();
@@ -764,10 +762,10 @@ async function vueFicheJoueur(id) {
 
     ${p.role === 'joueur' ? `
     <section class="carte">
-      <h2>MJ référents</h2>
+      <h2>ORGA référents</h2>
       ${plus ? `<form id="form-referents" class="formulaire">
         <div class="cases">${orgas.map((o) => `<label class="case"><input type="checkbox" name="ref" value="${esc(o.id)}"${refIds.includes(o.id) ? ' checked' : ''}> ${esc(nomComplet(o))} ${badgeRole(o.role)}</label>`).join('')}</div>
-        <div class="actions"><button class="bouton bouton-secondaire" type="submit">Enregistrer les MJ référents</button></div>
+        <div class="actions"><button class="bouton bouton-secondaire" type="submit">Enregistrer les ORGA référents</button></div>
       </form>` : `<p>${nomsReferents(refs)}</p>`}
     </section>` : ''}
 
@@ -786,7 +784,7 @@ async function vueFicheJoueur(id) {
           <button class="bouton" type="submit">Enregistrer le profil</button>
         </div>
       </form>
-    </section>` : '<p class="encart encart-discret">Les coordonnées et infos personnelles de ce joueur sont réservées aux MJ+.</p>'}
+    </section>` : '<p class="encart encart-discret">Les coordonnées et infos personnelles de ce joueur sont réservées aux ORGA+.</p>'}
 
     ${p.role === 'joueur' ? `
     <section class="carte">
@@ -794,25 +792,25 @@ async function vueFicheJoueur(id) {
       ${perso && perso.statut !== 'brouillon' ? `<div class="bandeau-validation">${etatValidations(perso)}
         <span>${boutonsValidationHtml(perso, jeSuisReferent, 'data-valider-perso')}
         ${verrouillee(perso) ? '<button type="button" class="lien" id="deverrouiller">🔓 Déverrouiller (retire les deux validations)</button>' : ''}</span></div>
-        <p class="aide">« Fiche PJ validée » = validée par un MJ référent ET par un MJ+. Dès la première validation, la fiche est verrouillée pour le joueur.</p>` : ''}
+        <p class="aide">« Fiche PJ validée » = validée par un ORGA référent ET par un ORGA+. Dès la première validation, la fiche est verrouillée pour le joueur.</p>` : ''}
       ${perso ? '' : '<p class="aide">Ce joueur n\'a pas encore créé sa fiche. Vous pouvez déjà lui attribuer un archétype.</p>'}
       ${perso?.statut === 'brouillon' ? '<p class="aide">Fiche en brouillon : le joueur ne l\'a pas encore envoyée.</p>' : ''}
       ${depasse && mod('competences') ? `<div class="encart encart-erreur">⚠ Dépassement de points : ${total} sur ${regles.budget}.${secret?.note_points ? ` Note : ${esc(secret.note_points)}` : ' Aucune note de justification.'}</div>` : ''}
       <form id="form-perso" class="formulaire">
         <div class="formulaire grille">
           ${champsPersoHtml(perso, false).replace(' required', '')}
-          <div class="champ"><label for="p-arch">Archétype (attribué par les MJ)</label>
+          <div class="champ"><label for="p-arch">Archétype (attribué par les ORGA)</label>
             <select id="p-arch" name="archetype_id"><option value="">— Aucun —</option>
             ${regles.archetypes.map((a) => `<option value="${esc(a.id)}"${perso?.archetype_id === a.id ? ' selected' : ''}>${esc(a.nom)}</option>`).join('')}</select></div>
-          <div class="champ pleine"><label for="p-com">Message des MJ au joueur (visible par le joueur)</label><textarea id="p-com" name="commentaire_mj" rows="3">${esc(perso?.commentaire_mj)}</textarea></div>
+          <div class="champ pleine"><label for="p-com">Message des ORGA au joueur (visible par le joueur)</label><textarea id="p-com" name="commentaire_mj" rows="3">${esc(perso?.commentaire_mj)}</textarea></div>
         </div>
         <div${mod('competences') ? '' : ' hidden'}>
         <h3>Compétences</h3>
-        ${plus ? '<p class="aide">En tant que MJ+, vous pouvez dépasser le budget de points : une note de justification sera alors demandée et signalée aux MJ.</p>' : ''}
+        ${plus ? '<p class="aide">En tant que ORGA+, vous pouvez dépasser le budget de points : une note de justification sera alors demandée et signalée aux ORGA.</p>' : ''}
         <div id="zone-competences"></div>
         </div>
         <div class="champ" id="zone-note" hidden>
-          <label for="p-note">Note de dépassement (obligatoire, visible par les MJ uniquement)</label>
+          <label for="p-note">Note de dépassement (obligatoire, visible par les ORGA uniquement)</label>
           <textarea id="p-note" rows="2">${esc(secret?.note_points)}</textarea>
         </div>
         <div class="actions"><button class="bouton" type="submit">Enregistrer la fiche</button></div>
@@ -820,19 +818,19 @@ async function vueFicheJoueur(id) {
     </section>
 
     <section class="carte carte-secrete">
-      <h2>Fiche secrète MJ</h2>
+      <h2>Fiche secrète ORGA</h2>
       <p class="aide">Invisible pour le joueur.</p>
       <form id="form-secret" class="formulaire grille">
         <div class="champ"><label for="s-annees">Années de vie restantes</label><input id="s-annees" name="annees_vie" type="number" min="0" value="${esc(secret?.annees_vie)}"></div>
         <div class="champ pleine"><label for="s-traits">Traits secrets (anomalie temporelle, ascendant primordial…)</label><textarea id="s-traits" name="traits_secrets" rows="3">${esc(secret?.traits_secrets)}</textarea></div>
-        <div class="champ pleine"><label for="s-notes">Notes des MJ</label><textarea id="s-notes" name="notes" rows="3">${esc(secret?.notes)}</textarea></div>
+        <div class="champ pleine"><label for="s-notes">Notes des ORGA</label><textarea id="s-notes" name="notes" rows="3">${esc(secret?.notes)}</textarea></div>
         <div class="actions pleine"><button class="bouton" type="submit">Enregistrer la fiche secrète</button></div>
       </form>
     </section>
 
     <section class="carte"${mod('bg') ? '' : ' hidden'}>
       <h2>BG du joueur</h2>
-      <p class="aide">Le joueur ne voit un BG qu'après sa double validation (MJ référent + MJ+).</p>
+      <p class="aide">Le joueur ne voit un BG qu'après sa double validation (ORGA référent + ORGA+).</p>
       <ul class="liste-fichiers" id="liste-bg">${bgs.length ? bgs.map((b, i) => `
         <li><div><strong>${esc(b.nom)}</strong><p>${esc(fmtDateCourte(b.created_at))} · ${etatValidations(b)}
           ${b.valide_referent_le && b.valide_mjplus_le ? '<span class="badge badge-valide">visible par le joueur</span>' : ''}</p>
@@ -854,7 +852,7 @@ async function vueFicheJoueur(id) {
     formRef.onsubmit = (e) => {
       e.preventDefault();
       const ids = [...formRef.querySelectorAll('[name=ref]:checked')].map((x) => x.value);
-      action(e.submitter, async () => { await api.setReferents(id, ids); await recharger(); }, 'MJ référents enregistrés.');
+      action(e.submitter, async () => { await api.setReferents(id, ids); await recharger(); }, 'ORGA référents enregistrés.');
     };
   }
 
@@ -893,7 +891,7 @@ async function vueFicheJoueur(id) {
       const t = [...zone.querySelectorAll('[data-comp]:checked')].reduce((x, c) => x + Number(c.dataset.cout), 0);
       zoneNote.hidden = !(plus && t > regles.budget);
     };
-    // Un MJ ne peut pas dépasser le budget ; un MJ+ si, avec une note
+    // Un ORGA ne peut pas dépasser le budget ; un ORGA+ si, avec une note
     const dessinerComp = () => {
       rendreCompetences(zone, regles, formPerso.archetype_id.value || null, choisies, { limiter: !plus });
       zone.querySelectorAll('[data-comp]').forEach((x) => x.addEventListener('change', majNote));
@@ -915,7 +913,7 @@ async function vueFicheJoueur(id) {
         await api.savePersonnage(id, d);
         if (t > regles.budget || secret?.note_points) await api.saveSecret(id, { note_points: t > regles.budget ? note : null });
         await recharger();
-      }, t > regles.budget ? `Fiche enregistrée avec un dépassement (${t}/${regles.budget} pts), signalé aux MJ.` : 'Fiche enregistrée.');
+      }, t > regles.budget ? `Fiche enregistrée avec un dépassement (${t}/${regles.budget} pts), signalé aux ORGA.` : 'Fiche enregistrée.');
     };
   }
 
@@ -936,7 +934,7 @@ async function vueFicheJoueur(id) {
       action(e.submitter, async () => {
         await api.uploadBg(id, formBg.fichier.files[0]);
         await recharger();
-      }, 'BG déposé. Il sera visible par le joueur après validation par son MJ référent et un MJ+.');
+      }, 'BG déposé. Il sera visible par le joueur après validation par son ORGA référent et un ORGA+.');
     };
     brancherBoutonsFichier(document.getElementById('liste-bg'), bgs, api.bgUrl);
     vue.querySelectorAll('[data-valider-bg]').forEach((b) => {
@@ -957,7 +955,7 @@ async function vueAnnonces() {
   const annonces = await api.listAnnonces();
   vue.innerHTML = `
     <h1>Annonces aux joueurs</h1>
-    ${estMjPlus() ? '' : '<p class="aide">Seuls les MJ+ peuvent publier ou supprimer une annonce.</p>'}
+    ${estMjPlus() ? '' : '<p class="aide">Seuls les ORGA+ peuvent publier ou supprimer une annonce.</p>'}
     <form id="form-annonce" class="formulaire carte"${estMjPlus() ? '' : ' hidden'}>
       <div class="champ"><label for="a-titre">Titre</label><input id="a-titre" name="titre" required></div>
       <div class="champ"><label for="a-contenu">Message</label><textarea id="a-contenu" name="contenu" rows="5" required></textarea></div>
@@ -983,8 +981,8 @@ async function vueFichiersMj(categorieChoisie) {
   const cat = categorieChoisie && CATEGORIES_MJ.includes(categorieChoisie) ? categorieChoisie : null;
   const liste = cat ? fichiers.filter((f) => f.categorie === cat) : fichiers;
   vue.innerHTML = `
-    <h1>Espace MJ</h1>
-    <p class="aide">Vos documents de travail (lore, logistique, BG en cours…). Seuls les MJ y ont accès.</p>
+    <h1>Espace ORGA</h1>
+    <p class="aide">Vos documents de travail (lore, logistique, BG en cours…). Seuls les ORGA y ont accès.</p>
     <div class="filtres">
       <a href="#fichiers-mj" class="${!cat ? 'actif' : ''}">Tout (${fichiers.length})</a>
       ${CATEGORIES_MJ.map((c) => `<a href="#fichiers-mj/${encodeURIComponent(c)}" class="${cat === c ? 'actif' : ''}">${esc(c)} (${fichiers.filter((f) => f.categorie === c).length})</a>`).join('')}
@@ -1123,7 +1121,7 @@ async function vueEvenement() {
 }
 
 // ---------------------------------------------------------------------
-//  Compétences et archétypes (MJ : lecture, MJ+ : gestion)
+//  Compétences et archétypes (ORGA : lecture, ORGA+ : gestion)
 // ---------------------------------------------------------------------
 async function vueCompetences() {
   const regles = await chargerReglesCompetences();
@@ -1134,7 +1132,7 @@ async function vueCompetences() {
 
   vue.innerHTML = `
     <h1>Compétences</h1>
-    ${gere ? '' : '<p class="aide">Seuls les MJ+ peuvent modifier les archétypes et les compétences.</p>'}
+    ${gere ? '' : '<p class="aide">Seuls les ORGA+ peuvent modifier les archétypes et les compétences.</p>'}
 
     <section class="carte">
       <h2>Points de départ</h2>
@@ -1267,7 +1265,7 @@ async function vueCompetences() {
 }
 
 // ---------------------------------------------------------------------
-//  Gestion des tâches des joueurs (MJ+ et admin)
+//  Gestion des tâches des joueurs (ORGA+ et admin)
 // ---------------------------------------------------------------------
 async function vueTaches() {
   const [taches, faites, { joueurs }] = await Promise.all([api.listTaches(), api.listTachesFaites(), chargerTout()]);
@@ -1347,7 +1345,7 @@ async function vueTaches() {
 }
 
 // ---------------------------------------------------------------------
-//  Équipe orga (page publique, gérée par les MJ+)
+//  Équipe orga (page publique, gérée par les ORGA+)
 // ---------------------------------------------------------------------
 async function vueEquipe() {
   const equipe = await api.listEquipe();
@@ -1410,18 +1408,18 @@ async function vueInscription() {
   const p = moi();
   const refs = await mesReferents();
   const statut = p.liste_attente
-    ? '<span class="badge badge-attente">Liste d\'attente</span> Le GN était complet lors de votre inscription. Un MJ+ vous préviendra si une place se libère.'
+    ? '<span class="badge badge-attente">Liste d\'attente</span> Le GN était complet lors de votre inscription. Un ORGA+ vous préviendra si une place se libère.'
     : p.inscription_valide_le
-      ? '<span class="badge badge-valide">Validée ✔</span> Un MJ+ a validé votre inscription.'
-      : `<span class="badge badge-soumis">En attente</span> Un MJ+ doit valider votre inscription.${profilComplet(p) ? '' : ' Pensez d\'abord à <a href="#profil">compléter votre profil</a>.'}`;
+      ? '<span class="badge badge-valide">Validée ✔</span> Un ORGA+ a validé votre inscription.'
+      : `<span class="badge badge-soumis">En attente</span> Un ORGA+ doit valider votre inscription.${profilComplet(p) ? '' : ' Pensez d\'abord à <a href="#profil">compléter votre profil</a>.'}`;
   vue.innerHTML = `
     <h1>Mon inscription à ${esc(gnCourant.nom)}</h1>
     <section class="carte">
       <h2>Statut</h2>
       <p>${statut}</p>
       ${p.inscrit_le ? `<p class="aide">Inscrit le ${esc(fmtDateCourte(p.inscrit_le))}.</p>` : ''}
-      <p>Vos MJ référents : ${nomsReferents(refs)}</p>
-      <p class="aide">Vos infos personnelles (contacts, urgence, santé…) sont dans votre <a href="#profil">profil global</a> (La Forge à GN), commun à tous vos GN.</p>
+      <p>Vos ORGA référents : ${nomsReferents(refs)}</p>
+      <p class="aide">Vos infos personnelles (contacts, urgence, santé…) sont dans votre <a href="#profil">profil global</a> (La Forge), commun à tous vos GN.</p>
     </section>
     <form id="form-inscription" class="formulaire carte">
       <h2>Remarques pour l'orga de ce GN</h2>
@@ -1500,7 +1498,7 @@ async function vueGns(ouvert) {
         <div class="champ"><label for="g-modele">Reprendre les règles de</label>
           <select id="g-modele" name="modele"><option value="">— partir de zéro</option>${tous.map((g) => `<option value="${esc(g.id)}">${esc(g.nom)}</option>`).join('')}</select>
           <small class="aide">Copie le budget de points, les archétypes, les compétences (avec leurs prérequis) et les tâches, sans les joueurs.</small></div>
-        <div class="champ"><label for="g-resp">MJ+ responsable</label>
+        <div class="champ"><label for="g-resp">ORGA+ responsable</label>
           <select id="g-resp" name="responsable"><option value="">— plus tard</option>${comptes.slice().sort((a, b) => nomComplet(a).localeCompare(nomComplet(b))).map((c) => `<option value="${esc(c.id)}">${esc(nomComplet(c))} (${esc(c.email)})</option>`).join('')}</select></div>
         <div class="actions pleine"><button class="bouton" type="submit">Créer le GN</button></div>
       </form>
@@ -1577,7 +1575,7 @@ async function vueGns(ouvert) {
         <form id="form-ajout-orga" class="formulaire en-ligne">
           <select name="user" aria-label="Personne à ajouter" required><option value="">Ajouter quelqu'un…</option>
             ${comptes.filter((c) => !orga.some((x) => x.user_id === c.id)).sort((a, b) => nomComplet(a).localeCompare(nomComplet(b))).map((c) => `<option value="${esc(c.id)}">${esc(nomComplet(c))} (${esc(c.email)})</option>`).join('')}</select>
-          <select name="role" aria-label="Rôle"><option value="mj">MJ</option><option value="mjplus">MJ+</option><option value="joueur">Joueur</option></select>
+          <select name="role" aria-label="Rôle"><option value="mj">ORGA</option><option value="mjplus">ORGA+</option><option value="joueur">Joueur</option></select>
           <button class="bouton" type="submit">Ajouter à l'équipe</button>
         </form>
       </section>`;
@@ -1605,11 +1603,11 @@ const DROITS = [
   ['Voir les joueurs', 'ses joueurs', 'tous', 'tous'],
   ['Fiche perso, fiche secrète, archétype, compétences (dans le budget)', 'ses joueurs', 'tous', 'tous'],
   ['Dépasser le budget de points (avec note)', false, true, true],
-  ['Validation « MJ référent » des fiches et BG', 'ses joueurs', 'ses joueurs', 'ses joueurs'],
-  ['Validation « MJ+ » des fiches et BG', false, true, true],
+  ['Validation « ORGA référent » des fiches et BG', 'ses joueurs', 'ses joueurs', 'ses joueurs'],
+  ['Validation « ORGA+ » des fiches et BG', false, true, true],
   ['Déposer des BG et des documents', true, true, true],
   ['Voir et valider les inscriptions (infos personnelles)', false, true, true],
-  ['Attribuer les MJ référents', false, true, true],
+  ['Attribuer les ORGA référents', false, true, true],
   ['Supprimer des documents et des BG', false, true, true],
   ['Publier des annonces, modifier la date et le lieu du GN', false, true, true],
   ['Créer archétypes et compétences, régler coûts et points', false, true, true],
@@ -1634,10 +1632,10 @@ async function vueAdmin(recherche) {
 
   vue.innerHTML = `
     <h1>Comptes</h1>
-    <p class="aide">Tous les comptes de La Forge à GN. Les rôles MJ et MJ+ se donnent GN par GN, dans <a href="#gns">Gestion des GN</a> (bouton « Équipe orga »).</p>
+    <p class="aide">Tous les comptes de La Forge. Les rôles ORGA et ORGA+ se donnent GN par GN, dans <a href="#gns">Gestion des GN</a> (bouton « Équipe orga »).</p>
     <div class="tuiles">
       <div class="tuile"><span class="tuile-valeur">${comptes.length}</span><span class="tuile-libelle">comptes</span></div>
-      <div class="tuile"><span class="tuile-valeur">${orgas}</span><span class="tuile-libelle">organisateurs (MJ ou MJ+ d'au moins un GN)</span></div>
+      <div class="tuile"><span class="tuile-valeur">${orgas}</span><span class="tuile-libelle">organisateurs (ORGA ou ORGA+ d'au moins un GN)</span></div>
       <div class="tuile"><span class="tuile-valeur">${comptes.filter((c) => c.super_admin).length}</span><span class="tuile-libelle">super admin</span></div>
       <div class="tuile"><span class="tuile-valeur">${sansGn}</span><span class="tuile-libelle">inscrits à aucun GN</span></div>
       <div class="tuile"><span class="tuile-valeur">${jamais}</span><span class="tuile-libelle">jamais connectés</span></div>
@@ -1662,11 +1660,11 @@ async function vueAdmin(recherche) {
       <h2>Qui peut faire quoi ?</h2>
       <div class="tableau-conteneur">
         <table class="tableau tableau-droits">
-          <thead><tr><th></th><th>MJ</th><th>MJ+</th><th>Super admin</th></tr></thead>
+          <thead><tr><th></th><th>ORGA</th><th>ORGA+</th><th>Super admin</th></tr></thead>
           <tbody>${DROITS.map(([l, ...d]) => `<tr><td>${esc(l)}</td>${d.map((v) => `<td>${v === true ? '✔' : v ? esc(v) : '—'}</td>`).join('')}</tr>`).join('')}</tbody>
         </table>
       </div>
-      <p class="aide">Les rôles MJ et MJ+ sont donnés GN par GN : une même personne peut être MJ+ sur un jeu et joueur sur un autre. Les joueurs ne voient que leurs propres données, et rien ne passe d'un GN à l'autre. Ces règles sont appliquées par la base de données elle-même, pas seulement par l'affichage.</p>
+      <p class="aide">Les rôles ORGA et ORGA+ sont donnés GN par GN : une même personne peut être ORGA+ sur un jeu et joueur sur un autre. Les joueurs ne voient que leurs propres données, et rien ne passe d'un GN à l'autre. Ces règles sont appliquées par la base de données elle-même, pas seulement par l'affichage.</p>
     </section>`;
 
   const tbody = document.getElementById('lignes');
@@ -1780,7 +1778,7 @@ async function ecranChoixGn(gns) {
   vue.querySelectorAll('[data-rejoindre]').forEach((b) => {
     b.onclick = () => {
       const g = ouverts.find((x) => x.id === b.dataset.rejoindre);
-      if (!confirm(`Vous inscrire comme joueur à ${g.nom} ? Un MJ+ de ce GN validera votre inscription.${complet(g) ? ' Le GN est complet : vous serez en liste d\'attente.' : ''}`)) return;
+      if (!confirm(`Vous inscrire comme joueur à ${g.nom} ? Un ORGA+ de ce GN validera votre inscription.${complet(g) ? ' Le GN est complet : vous serez en liste d\'attente.' : ''}`)) return;
       action(b, async () => {
         await api.rejoindreGn(g.id);
         api.choisirGn(g.id);
@@ -1799,7 +1797,7 @@ if (aInscrire) {
     const deja = (await api.listGns()).find((g) => g.id === aInscrire);
     if (deja && !deja.inscrit && deja.statut === 'publie') {
       const r = await api.rejoindreGn(aInscrire);
-      toast(r?.liste_attente ? `Inscription à ${deja.nom} enregistrée en liste d'attente.` : `Vous êtes inscrit à ${deja.nom} ! Un MJ+ validera votre inscription.`);
+      toast(r?.liste_attente ? `Inscription à ${deja.nom} enregistrée en liste d'attente.` : `Vous êtes inscrit à ${deja.nom} ! Un ORGA+ validera votre inscription.`);
       location.hash = 'inscription';
     }
     if (deja) api.choisirGn(aInscrire);
@@ -1822,9 +1820,9 @@ function dessinerEntete() {
   document.getElementById('changer-gn')?.remove();
   appliquerApparence(gnCourant);
   if (!gnCourant) {
-    marque.textContent = 'La Forge à GN';
+    marque.textContent = 'La Forge';
     marque.href = 'index.html';
-    document.title = 'Mon espace · La Forge à GN';
+    document.title = 'Mon espace · La Forge';
     return;
   }
   marque.innerHTML = marqueHtml(gnCourant);
@@ -1834,7 +1832,7 @@ function dessinerEntete() {
   b.className = 'bouton bouton-petit bouton-secondaire';
   b.id = 'changer-gn';
   b.href = '#jeux';
-  b.textContent = '← La Forge à GN';
+  b.textContent = '← La Forge';
   b.title = 'Tous mes jeux et mon profil';
   document.querySelector('.utilisateur').prepend(b);
 }

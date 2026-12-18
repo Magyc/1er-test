@@ -1,77 +1,77 @@
-# La Forge à GN
+# La Forge
 
-Outil de gestion de GN : présentation publique, espace joueurs et espace MJ, pour **plusieurs GN à la fois**. Chronophages est le premier GN de la plateforme.
+Outil de gestion de GN : présentation publique, espace joueurs et espace ORGA, pour **plusieurs GN à la fois**. Chronophages est le premier GN de la plateforme.
 
-## Plusieurs GN (La Forge à GN)
+## Plusieurs GN (La Forge)
 
-- Chaque GN a ses propres réglages (dates, lieu, textes, budget de points), archétypes, compétences, tâches, annonces, documents, espace MJ et page équipe. Rien ne passe d'un GN à l'autre : c'est la base de données qui le garantit.
+- Chaque GN a ses propres réglages (dates, lieu, textes, budget de points), archétypes, compétences, tâches, annonces, documents, espace ORGA et page équipe. Rien ne passe d'un GN à l'autre : c'est la base de données qui le garantit.
 - Chaque personne a **un seul compte** : un profil général (nom, contacts, infos personnelles, photo) et, dans chaque GN où elle participe, son rôle, sa fiche de perso, ses BG, ses tâches et la validation de son inscription.
-- Les rôles **joueur, MJ et MJ+ sont donnés GN par GN** : on peut être MJ+ sur un jeu et joueur sur un autre.
-- Le **super admin** (global) gère tous les comptes, nomme l'équipe orga de chaque GN et a les droits MJ+ partout.
-- **Profil général** (menu La Forge > Mon profil) : identité, contacts, urgence, santé, Discord et photo, saisis une seule fois pour tous les GN. **Mon inscription** (menu du GN) : statut de l'inscription dans ce GN, MJ référents, remarques pour l'orga, quitter le GN.
-- Bouton **« S'inscrire à ce GN »** sur la page de chaque jeu (même sans compte : l'inscription se termine après la création du compte). Un **nombre de places** peut être fixé ; au-delà, les inscriptions passent en **liste d'attente**, et un MJ+ donne une place en validant l'inscription.
+- Les rôles **joueur, ORGA et ORGA+ sont donnés GN par GN** : on peut être ORGA+ sur un jeu et joueur sur un autre.
+- Le **super admin** (global) gère tous les comptes, nomme l'équipe orga de chaque GN et a les droits ORGA+ partout.
+- **Profil général** (menu La Forge > Mon profil) : identité, contacts, urgence, santé, Discord et photo, saisis une seule fois pour tous les GN. **Mon inscription** (menu du GN) : statut de l'inscription dans ce GN, ORGA référents, remarques pour l'orga, quitter le GN.
+- Bouton **« S'inscrire à ce GN »** sur la page de chaque jeu (même sans compte : l'inscription se termine après la création du compte). Un **nombre de places** peut être fixé ; au-delà, les inscriptions passent en **liste d'attente**, et un ORGA+ donne une place en validant l'inscription.
 - Après connexion, si l'on participe à plusieurs GN, on choisit son jeu ; le bouton « Changer de jeu » permet aussi de s'inscrire à un autre GN publié.
-- **Page d'accueil** (`index.html`) : présentation de La Forge à GN et liste des GN publiés (à venir et passés).
+- **Page d'accueil** (`index.html`) : présentation de La Forge et liste des GN publiés (à venir et passés).
 - **Page publique d'un GN** : `gn.html?g=<adresse du GN>` (par exemple `?g=chronophages`).
-- Menu **La Forge à GN** (super admin, accessible sans entrer dans un GN) : Mes jeux, **Gestion des GN**, **Comptes** (tous les comptes, leurs GN et rôles, super admin, suppression).
+- Menu **La Forge** (super admin, accessible sans entrer dans un GN) : Mes jeux, **Gestion des GN**, **Comptes** (tous les comptes, leurs GN et rôles, super admin, suppression).
 - Page Gestion des GN : créer un GN (en partant de zéro ou en reprenant les règles d'un autre : budget, archétypes, compétences avec prérequis, tâches), le publier, l'archiver, le dupliquer, le supprimer, et nommer son équipe orga.
-- **Apparence et modules** (MJ+, dans « Événement & site ») : couleur principale, ambiance (Sombre, Nuit bleue, Forêt, Braise, Brume), logo et bannière de chaque GN ; modules activables par GN (Compétences, BG, Tâches, Page équipe, Documents publics). Un module désactivé disparaît des menus et des pages, ses données sont gardées. Logo et bannière sont rangés dans le bucket `documents` sous `<gn>/apparence/`.
+- **Apparence et modules** (ORGA+, dans « Événement & site ») : couleur principale, ambiance (Sombre, Nuit bleue, Forêt, Braise, Brume), logo et bannière de chaque GN ; modules activables par GN (Compétences, BG, Tâches, Page équipe, Documents publics). Un module désactivé disparaît des menus et des pages, ses données sont gardées. Logo et bannière sont rangés dans le bucket `documents` sous `<gn>/apparence/`.
 - Un GN est en **brouillon** (visible de son équipe seulement), **publié** (page publique et inscriptions ouvertes) ou **archivé**.
 
 ## Ce que fait le site
 
-**Page publique de chaque GN** (`gn.html`) : présentation du jeu, date et lieu, compte à rebours, infos pratiques, documents de jeu à télécharger. Tout ce contenu se modifie depuis l'espace MJ, sans toucher au code.
+**Page publique de chaque GN** (`gn.html`) : présentation du jeu, date et lieu, compte à rebours, infos pratiques, documents de jeu à télécharger. Tout ce contenu se modifie depuis l'espace ORGA, sans toucher au code.
 
-**Page « L'équipe »** (`equipe.html`) : présentation publique de l'équipe orga (photo, rôle, présentation), gérée par les MJ+.
+**Page « L'équipe »** (`equipe.html`) : présentation publique de l'équipe orga (photo, rôle, présentation), gérée par les ORGA+.
 
 **Espace joueur** (`espace.html`, après connexion) :
 - date de l'événement et **liste de tâches** avec échéances et compte à rebours (certaines se cochent toutes seules, d'autres sont cochées par le joueur) ;
-- communications des MJ ;
+- communications des ORGA ;
 - profil (nom, prénom, téléphone, contact d'urgence, régime, infos médicales…) ;
 - photo de profil facultative (réduite automatiquement) ;
-- fiche de personnage (concept, ancre temporelle, histoire) et **choix des compétences** avec un budget de points (10 par défaut), puis envoi aux MJ ;
-- l'archétype est attribué par les MJ ; une fois la fiche validée (« Fiche PJ validée »), elle est verrouillée pour le joueur ;
+- fiche de personnage (concept, ancre temporelle, histoire) et **choix des compétences** avec un budget de points (10 par défaut), puis envoi aux ORGA ;
+- l'archétype est attribué par les ORGA ; une fois la fiche validée (« Fiche PJ validée »), elle est verrouillée pour le joueur ;
 - téléchargement de son BG ;
-- *bientôt* : envoi de documents aux MJ.
+- *bientôt* : envoi de documents aux ORGA.
 
 **Lecture des documents** : les PDF, documents Word (.docx), textes et images s'ouvrent directement dans le site avec le bouton « Lire », sans téléchargement.
 
 **Quatre rôles** :
 
-| | MJ | MJ+ | Super admin |
+| | ORGA | ORGA+ | Super admin |
 |---|:-:|:-:|:-:|
 | Voir les joueurs | ses joueurs | tous | tous |
 | Fiche perso, fiche secrète, archétype, compétences (dans le budget) | ses joueurs | tous | tous |
-| Dépasser le budget de points (avec une note signalée aux MJ) | — | ✔ | ✔ |
-| Validation « MJ référent » des fiches et des BG | ses joueurs | ses joueurs | ses joueurs |
-| Validation « MJ+ » des fiches et des BG | — | ✔ | ✔ |
+| Dépasser le budget de points (avec une note signalée aux ORGA) | — | ✔ | ✔ |
+| Validation « ORGA référent » des fiches et des BG | ses joueurs | ses joueurs | ses joueurs |
+| Validation « ORGA+ » des fiches et des BG | — | ✔ | ✔ |
 | Déposer des BG et des documents | ✔ | ✔ | ✔ |
 | Voir et valider les inscriptions (infos personnelles) | — | ✔ | ✔ |
-| Attribuer les MJ référents | — | ✔ | ✔ |
+| Attribuer les ORGA référents | — | ✔ | ✔ |
 | Supprimer des documents et des BG | — | ✔ | ✔ |
 | Publier des annonces, modifier la date et le lieu | — | ✔ | ✔ |
 | Créer archétypes et compétences, régler coûts et points | — | ✔ | ✔ |
 | Page Administration : gérer les comptes et les rôles dans chaque GN | — | — | ✔ |
 
-**MJ référents et double validation** : chaque joueur est suivi par un ou plusieurs MJ référents (attribués par les MJ+) ; le joueur voit qui ils sont. Les fiches de personnage et les BG passent par une double validation : MJ référent puis MJ+. Dès la première validation, la fiche est verrouillée pour le joueur ; un BG n'est visible par le joueur qu'une fois doublement validé. Les inscriptions (infos personnelles) sont validées par un MJ+ et repassent en attente si le joueur les modifie.
+**ORGA référents et double validation** : chaque joueur est suivi par un ou plusieurs ORGA référents (attribués par les ORGA+) ; le joueur voit qui ils sont. Les fiches de personnage et les BG passent par une double validation : ORGA référent puis ORGA+. Dès la première validation, la fiche est verrouillée pour le joueur ; un BG n'est visible par le joueur qu'une fois doublement validé. Les inscriptions (infos personnelles) sont validées par un ORGA+ et repassent en attente si le joueur les modifie.
 
 Ces règles sont appliquées par la base de données elle-même (Supabase), pas seulement par l'affichage.
 
 **Espace organisateurs** :
 - tableau de bord avec statistiques (inscrits, profils complets, persos à relire/validés, BG fournis, régimes, âges, archétypes, persos en fin de vie) ;
 - liste des joueurs avec recherche et export CSV (pour un tableur) ;
-- fiche joueur : modifier le profil (MJ+), valider le personnage et laisser un message, déposer le BG, **fiche secrète** invisible du joueur (années de vie, traits secrets, notes) ;
+- fiche joueur : modifier le profil (ORGA+), valider le personnage et laisser un message, déposer le BG, **fiche secrète** invisible du joueur (années de vie, traits secrets, notes) ;
 - **page Administration** (admin) : tous les comptes avec rôle, date d'inscription, dernière connexion, email confirmé ou non ; changer un rôle, envoyer un lien de mot de passe, supprimer un compte, exporter la liste ;
 - annonces aux joueurs ;
-- **tâches des joueurs** (MJ+) : créer, modifier, dater les tâches et voir qui ne les a pas encore faites ;
-- **équipe orga** (MJ+) : gérer la page publique de l'équipe ;
-- **espace MJ privé** pour stocker les documents de travail (BG, lore, logistique, scénario, règles…) ;
+- **tâches des joueurs** (ORGA+) : créer, modifier, dater les tâches et voir qui ne les a pas encore faites ;
+- **équipe orga** (ORGA+) : gérer la page publique de l'équipe ;
+- **espace ORGA privé** pour stocker les documents de travail (BG, lore, logistique, scénario, règles…) ;
 - documents publics du site ;
 - réglages de l'événement et des textes de la page d'accueil.
 
 ## Essayer tout de suite : le mode démo
 
-Tant que `js/config.js` est vide, le site tourne en **mode démo** : des données fictives sont enregistrées dans votre navigateur uniquement. Sur la page de connexion, des boutons permettent de se connecter en un clic comme super admin, MJ+, MJ ou joueur (mot de passe : `demo`). La démo contient deux GN publiés (Chronophages et Les Brumes d'Arvel) et un brouillon (Chronophages II) ; Léa Dumas est MJ sur Chronophages et MJ+ sur les Brumes, Alice Martin joue aux deux. Chronophages contient aussi 50 joueurs fictifs (profils plus ou moins complets, fiches à différents stades, BG, dépassements de points…) pour tester le site avec du monde.
+Tant que `js/config.js` est vide, le site tourne en **mode démo** : des données fictives sont enregistrées dans votre navigateur uniquement. Sur la page de connexion, des boutons permettent de se connecter en un clic comme super admin, ORGA+, ORGA ou joueur (mot de passe : `demo`). La démo contient deux GN publiés (Chronophages et Les Brumes d'Arvel) et un brouillon (Chronophages II) ; Léa Dumas est ORGA sur Chronophages et ORGA+ sur les Brumes, Alice Martin joue aux deux. Chronophages contient aussi 50 joueurs fictifs (profils plus ou moins complets, fiches à différents stades, BG, dépassements de points…) pour tester le site avec du monde.
 
 Pour l'ouvrir sur votre ordinateur, dans le dossier du site :
 
@@ -94,9 +94,9 @@ puis ouvrez http://localhost:8000 (ouvrir directement le fichier `index.html` ne
    update public.profiles set super_admin = true
    where id = (select id from auth.users where email = 'votre@email.fr');
    ```
-   Vous êtes super admin. Le GN Chronophages est déjà créé ; vous nommez ses MJ et MJ+ directement depuis le site (menu Administration).
+   Vous êtes super admin. Le GN Chronophages est déjà créé ; vous nommez ses ORGA et ORGA+ directement depuis le site (menu Administration).
 
-La clé « anon public » peut être publiée sans danger : la sécurité est assurée par les règles de la base (un joueur ne voit que ses propres données, ne peut ni se nommer MJ ni valider son perso, et ne voit jamais la fiche secrète ni l'espace MJ ; un MJ classique ne voit pas les infos personnelles).
+La clé « anon public » peut être publiée sans danger : la sécurité est assurée par les règles de la base (un joueur ne voit que ses propres données, ne peut ni se nommer ORGA ni valider son perso, et ne voit jamais la fiche secrète ni l'espace ORGA ; un ORGA classique ne voit pas les infos personnelles).
 
 ## Mettre le site en ligne avec GitHub Pages
 
@@ -106,11 +106,11 @@ Dans le dépôt GitHub : **Settings > Pages > Source : Deploy from a branch**, b
 
 | Fichier | Rôle |
 |---|---|
-| `index.html`, `js/accueil.js` | Accueil de La Forge à GN (liste des GN) |
+| `index.html`, `js/accueil.js` | Accueil de La Forge (liste des GN) |
 | `gn.html`, `js/site.js` | Page publique d'un GN |
 | `equipe.html`, `js/equipe.js` | Page publique de l'équipe orga |
 | `connexion.html`, `js/connexion.js` | Connexion, inscription, mot de passe oublié |
-| `espace.html`, `js/espace.js` | Espace joueur et espace MJ |
+| `espace.html`, `js/espace.js` | Espace joueur et espace ORGA |
 | `js/ui.js` | Outils partagés (champs du profil, dates, messages) |
 | `js/api.js` | Choisit le mode démo ou Supabase |
 | `js/backend-demo.js` | Données fictives du mode démo |

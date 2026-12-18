@@ -1,6 +1,6 @@
 // Page publique : présentation du GN et documents de jeu.
-import { getApi } from './api.js?v=19';
-import { esc, datesEvenement, compteARebours, texteEnParagraphes, bandeauDemo, toast, boutonsFichierHtml, brancherBoutonsFichier, niveauRole, gnDeLAdresse } from './ui.js?v=19';
+import { getApi } from './api.js?v=20';
+import { esc, datesEvenement, compteARebours, texteEnParagraphes, bandeauDemo, toast, boutonsFichierHtml, brancherBoutonsFichier, niveauRole, gnDeLAdresse } from './ui.js?v=20';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -20,7 +20,7 @@ try {
   const session = await api.getSession();
   if (session) {
     const lien = document.getElementById('lien-espace');
-    lien.textContent = niveauRole(session.profile.role) >= 1 ? 'Espace MJ' : 'Mon espace';
+    lien.textContent = niveauRole(session.profile.role) >= 1 ? 'Espace ORGA' : 'Mon espace';
   }
 
   // Inscription à ce GN : places restantes, liste d'attente, déjà inscrit
@@ -49,7 +49,7 @@ try {
           location.href = `connexion.html?inscription=${encodeURIComponent(ev.nom)}`;
           return;
         }
-        if (!confirm(`Vous inscrire comme joueur à ${ev.nom} ? Un MJ+ validera votre inscription.${complet ? ' Le GN est complet : vous serez en liste d\'attente.' : ''}`)) return;
+        if (!confirm(`Vous inscrire comme joueur à ${ev.nom} ? Un ORGA+ validera votre inscription.${complet ? ' Le GN est complet : vous serez en liste d\'attente.' : ''}`)) return;
         try {
           await api.rejoindreGn(ev.id);
           api.choisirGn(ev.id);

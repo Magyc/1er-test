@@ -283,7 +283,7 @@ export async function create(url, key) {
       check(await sb.from('referents').delete().eq('gn_id', G()).eq('joueur_id', joueurId));
       if (mjIds.length) check(await sb.from('referents').insert(mjIds.map((m) => ({ gn_id: G(), joueur_id: joueurId, mj_id: m }))));
     },
-    // L'équipe orga (MJ et MJ+) du GN courant
+    // L'équipe orga (ORGA et ORGA+) du GN courant
     async listOrganisateurs() {
       const parts = check(await sb.from('participations').select('user_id, role').eq('gn_id', G()).neq('role', 'joueur'));
       if (!parts.length) return [];
@@ -391,7 +391,7 @@ export async function create(url, key) {
       check(await sb.from('competences').delete().eq('id', id));
     },
 
-    // ----- Fiche secrète MJ -----
+    // ----- Fiche secrète ORGA -----
     async getSecret(joueurId) {
       return check(await sb.from('secrets_mj').select('*').eq('gn_id', G()).eq('joueur_id', joueurId).maybeSingle());
     },
@@ -414,7 +414,7 @@ export async function create(url, key) {
       check(await sb.rpc('supprimer_compte', { cible: joueurId }));
     },
 
-    // ----- Espace privé MJ -----
+    // ----- Espace privé ORGA -----
     async listMjFichiers() {
       return check(await sb.from('mj_fichiers').select('*').eq('gn_id', G()).order('created_at', { ascending: false }));
     },

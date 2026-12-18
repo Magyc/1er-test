@@ -1,6 +1,6 @@
 // Page publique : présentation de l'équipe orga.
-import { getApi } from './api.js?v=19';
-import { bandeauDemo, carteMembreHtml, toast, niveauRole, gnDeLAdresse, modulesActifs } from './ui.js?v=19';
+import { getApi } from './api.js?v=20';
+import { bandeauDemo, carteMembreHtml, toast, niveauRole, gnDeLAdresse, modulesActifs } from './ui.js?v=20';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -11,7 +11,7 @@ try {
   if (ev.nom) {
     document.title = `L'équipe · ${ev.nom}`;
   }
-  if (session) document.getElementById('lien-espace').textContent = niveauRole(session.profile.role) >= 1 ? 'Espace MJ' : 'Mon espace';
+  if (session) document.getElementById('lien-espace').textContent = niveauRole(session.profile.role) >= 1 ? 'Espace ORGA' : 'Mon espace';
   document.getElementById('equipe').innerHTML = !modulesActifs(ev).equipe
     ? '<p class="vide">Ce GN ne présente pas son équipe orga.</p>'
     : equipe.length
