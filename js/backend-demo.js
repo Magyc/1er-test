@@ -1,7 +1,7 @@
 // MODE DÉMO : fausses données enregistrées dans le navigateur (localStorage).
 // Sert à essayer le site sans rien configurer. Rien n'est envoyé sur Internet.
 
-const CLE_DB = 'forge-demo-db-v5';
+const CLE_DB = 'forge-demo-db-v7';
 const CLE_GN = 'forge-gn';
 const CLE_SESSION = 'gn-demo-session';
 const TAILLE_MAX = 1.5 * 1024 * 1024; // le navigateur a peu de place en démo
@@ -226,6 +226,13 @@ function autresGn(db) {
     { gn_id: OPUS2, user_id: 'demo-bastien', role: 'joueur', created_at: maintenant() },
   );
   db.gn_codes = [{ gn_id: BRUMES, code: 'ARVEL' }];
+  // deux joueurs mineurs le jour du jeu, pour la liste des mineurs
+  const ilYa = (ans) => { const d = new Date(); d.setFullYear(d.getFullYear() - ans); return d.toISOString().slice(0, 10); };
+  [['demo-j09', 16], ['demo-j21', 17]].forEach(([jid, ans]) => {
+    const p = db.profiles.find((x) => x.id === jid);
+    if (p) p.date_naissance = ilYa(ans);
+  });
+  db.fiches_pnj = [{ gn_id: BRUMES, user_id: 'demo-j06', updated_at: maintenant(), champs: { disponibilites: 'Tout le week-end', roles: 'Monstres, figurants, un marchand bavard', experience: 'Trois GN comme PNJ', costume: 'Oui, plusieurs tenues médiévales' } }];
   db.referents.push(
     { gn_id: BRUMES, joueur_id: alice, mj_id: 'demo-mj2' }, { gn_id: BRUMES, joueur_id: dorian, mj_id: 'demo-mj2' },
     { gn_id: BRUMES, joueur_id: 'demo-j01', mj_id: 'demo-mj' }, { gn_id: BRUMES, joueur_id: 'demo-j02', mj_id: 'demo-mj2' },
@@ -569,7 +576,7 @@ export function create() {
       const g = db.gns.find((x) => x.id === gid);
       if (!g || g.statut !== 'publie') throw new Error('Ce GN n\'est pas ouvert aux inscriptions.');
       if (!['joueur', 'pnj'].includes(role)) throw new Error('Rôle invalide.');
-      if (role === 'pnj' && !g.places_pnj) throw new Error('Ce GN ne recrute pas de PNJ.');
+      if (role === 'pnj' && (!g.places_pnj || g.modules?.pnj === false)) throw new Error('Ce GN ne recrute pas de PNJ.');
       if (g.inscription_mode === 'invitation') {
         const attendu = (db.gn_codes || []).find((x) => x.gn_id === gid)?.code || '';
         if (!attendu || attendu.trim().toLowerCase() !== String(code || '').trim().toLowerCase()) throw new Error('Code d\'invitation incorrect.');
@@ -829,6 +836,24 @@ export function create() {
     },
 
     // ----- Personnages -----
+    // ----- Fiches PNJ -----
+    async listFichesPnj() {
+      return copie((lireDb().fiches_pnj || []).filter((f) => duGn(f) && (f.user_id === moi()?.id || peutGerer(f.user_id))));
+    },
+    async getFichePnj(userId) {
+      if (userId !== moi()?.id && !peutGerer(userId)) return null;
+      return copie((lireDb().fiches_pnj || []).find((f) => duGn(f) && f.user_id === userId) || null);
+    },
+    async saveFichePnj(userId, champs) {
+      if (userId !== moi()?.id && !peutGerer(userId)) throw new Error('Accès refusé.');
+      const db = lireDb();
+      if (participation(db, userId)?.role !== 'pnj') throw new Error('Cette personne n\'est pas PNJ dans ce GN.');
+      db.fiches_pnj ||= [];
+      let f = db.fiches_pnj.find((x) => duGn(x) && x.user_id === userId);
+      if (!f) { f = { gn_id: G(), user_id: userId }; db.fiches_pnj.push(f); }
+      Object.assign(f, { champs, updated_at: maintenant() });
+      ecrireDb(db);
+    },
     // Mon perso du GN dont le GN courant est la suite (null s'il n'y en a pas)
     async getPersonnagePrecedent() {
       const db = lireDb();

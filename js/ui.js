@@ -395,6 +395,7 @@ export const MODULES = [
   ['taches', 'Tâches des joueurs', 'Liste des choses à faire avant le jeu, avec échéances.'],
   ['equipe', 'Page équipe', 'Présentation publique de l\'équipe orga.'],
   ['documents', 'Documents publics', 'Règles et documents à lire sur la page du GN.'],
+  ['pnj', 'PNJ', 'Inscriptions comme PNJ, page PNJ et fiche PNJ pour les ORGA.'],
 ];
 export const modulesActifs = (g) => Object.fromEntries(MODULES.map(([m]) => [m, g?.modules?.[m] !== false]));
 
@@ -445,14 +446,15 @@ export function textePlaces(places, nb) {
 export function tarifsHtml(g) {
   const lignes = [];
   if (g.prix_joueur) lignes.push(`Joueur : <strong>${esc(g.prix_joueur)}</strong>`);
-  if (g.prix_pnj && g.places_pnj) lignes.push(`PNJ : <strong>${esc(g.prix_pnj)}</strong>`);
+  if (g.prix_pnj && recrutePnj(g)) lignes.push(`PNJ : <strong>${esc(g.prix_pnj)}</strong>`);
   const billet = /^https?:\/\//.test(g.billetterie_url || '') ? `<a class="bouton bouton-secondaire bouton-petit" href="${esc(g.billetterie_url)}" target="_blank" rel="noopener">Billetterie</a>` : '';
   return lignes.length || billet ? `<p class="tarifs">${lignes.join(' · ')} ${billet}</p>` : '';
 }
 
 // Ouvre une fenêtre de choix ; renvoie { role, code } ou null si la personne annule
 export async function demanderInscription(api, g) {
-  const [nbJ, nbP] = await Promise.all([api.nbJoueurs(g.id, 'joueur'), g.places_pnj ? api.nbJoueurs(g.id, 'pnj') : 0]);
+  const pnj = recrutePnj(g);
+  const [nbJ, nbP] = await Promise.all([api.nbJoueurs(g.id, 'joueur'), pnj ? api.nbJoueurs(g.id, 'pnj') : 0]);
   const choix = (role, libelle, places, nb, prix) => `
     <label class="choix-role-inscription"><input type="radio" name="role" value="${role}"${role === 'joueur' ? ' checked' : ''}>
       <span><strong>${libelle}</strong>${prix ? ` · ${esc(prix)}` : ''}<br><small>${esc(textePlaces(places, nb) || 'places non limitées')}</small></span></label>`;
@@ -461,7 +463,7 @@ export async function demanderInscription(api, g) {
   d.innerHTML = `
     <form method="dialog" class="formulaire">
       <h2>S'inscrire à ${esc(g.nom)}</h2>
-      ${g.places_pnj ? `<fieldset class="champ"><legend>Vous venez comme…</legend>
+      ${pnj ? `<fieldset class="champ"><legend>Vous venez comme…</legend>
         ${choix('joueur', 'Joueur', g.places_max, nbJ, g.prix_joueur)}
         ${choix('pnj', 'PNJ', g.places_pnj, nbP, g.prix_pnj)}</fieldset>`
       : `<p>Inscription comme joueur${g.prix_joueur ? ` · ${esc(g.prix_joueur)}` : ''}. <small class="aide">${esc(textePlaces(g.places_max, nbJ))}</small></p>`}
@@ -497,6 +499,44 @@ export const CHAMPS_DEFAUT = [
   { cle: 'description', libelle: 'Description, histoire, envies de jeu', type: 'long' },
 ];
 export const champsFiche = (g) => (Array.isArray(g?.champs_fiche) ? g.champs_fiche : CHAMPS_DEFAUT);
+export const CHAMPS_PNJ_DEFAUT = [
+  { cle: 'disponibilites', libelle: 'Disponibilités pendant le jeu', type: 'texte', aide: 'Tout le week-end, samedi seulement…' },
+  { cle: 'roles', libelle: 'Types de rôles souhaités', type: 'long', aide: 'Combat, figuration, rôles parlants, monstres…' },
+  { cle: 'experience', libelle: 'Expérience de PNJ', type: 'texte' },
+  { cle: 'costume', libelle: 'Costumes et matériel que vous pouvez apporter', type: 'long' },
+  { cle: 'limites', libelle: 'Limites et contraintes (physiques, horaires…)', type: 'long' },
+];
+export const champsFichePnj = (g) => (Array.isArray(g?.champs_pnj) ? g.champs_pnj : CHAMPS_PNJ_DEFAUT);
+// Le GN recrute-t-il des PNJ (module activé et places ouvertes) ?
+export const recrutePnj = (g) => !!g?.places_pnj && modulesActifs(g).pnj;
+
+// Champs réglables (fiche perso ou fiche PNJ) : valeurs dans un objet { cle: valeur }
+export function champsHtml(config, valeurs, { lectureSeule = false, orga = false, prefixe = 'ch' } = {}) {
+  const dis = lectureSeule ? ' disabled' : '';
+  const req = (oblig) => (oblig && !orga ? ' required' : '');
+  const etoile = (oblig) => (oblig ? ' <span class="requis">*</span>' : '');
+  return config.map((c, i) => {
+    const id = `${prefixe}-${i}`;
+    const nom = `ch:${c.cle}`;
+    const v = valeurs(c.cle) ?? '';
+    const aide = c.aide ? `<small>${esc(c.aide)}</small>` : '';
+    let input;
+    if (c.type === 'long') input = `<textarea id="${id}" name="${esc(nom)}" rows="5"${req(c.obligatoire)}${dis}>${esc(v)}</textarea>`;
+    else if (c.type === 'choix') {
+      const opts = String(c.options || '').split(',').map((o) => o.trim()).filter(Boolean);
+      input = `<select id="${id}" name="${esc(nom)}"${req(c.obligatoire)}${dis}><option value="">—</option>${opts.map((o) => `<option${o === v ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
+    } else input = `<input id="${id}" name="${esc(nom)}"${c.type === 'nombre' ? ' type="number"' : ''} value="${esc(v)}"${req(c.obligatoire)}${dis}>`;
+    return `<div class="champ${c.type === 'long' ? ' pleine' : ''}"><label for="${id}">${esc(c.libelle)}${etoile(c.obligatoire)}</label>${input}${aide}</div>`;
+  }).join('');
+}
+// Lit les champs « ch:… » d'un formulaire, en gardant les valeurs des champs retirés
+export function lireChamps(form, anciens = {}) {
+  const champs = { ...anciens };
+  for (const el of form.elements) {
+    if (el.name?.startsWith('ch:')) champs[el.name.slice(3)] = el.value.trim() === '' ? null : el.value.trim();
+  }
+  return champs;
+}
 // valeur d'un champ (les anciennes fiches gardaient concept et description à part)
 export const valeurChamp = (perso, cle) => perso?.champs?.[cle] ?? perso?.[cle] ?? '';
 
@@ -504,25 +544,10 @@ export const valeurChamp = (perso, cle) => perso?.champs?.[cle] ?? perso?.[cle] 
 // orga : pas de champ obligatoire bloquant (l'orga peut enregistrer une fiche incomplète)
 export function champsPersoHtml(g, perso, { lectureSeule = false, orga = false } = {}) {
   const dis = lectureSeule ? ' disabled' : '';
-  const req = (oblig) => (oblig && !orga ? ' required' : '');
-  const etoile = (oblig) => (oblig ? ' <span class="requis">*</span>' : '');
-  const champ = (c, i) => {
-    const id = `p-ch-${i}`;
-    const nom = `ch:${c.cle}`;
-    const v = valeurChamp(perso, c.cle);
-    const aide = c.aide ? `<small>${esc(c.aide)}</small>` : '';
-    let input;
-    if (c.type === 'long') input = `<textarea id="${id}" name="${esc(nom)}" rows="6"${req(c.obligatoire)}${dis}>${esc(v)}</textarea>`;
-    else if (c.type === 'choix') {
-      const opts = String(c.options || '').split(',').map((o) => o.trim()).filter(Boolean);
-      input = `<select id="${id}" name="${esc(nom)}"${req(c.obligatoire)}${dis}><option value="">—</option>${opts.map((o) => `<option${o === v ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
-    } else input = `<input id="${id}" name="${esc(nom)}"${c.type === 'nombre' ? ' type="number"' : ''} value="${esc(v)}"${req(c.obligatoire)}${dis}>`;
-    return `<div class="champ${c.type === 'long' ? ' pleine' : ''}"><label for="${id}">${esc(c.libelle)}${etoile(c.obligatoire)}</label>${input}${aide}</div>`;
-  };
   return `
-    <div class="champ"><label for="p-nom">Nom du personnage${etoile(true)}</label><input id="p-nom" name="nom" value="${esc(perso?.nom)}"${orga ? '' : ' required'}${dis}></div>
+    <div class="champ"><label for="p-nom">Nom du personnage <span class="requis">*</span></label><input id="p-nom" name="nom" value="${esc(perso?.nom)}"${orga ? '' : ' required'}${dis}></div>
     <div class="champ"><label for="p-age">Âge du personnage</label><input id="p-age" name="age" type="number" min="0" value="${esc(perso?.age ?? '')}"${dis}></div>
-    ${champsFiche(g).map(champ).join('')}`;
+    ${champsHtml(champsFiche(g), (cle) => valeurChamp(perso, cle), { lectureSeule, orga, prefixe: 'p-ch' })}`;
 }
 
 // Lit le formulaire de la fiche : les champs du GN vont dans « champs »

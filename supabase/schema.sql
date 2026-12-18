@@ -43,6 +43,8 @@ create table if not exists public.gns (
   -- champs de la fiche perso propres au GN : [{ cle, libelle, type (texte, long, nombre, choix), options, aide, obligatoire }]
   -- (vide = champs par défaut : concept, description)
   champs_fiche jsonb,
+  -- champs de la fiche PNJ (même format ; vide = fiche PNJ par défaut)
+  champs_pnj jsonb,
   -- GN qui fait suite à un autre : les persos vivants peuvent être repris, avec les années passées en jeu
   suite_de uuid references public.gns(id) on delete set null,
   annees_ecoulees int not null default 0 check (annees_ecoulees >= 0),
@@ -114,6 +116,7 @@ alter table public.gns add column if not exists prix_pnj text;
 alter table public.gns add column if not exists billetterie_url text check (billetterie_url ~ '^https?://');
 alter table public.gns add column if not exists inscription_mode text not null default 'directe' check (inscription_mode in ('directe', 'invitation'));
 alter table public.gns add column if not exists champs_fiche jsonb;
+alter table public.gns add column if not exists champs_pnj jsonb;
 alter table public.gns add column if not exists suite_de uuid references public.gns(id) on delete set null;
 alter table public.gns add column if not exists annees_ecoulees int not null default 0 check (annees_ecoulees >= 0);
 alter table public.participations drop constraint if exists participations_role_check;
@@ -319,7 +322,7 @@ begin
   end if;
   if tg_op = 'INSERT' then
     select * into g from public.gns where id = new.gn_id;
-    if new.role = 'pnj' and g.places_pnj is null then
+    if new.role = 'pnj' and (g.places_pnj is null or g.modules ->> 'pnj' = 'false') then
       raise exception 'Ce GN ne recrute pas de PNJ';
     end if;
     -- inscription sur invitation : seul le passage par rejoindre_gn (code vérifié) est accepté
@@ -890,6 +893,27 @@ drop policy if exists "equipe: gestion MJ+" on public.equipe;
 create policy "equipe: lecture" on public.equipe for select using (public.gn_visible(gn_id));
 create policy "equipe: gestion MJ+" on public.equipe
   for all using (public.is_mjplus(gn_id)) with check (public.is_mjplus(gn_id));
+
+-- ---------- Fiche PNJ (une par PNJ et par GN), remplie par le PNJ et ses ORGA ----------
+create table if not exists public.fiches_pnj (
+  gn_id uuid not null references public.gns(id) on delete cascade,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  champs jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now(),
+  primary key (gn_id, user_id)
+);
+alter table public.fiches_pnj enable row level security;
+drop policy if exists "fiche pnj: lecture" on public.fiches_pnj;
+drop policy if exists "fiche pnj: écriture" on public.fiches_pnj;
+drop policy if exists "fiche pnj: modification" on public.fiches_pnj;
+create policy "fiche pnj: lecture" on public.fiches_pnj
+  for select using (user_id = auth.uid() or public.peut_gerer(gn_id, user_id));
+create policy "fiche pnj: écriture" on public.fiches_pnj
+  for insert with check (
+    (user_id = auth.uid() or public.peut_gerer(gn_id, user_id))
+    and exists (select 1 from public.participations where gn_id = fiches_pnj.gn_id and user_id = fiches_pnj.user_id and role = 'pnj'));
+create policy "fiche pnj: modification" on public.fiches_pnj
+  for update using (user_id = auth.uid() or public.peut_gerer(gn_id, user_id));
 
 -- ---------- Codes d'invitation (lisibles des seuls ORGA+ du GN) ----------
 create table if not exists public.gn_codes (

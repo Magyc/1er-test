@@ -446,3 +446,13 @@ input[type=color] { width: 4rem; height: 2.4rem; padding: 2px; cursor: pointer; 
 .actions-champ .case { font-weight: 400; }
 .actions-champ .case input { width: auto; }
 .actions-champ button[disabled] { opacity: .3; cursor: default; }
+
+/* ----- Tri par colonne, changement de GN ----- */
+th.triable { cursor: pointer; user-select: none; white-space: nowrap; }
+th.triable:hover { color: var(--accent); }
+th.triable::after { content: ' ↕'; opacity: .35; font-size: .85em; }
+th.triable[data-sens="asc"]::after { content: ' ▲'; opacity: 1; color: var(--accent); }
+th.triable[data-sens="desc"]::after { content: ' ▼'; opacity: 1; color: var(--accent); }
+.tuile-lien { text-decoration: none; color: inherit; transition: border-color .15s; }
+.tuile-lien:hover { border-color: var(--accent); }
+.choix-gn { width: auto; padding: .35rem .6rem; font-size: .9rem; }

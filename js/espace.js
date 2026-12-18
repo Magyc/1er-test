@@ -1,12 +1,12 @@
 // Espace connecté : joueurs et ORGA.
-import { getApi } from './api.js?v=23';
+import { getApi } from './api.js?v=25';
 import {
   esc, fmtDateCourte, datesEvenement, compteARebours, joursAvant, texteEnParagraphes, toast, action,
   lireFormulaire, bandeauDemo, champsProfilHtml, profilComplet, nomComplet,
   badgeStatut, STATUTS_PERSO, age, boutonsFichierHtml, brancherBoutonsFichier, ROLES, ROLES_GN, STATUTS_GN, niveauRole, badgeRole, carteMembreHtml, redimensionnerImage, avatarHtml,
   AMBIANCES, MODULES, modulesActifs, appliquerApparence, marqueHtml, estOrgaRole, demanderInscription, textePlaces, tarifsHtml,
-  champsPersoHtml, donneesPerso, champsFiche, TYPES_CHAMP,
-} from './ui.js?v=23';
+  champsPersoHtml, donneesPerso, champsFiche, TYPES_CHAMP, champsFichePnj, champsHtml, lireChamps, recrutePnj, CHAMPS_DEFAUT, CHAMPS_PNJ_DEFAUT,
+} from './ui.js?v=25';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -42,13 +42,22 @@ const MENU_JOUEUR = [
   ['bg', 'Mon BG'],
   ['envois', 'Envoyer un document'],
 ];
+// Un PNJ n'a ni fiche perso ni BG : il remplit une fiche PNJ
+const MENU_PNJ = [
+  ['accueil', 'Accueil'],
+  ['inscription', 'Mon inscription'],
+  ['ma-fiche-pnj', 'Ma fiche PNJ'],
+  ['envois', 'Envoyer un document'],
+];
 // [vue, libellé, niveau minimum : 1 = ORGA, 2 = ORGA+, 3 = admin]
 const MENU_MJ = [
   ['accueil', 'Tableau de bord', 1],
   ['joueurs', 'Joueurs', 1],
+  ['pnjs', 'PNJ', 1],
   ['annonces', 'Annonces', 1],
   ['competences', 'Compétences', 1],
   ['fiche', 'Fiche perso', 2],
+  ['config-pnj', 'Fiche PNJ', 2],
   ['fichiers-mj', 'Espace ORGA', 1],
   ['documents', 'Documents publics', 1],
   ['taches', 'Tâches des joueurs', 2],
@@ -74,12 +83,15 @@ const VUES = {
   taches: vueTaches,
   equipe: vueEquipe,
   attente: vueListeAttente,
-  fiche: vueConfigFiche,
+  fiche: () => vueConfigFiche('perso'),
+  'config-pnj': () => vueConfigFiche('pnj'),
+  pnjs: vuePnjs,
+  'ma-fiche-pnj': vueMaFichePnj,
 };
 // Vues qui dépendent d'un module du GN (désactivable dans « Événement & site »)
-const MODULE_VUE = { competences: 'competences', taches: 'taches', equipe: 'equipe', documents: 'documents', bg: 'bg' };
+const MODULE_VUE = { competences: 'competences', taches: 'taches', equipe: 'equipe', documents: 'documents', bg: 'bg', pnjs: 'pnj', 'config-pnj': 'pnj', 'ma-fiche-pnj': 'pnj' };
 const mod = (m) => modulesActifs(gnCourant)[m];
-const NIVEAU_VUE = { fiche: 2, attente: 2, taches: 2, equipe: 2, competences: 1, joueurs: 1, joueur: 1, annonces: 1, 'fichiers-mj': 1, documents: 1, evenement: 2 };
+const NIVEAU_VUE = { pnjs: 1, 'config-pnj': 2, fiche: 2, attente: 2, taches: 2, equipe: 2, competences: 1, joueurs: 1, joueur: 1, annonces: 1, 'fichiers-mj': 1, documents: 1, evenement: 2 };
 // Pages de la plateforme, hors de tout GN : [vue, libellé, réservé au super admin]
 const MENU_FORGE = [
   ['jeux', 'Mes jeux', false],
@@ -91,16 +103,17 @@ const VUES_FORGE = { jeux: () => ecranChoixGn(gns), profil: vueProfil, gns: vueG
 
 const estSuperAdmin = () => !!session.profile.super_admin;
 
+let ficheDePnj = false; // la fiche ouverte (#joueur/…) est celle d'un PNJ
 function dessinerMenu(courante) {
   const lien = ([id, libelle]) => {
-    const actif = id === courante || (courante === 'joueur' && id === 'joueurs');
+    const actif = id === courante || (courante === 'joueur' && id === (ficheDePnj ? 'pnjs' : 'joueurs'));
     return `<a href="#${id}"${actif ? ' class="actif" aria-current="page"' : ''}>${esc(libelle)}</a>`;
   };
   let html = '';
   // Deux espaces séparés : la plateforme (hors GN) ou le GN ouvert, jamais les deux
   if (gnCourant) {
     // un PNJ n'a pas de fiche de personnage à remplir
-    const items = (estMj() ? MENU_MJ.filter(([, , n]) => niveau() >= n) : MENU_JOUEUR.filter(([id]) => !(id === 'personnage' && moi().role === 'pnj')))
+    const items = (estMj() ? MENU_MJ.filter(([, , n]) => niveau() >= n) : moi().role === 'pnj' ? MENU_PNJ : MENU_JOUEUR)
       .filter(([id]) => !MODULE_VUE[id] || mod(MODULE_VUE[id]));
     html = items.map(lien).join('');
   } else {
@@ -131,8 +144,12 @@ async function router() {
     return;
   }
   let cle = VUES[nom] ? nom : 'accueil';
+  if (cle !== 'joueur') ficheDePnj = false;
   if (niveau() < (NIVEAU_VUE[cle] || 0)) cle = 'accueil';
   if (MODULE_VUE[cle] && !mod(MODULE_VUE[cle])) cle = 'accueil';
+  // un PNJ n'a ni fiche perso ni BG ; un joueur n'a pas de fiche PNJ
+  if (!estMj() && moi().role === 'pnj' && (cle === 'personnage' || cle === 'bg')) cle = 'ma-fiche-pnj';
+  if (cle === 'ma-fiche-pnj' && moi().role !== 'pnj') cle = 'accueil';
   dessinerMenu(cle);
   vue.innerHTML = '<p class="chargement">Chargement…</p>';
   try {
@@ -571,7 +588,7 @@ async function vueTableauDeBord() {
       <div class="tuile"><span class="tuile-valeur">${parStatut.valide}</span><span class="tuile-libelle">persos validés</span></div>
       <div class="tuile"><span class="tuile-valeur">${parStatut.soumis}</span><span class="tuile-libelle">persos à relire</span></div>
       <div class="tuile"><span class="tuile-valeur">${avecBg}/${n}</span><span class="tuile-libelle">joueurs avec un BG</span></div>
-      ${perso ? `<div class="tuile"><span class="tuile-valeur">${mineurs}</span><span class="tuile-libelle">mineurs le jour J</span></div>` : ''}
+      ${perso ? `<a class="tuile tuile-lien" href="#joueurs/mineurs" title="Voir la liste"><span class="tuile-valeur">${mineurs}</span><span class="tuile-libelle">mineurs le jour J →</span></a>` : ''}
     </div>
     <div class="grille-2">
       <section class="carte">
@@ -602,15 +619,53 @@ async function vueTableauDeBord() {
     ${perso ? '' : '<p class="aide">Les statistiques sur les infos personnelles (profils, âges, régimes) sont réservées aux ORGA+.</p>'}`;
 }
 
+// Tri d'un tableau par colonne : un clic trie, un second clic inverse.
+// valeurs : { clé de colonne: (ligne) => valeur à comparer }
+function brancherTri(table, valeurs, etat, redessiner) {
+  const marquer = () => table.querySelectorAll('th[data-tri]').forEach((x) => {
+    const actif = etat.cle === x.dataset.tri;
+    x.dataset.sens = actif ? etat.sens : '';
+    x.setAttribute('aria-sort', actif ? (etat.sens === 'asc' ? 'ascending' : 'descending') : 'none');
+  });
+  table.querySelectorAll('th[data-tri]').forEach((th) => {
+    th.classList.add('triable');
+    th.tabIndex = 0;
+    const trier = () => {
+      etat.sens = etat.cle === th.dataset.tri && etat.sens === 'asc' ? 'desc' : 'asc';
+      etat.cle = th.dataset.tri;
+      marquer();
+      redessiner();
+    };
+    th.onclick = trier;
+    th.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); trier(); } };
+  });
+  marquer();
+  return (liste) => {
+    const f = valeurs[etat.cle];
+    if (!f) return liste;
+    const vide = (v) => v == null || v === '';
+    const pleins = liste.filter((j) => !vide(f(j)));
+    pleins.sort((a, b) => {
+      const x = f(a), y = f(b);
+      const c = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'fr', { numeric: true });
+      return etat.sens === 'desc' ? -c : c;
+    });
+    // les valeurs vides restent à la fin
+    return pleins.concat(liste.filter((j) => vide(f(j))));
+  };
+}
+
+const ageLeJourJ = (j) => age(j.date_naissance, gnCourant?.date_debut);
+
 function alertePoints(j, budget) {
   return j.perso && j.perso.points > budget
     ? `<span class="badge badge-vide" title="${esc(j.secret?.note_points || 'Aucune note')}">⚠ ${j.perso.points}/${budget} pts</span>` : '';
 }
 
-async function vueJoueurs() {
+async function vueJoueurs(filtreInitial) {
   const [{ profils, joueurs, pnjs, budget }, taches, faites] = await Promise.all([chargerTout(), api.listTaches(), api.listTachesFaites()]);
   const mjs = profils.filter((p) => estOrgaRole(p.role));
-  const tous = joueurs.concat(pnjs);
+  const tous = joueurs;
   const plus = estMjPlus();
   const photos = await api.photoUrls(tous).catch(() => ({}));
   // part des tâches faites par chaque joueur (0 à 1)
@@ -645,7 +700,7 @@ async function vueJoueurs() {
   }).join('')}</div>`;
   const moyenneTaches = n && taches.length ? Math.round((joueurs.reduce((t, j) => t + j.tachesFaites, 0) / (n * taches.length)) * 100) : null;
   vue.innerHTML = `
-    <h1>${plus ? 'Joueurs' : 'Mes joueurs'} <span class="compteur">${joueurs.length}</span>${pnjs.length ? ` <small class="aide">+ ${pnjs.length} PNJ</small>` : ''}</h1>
+    <h1>${plus ? 'Joueurs' : 'Mes joueurs'} <span class="compteur">${joueurs.length}</span>${pnjs.length && mod('pnj') ? ` <a class="aide" href="#pnjs">+ ${pnjs.length} PNJ</a>` : ''}</h1>
     ${plus ? '' : '<p class="aide">Vous voyez les joueurs dont vous êtes ORGA référent. Les ORGA+ attribuent les joueurs aux ORGA. Les coordonnées et infos personnelles sont réservées aux ORGA+.</p>'}
     <h2 class="titre-jauges">Avancement ${moyenneTaches != null ? `<small class="aide">· tâches accomplies en moyenne : ${moyenneTaches} %</small>` : ''}</h2>
     ${jaugesHtml}
@@ -653,8 +708,7 @@ async function vueJoueurs() {
     <div class="barre-outils">
       <input type="search" id="recherche" placeholder="Rechercher un nom, un perso, un ORGA…" aria-label="Rechercher">
       <select id="filtre" aria-label="Filtrer">
-        <option value="">Joueurs${pnjs.length ? ' et PNJ' : ''}</option>
-        ${pnjs.length ? '<option value="pj">Joueurs seulement</option><option value="pnj">PNJ seulement</option>' : ''}
+        <option value="">Tous les joueurs</option>
         <optgroup label="Pas encore fait">${JAUGES.map(([cle, libelle]) => `<option value="manque-${cle}">${esc(libelle.replace(/^(Fiches|Profils|Inscriptions|BG) /, ''))} : non</option>`).join('')}</optgroup>
         ${plus ? `<optgroup label="À traiter">
         <option value="miens">Mes joueurs (dont je suis référent)</option>
@@ -664,13 +718,14 @@ async function vueJoueurs() {
         <option value="perso">Fiche à valider</option>
         <option value="bg">BG à valider</option>
         <option value="points">Dépassement de points</option>
+        <option value="mineurs">Mineurs le jour du jeu</option>
         </optgroup>` : ''}
       </select>
       ${plus ? '<button type="button" class="bouton bouton-secondaire" id="export">Exporter en CSV (tableur)</button>' : ''}
     </div>
     <div class="tableau-conteneur">
       <table class="tableau">
-        <thead><tr><th>Nom</th>${plus ? '<th>Contact</th><th>Inscription</th>' : ''}<th>ORGA référents</th><th>Personnage</th><th>BG</th></tr></thead>
+        <thead><tr><th data-tri="nom">Nom</th>${plus ? '<th data-tri="contact">Contact</th><th data-tri="inscription">Inscription</th>' : ''}<th data-tri="referents">ORGA référents</th><th data-tri="perso">Personnage</th><th data-tri="bg">BG</th></tr></thead>
         <tbody id="lignes"></tbody>
       </table>
     </div>
@@ -680,8 +735,7 @@ async function vueJoueurs() {
   const tbody = document.getElementById('lignes');
   const filtre = document.getElementById('filtre');
   const FILTRES = {
-    pj: (j) => !j.estPnj,
-    pnj: (j) => j.estPnj,
+    mineurs: (j) => ageLeJourJ(j) != null && ageLeJourJ(j) < 18,
     miens: (j) => j.jeSuisReferent,
     'sans-ref': (j) => !j.referents.length,
     inscription: (j) => !j.inscription_valide_le,
@@ -690,24 +744,35 @@ async function vueJoueurs() {
     bg: (j) => j.bgAValider > 0,
     points: (j) => j.perso && j.perso.points > budget,
   };
-  JAUGES.forEach(([cle, , test]) => { FILTRES[`manque-${cle}`] = (j) => !j.estPnj && !test(j); });
-  const dessiner = () => {
+  JAUGES.forEach(([cle, , test]) => { FILTRES[`manque-${cle}`] = (j) => !test(j); });
+  const ORDRE_STATUT = { soumis: 0, brouillon: 1, valide: 2 };
+  const etatTri = { cle: 'nom', sens: 'asc' };
+  const trier = brancherTri(vue.querySelector('.tableau'), {
+    nom: (j) => `${j.nom || ''} ${j.prenom || ''}`.trim().toLowerCase(),
+    contact: (j) => j.email,
+    inscription: (j) => (j.liste_attente ? 3 : j.inscription_valide_le ? 0 : profilComplet(j) ? 1 : 2),
+    referents: (j) => j.referents.map(nomComplet).join(', '),
+    perso: (j) => (j.perso ? ORDRE_STATUT[j.perso.statut] ?? 3 : 4),
+    bg: (j) => j.nbBg,
+  }, etatTri, () => dessiner());
+  if (filtreInitial && FILTRES[filtreInitial] && filtre.querySelector(`option[value="${filtreInitial}"]`)) filtre.value = filtreInitial;
+  function dessiner() {
     const f = document.getElementById('recherche').value.toLowerCase();
     const cle = filtre?.value;
-    const liste = tous.filter((j) => (!cle || FILTRES[cle](j))
-      && (!f || [nomComplet(j), j.email, j.perso?.nom, j.perso?.archetype, ...j.referents.map(nomComplet)].join(' ').toLowerCase().includes(f)));
+    const liste = trier(tous.filter((j) => (!cle || FILTRES[cle](j))
+      && (!f || [nomComplet(j), j.email, j.perso?.nom, j.perso?.archetype, ...j.referents.map(nomComplet)].join(' ').toLowerCase().includes(f))));
     tbody.innerHTML = liste.length ? liste.map((j) => `
       <tr>
-        <td><a class="nom-avatar" href="#joueur/${encodeURIComponent(j.id)}">${avatarHtml(photos[j.id], nomComplet(j))} ${esc(nomComplet(j))}</a>${j.estPnj ? ' ' + badgeRole('pnj') : ''}</td>
+        <td><a class="nom-avatar" href="#joueur/${encodeURIComponent(j.id)}">${avatarHtml(photos[j.id], nomComplet(j))} ${esc(nomComplet(j))}</a>${plus && ageLeJourJ(j) != null && ageLeJourJ(j) < 18 ? ` <span class="badge badge-attente" title="Âge le premier jour du jeu">${ageLeJourJ(j)} ans le jour J</span>` : ''}</td>
         ${plus ? `<td>${esc(j.email)}<br><small>${esc(j.telephone || '')}${j.discord ? ` · Discord : ${esc(j.discord)}` : ''}</small></td>
         <td>${j.liste_attente ? '<span class="badge badge-attente">Liste d\'attente</span><br>' : ''}${j.inscription_valide_le ? '<span class="badge badge-valide">Validée</span>'
     : profilComplet(j) ? '<span class="badge badge-soumis">À valider</span>' : '<span class="badge badge-brouillon">Incomplète</span>'}</td>` : ''}
         <td>${j.referents.length ? j.referents.map((o) => esc(nomComplet(o))).join('<br>') : '<span class="vide">—</span>'}</td>
-        <td>${j.estPnj ? '<span class="vide">PNJ</span>' : ''}${j.perso?.nom ? esc(j.perso.nom) + '<br>' : ''}${j.perso?.archetype ? `<small>${esc(j.perso.archetype)}</small><br>` : ''}${badgeStatut(j.perso?.statut)}
+        <td>${j.perso?.nom ? esc(j.perso.nom) + '<br>' : ''}${j.perso?.archetype ? `<small>${esc(j.perso.archetype)}</small><br>` : ''}${badgeStatut(j.perso?.statut)}
           ${j.perso && j.perso.statut !== 'brouillon' ? `<br>${etatValidations(j.perso)}` : ''} ${alertePoints(j, budget)}</td>
         <td>${j.nbBg ? `${j.nbBg} fichier(s)${j.bgAValider ? `<br><span class="badge badge-soumis">${j.bgAValider} à valider</span>` : ''}` : '—'}</td>
       </tr>`).join('') : `<tr><td colspan="${plus ? 6 : 4}" class="vide">Aucun joueur trouvé.</td></tr>`;
-  };
+  }
   dessiner();
   document.getElementById('recherche').oninput = dessiner;
   filtre.onchange = dessiner;
@@ -773,9 +838,12 @@ async function vueFicheJoueur(id) {
   const jeSuisReferent = refIds.includes(moi().id);
   const total = totalPoints(perso, regles.comps);
   const depasse = total > regles.budget;
+  const estPnj = p.role === 'pnj';
+  const fichePnj = estPnj ? await api.getFichePnj(id) : null;
+  if (ficheDePnj !== estPnj) { ficheDePnj = estPnj; dessinerMenu('joueur'); }
 
   vue.innerHTML = `
-    <p><a href="#joueurs">← ${plus ? 'Tous les joueurs' : 'Mes joueurs'}</a></p>
+    <p>${estPnj ? '<a href="#pnjs">← Tous les PNJ</a>' : `<a href="#joueurs">← ${plus ? 'Tous les joueurs' : 'Mes joueurs'}</a>`}</p>
     <h1 class="titre-avatar">${avatarHtml(photo, nomComplet(p), 'moyen')} ${esc(nomComplet(p))} ${badgeRole(p.role)}</h1>
     <p class="aide">${voirInfos ? esc(p.email) + ' · ' : ''}inscrit le ${esc(fmtDateCourte(p.created_at))}</p>
 
@@ -804,6 +872,15 @@ async function vueFicheJoueur(id) {
         </div>
       </form>
     </section>` : '<p class="encart encart-discret">Les coordonnées et infos personnelles de ce joueur sont réservées aux ORGA+.</p>'}
+
+    ${estPnj ? `
+    <section class="carte">
+      <h2>Fiche PNJ ${fichePnj ? `<small class="aide">mise à jour le ${esc(fmtDateCourte(fichePnj.updated_at))}</small>` : '<span class="badge badge-brouillon">Pas encore remplie</span>'}</h2>
+      <form id="form-fiche-pnj" class="formulaire grille">
+        ${champsHtml(champsFichePnj(gnCourant), (cle) => fichePnj?.champs?.[cle], { orga: true, prefixe: 'fp' })}
+        <div class="actions pleine"><button class="bouton" type="submit">Enregistrer la fiche PNJ</button></div>
+      </form>
+    </section>` : ''}
 
     ${p.role === 'joueur' ? `
     <section class="carte">
@@ -868,6 +945,13 @@ async function vueFicheJoueur(id) {
     ${estAdmin() ? `<p><a href="#admin/${encodeURIComponent(p.email || nomComplet(p))}">Gérer ce compte dans l'administration (rôle, suppression…)</a></p>` : ''}`;
 
   const recharger = () => vueFicheJoueur(id);
+  const formPnj = document.getElementById('form-fiche-pnj');
+  if (formPnj) {
+    formPnj.onsubmit = (e) => {
+      e.preventDefault();
+      action(e.submitter, async () => { await api.saveFichePnj(id, lireChamps(formPnj, fichePnj?.champs)); await recharger(); }, 'Fiche PNJ enregistrée.');
+    };
+  }
 
   const formRef = document.getElementById('form-referents');
   if (formRef) {
@@ -1402,8 +1486,11 @@ async function vueTaches() {
 const versCle = (t) => (t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
   .replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40) || 'champ';
 
-async function vueConfigFiche() {
-  let champs = champsFiche(gnCourant).map((c) => ({ ...c }));
+async function vueConfigFiche(type = 'perso') {
+  const pnj = type === 'pnj';
+  const colonne = pnj ? 'champs_pnj' : 'champs_fiche';
+  const defaut = pnj ? CHAMPS_PNJ_DEFAUT : CHAMPS_DEFAUT;
+  let champs = (pnj ? champsFichePnj(gnCourant) : champsFiche(gnCourant)).map((c) => ({ ...c }));
   const ligne = (c, i) => `
     <div class="ligne-champ carte" data-i="${i}">
       <div class="formulaire grille">
@@ -1413,7 +1500,7 @@ async function vueConfigFiche() {
         <div class="champ"><label>Aide affichée sous le champ</label><input data-k="aide" value="${esc(c.aide || '')}"></div>
       </div>
       <div class="actions-champ">
-        <label class="case"><input type="checkbox" data-k="obligatoire"${c.obligatoire ? ' checked' : ''}> Obligatoire pour envoyer la fiche</label>
+        <label class="case"><input type="checkbox" data-k="obligatoire"${c.obligatoire ? ' checked' : ''}> Obligatoire</label>
         <span>
           <button type="button" class="lien" data-monter ${i === 0 ? 'disabled' : ''} title="Monter">↑</button>
           <button type="button" class="lien" data-descendre ${i === champs.length - 1 ? 'disabled' : ''} title="Descendre">↓</button>
@@ -1429,11 +1516,13 @@ async function vueConfigFiche() {
   };
   const dessiner = () => {
     vue.innerHTML = `
-      <h1>Fiche perso de ${esc(gnCourant.nom)}</h1>
-      <p class="aide">Choisissez les champs que les joueurs remplissent. Le nom et l'âge du personnage sont toujours demandés ; l'archétype et les compétences se règlent dans « Compétences ».
+      <h1>${pnj ? 'Fiche PNJ' : 'Fiche perso'} de ${esc(gnCourant.nom)}</h1>
+      <p class="aide">${pnj
+    ? 'Choisissez ce que les PNJ remplissent en s\'inscrivant (disponibilités, envies de rôles, matériel…). Les ORGA peuvent compléter leur fiche.'
+    : 'Choisissez les champs que les joueurs remplissent. Le nom et l\'âge du personnage sont toujours demandés ; l\'archétype et les compétences se règlent dans « Compétences ».'}
         Retirer un champ le cache seulement : ce qui a déjà été écrit est gardé.</p>
       <form id="form-fiche">
-        ${champs.map(ligne).join('') || '<p class="vide">Aucun champ en plus du nom et de l\'âge.</p>'}
+        ${champs.map(ligne).join('') || `<p class="vide">${pnj ? 'Aucun champ.' : 'Aucun champ en plus du nom et de l\'âge.'}</p>`}
         <div class="actions"><button type="button" class="bouton bouton-secondaire" id="ajouter-champ">+ Ajouter un champ</button>
           <button type="button" class="bouton bouton-secondaire" id="defaut-champs">Revenir aux champs par défaut</button>
           <button class="bouton" type="submit">Enregistrer la fiche</button></div>
@@ -1447,8 +1536,8 @@ async function vueConfigFiche() {
     });
     document.getElementById('ajouter-champ').onclick = () => { lire(); champs.push({ cle: '', libelle: '', type: 'texte' }); dessiner(); vue.querySelector('.ligne-champ:last-of-type [data-k=libelle]')?.focus(); };
     document.getElementById('defaut-champs').onclick = () => {
-      if (!confirm('Revenir aux champs par défaut (concept et description) ?')) return;
-      champs = champsFiche(null).map((c) => ({ ...c }));
+      if (!confirm('Revenir aux champs par défaut ?')) return;
+      champs = defaut.map((c) => ({ ...c }));
       dessiner();
     };
     document.getElementById('form-fiche').onsubmit = (e) => {
@@ -1468,14 +1557,82 @@ async function vueConfigFiche() {
       });
       if (final.some((c) => c.type === 'choix' && !c.options)) { toast('Indiquez les choix possibles des listes.', 'erreur'); return; }
       action(e.submitter, async () => {
-        await api.saveEvent({ champs_fiche: final });
-        gnCourant = { ...gnCourant, champs_fiche: final };
+        await api.saveEvent({ [colonne]: final });
+        gnCourant = { ...gnCourant, [colonne]: final };
         champs = final.map((c) => ({ ...c }));
         dessiner();
-      }, 'Fiche perso enregistrée.');
+      }, pnj ? 'Fiche PNJ enregistrée.' : 'Fiche perso enregistrée.');
     };
   };
   dessiner();
+}
+
+// ---------------------------------------------------------------------
+//  PNJ : page des ORGA et fiche du PNJ
+// ---------------------------------------------------------------------
+async function vuePnjs() {
+  const [{ pnjs }, fiches] = await Promise.all([chargerTout(), api.listFichesPnj()]);
+  const plus = estMjPlus();
+  const config = champsFichePnj(gnCourant);
+  const ficheDe = new Map(fiches.map((f) => [f.user_id, f]));
+  const remplis = (j) => config.filter((c) => ficheDe.get(j.id)?.champs?.[c.cle]).length;
+  const premiers = config.slice(0, 2);
+  const ev = gnCourant;
+  const occupes = pnjs.filter((j) => !j.liste_attente).length;
+  vue.innerHTML = `
+    <h1>PNJ <span class="compteur">${pnjs.length}</span></h1>
+    <p class="aide">${ev.places_pnj ? `${occupes} place(s) PNJ occupée(s) sur ${ev.places_pnj}.` : 'Ce GN n\'ouvre pas encore de places PNJ : réglez-les dans « Événement & site ».'}
+      ${plus ? 'Les champs de la fiche PNJ se règlent dans <a href="#config-pnj">« Fiche PNJ »</a>.' : ''}</p>
+    <div class="barre-outils"><input type="search" id="recherche-pnj" placeholder="Rechercher un nom…" aria-label="Rechercher"></div>
+    <div class="tableau-conteneur">
+      <table class="tableau">
+        <thead><tr><th data-tri="nom">Nom</th>${plus ? '<th data-tri="contact">Contact</th><th data-tri="inscription">Inscription</th>' : ''}<th data-tri="fiche">Fiche PNJ</th>
+          ${premiers.map((c) => `<th data-tri="ch-${esc(c.cle)}">${esc(c.libelle)}</th>`).join('')}<th data-tri="referents">ORGA référents</th></tr></thead>
+        <tbody id="lignes-pnj"></tbody>
+      </table>
+    </div>`;
+  const tbody = document.getElementById('lignes-pnj');
+  const valeurs = {
+    nom: (j) => `${j.nom || ''} ${j.prenom || ''}`.trim().toLowerCase(),
+    contact: (j) => j.email,
+    inscription: (j) => (j.liste_attente ? 3 : j.inscription_valide_le ? 0 : profilComplet(j) ? 1 : 2),
+    fiche: (j) => remplis(j),
+    referents: (j) => j.referents.map(nomComplet).join(', '),
+  };
+  premiers.forEach((c) => { valeurs[`ch-${c.cle}`] = (j) => ficheDe.get(j.id)?.champs?.[c.cle]; });
+  const trier = brancherTri(vue.querySelector('.tableau'), valeurs, { cle: 'nom', sens: 'asc' }, () => dessiner());
+  function dessiner() {
+    const f = document.getElementById('recherche-pnj').value.toLowerCase();
+    const liste = trier(pnjs.filter((j) => !f || [nomComplet(j), j.email].join(' ').toLowerCase().includes(f)));
+    tbody.innerHTML = liste.length ? liste.map((j) => `
+      <tr>
+        <td><a href="#joueur/${encodeURIComponent(j.id)}">${esc(nomComplet(j))}</a></td>
+        ${plus ? `<td>${esc(j.email)}<br><small>${esc(j.telephone || '')}</small></td>
+        <td>${j.liste_attente ? '<span class="badge badge-attente">Liste d\'attente</span>' : j.inscription_valide_le ? '<span class="badge badge-valide">Validée</span>'
+    : profilComplet(j) ? '<span class="badge badge-soumis">À valider</span>' : '<span class="badge badge-brouillon">Incomplète</span>'}</td>` : ''}
+        <td>${remplis(j)} / ${config.length}</td>
+        ${premiers.map((c) => `<td><small>${esc(ficheDe.get(j.id)?.champs?.[c.cle] || '—')}</small></td>`).join('')}
+        <td>${j.referents.length ? j.referents.map((o) => esc(nomComplet(o))).join('<br>') : '<span class="vide">—</span>'}</td>
+      </tr>`).join('') : `<tr><td colspan="9" class="vide">${pnjs.length ? 'Aucun PNJ trouvé.' : 'Aucun PNJ inscrit pour l\'instant.'}</td></tr>`;
+  }
+  dessiner();
+  document.getElementById('recherche-pnj').oninput = dessiner;
+}
+
+async function vueMaFichePnj() {
+  const fiche = await api.getFichePnj(moi().id);
+  vue.innerHTML = `
+    <h1>Ma fiche PNJ</h1>
+    <p class="aide">Ces infos aident l'orga à vous confier des rôles qui vous conviennent. Vous pouvez les modifier à tout moment.</p>
+    <form id="form-ma-fiche-pnj" class="formulaire grille carte">
+      ${champsHtml(champsFichePnj(gnCourant), (cle) => fiche?.champs?.[cle], { prefixe: 'mfp' })}
+      <div class="actions pleine"><button class="bouton" type="submit">Enregistrer</button></div>
+    </form>`;
+  const form = document.getElementById('form-ma-fiche-pnj');
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    action(e.submitter, async () => { await api.saveFichePnj(moi().id, lireChamps(form, fiche?.champs)); await vueMaFichePnj(); }, 'Fiche PNJ enregistrée.');
+  };
 }
 
 // ---------------------------------------------------------------------
@@ -1954,9 +2111,9 @@ async function ecranChoixGn(gns) {
   const miens = gns.filter((g) => g.mon_role);
   const ouverts = gns.filter((g) => !g.mon_role && g.statut === 'publie');
   const inscrits = Object.fromEntries(await Promise.all(ouverts.map(async (g) => [g.id, await api.nbJoueurs(g.id)])));
-  const complet = (g) => g.places_max && inscrits[g.id] >= g.places_max && !g.places_pnj;
+  const complet = (g) => g.places_max && inscrits[g.id] >= g.places_max && !recrutePnj(g);
   const places = (g) => `${g.places_max ? `<p class="aide">Joueurs : ${esc(textePlaces(g.places_max, inscrits[g.id]))}</p>` : ''}
-    ${g.places_pnj ? '<p class="aide">Recrute aussi des PNJ</p>' : ''}
+    ${recrutePnj(g) ? '<p class="aide">Recrute aussi des PNJ</p>' : ''}
     ${g.inscription_mode === 'invitation' ? '<p class="aide">🔑 Sur invitation (code de l\'orga)</p>' : ''}${tarifsHtml(g)}`;
   const carte = (g, bouton) => `
     <article class="carte carte-gn">
@@ -2027,6 +2184,7 @@ await rafraichirSession();
 function dessinerEntete() {
   const marque = document.getElementById('marque');
   document.getElementById('changer-gn')?.remove();
+  document.getElementById('choix-gn')?.remove();
   appliquerApparence(gnCourant);
   if (!gnCourant) {
     marque.textContent = 'La Forge';
@@ -2037,6 +2195,18 @@ function dessinerEntete() {
   marque.innerHTML = marqueHtml(gnCourant);
   marque.href = `gn.html?g=${encodeURIComponent(gnCourant.slug)}`;
   document.title = `Mon espace · ${gnCourant.nom}`;
+  // passer directement d'un de mes GN à un autre
+  document.getElementById('choix-gn')?.remove();
+  const autres = gns.filter((g) => g.mon_role && g.id !== gnCourant.id);
+  if (autres.length) {
+    const sel = document.createElement('select');
+    sel.id = 'choix-gn';
+    sel.className = 'choix-gn';
+    sel.setAttribute('aria-label', 'Changer de GN');
+    sel.innerHTML = `<option value="">Changer de GN…</option>${autres.map((g) => `<option value="${esc(g.id)}">${esc(g.nom)}</option>`).join('')}`;
+    sel.onchange = () => { if (!sel.value) return; api.choisirGn(sel.value); location.hash = ''; location.reload(); };
+    document.querySelector('.utilisateur').prepend(sel);
+  }
   const b = document.createElement('a');
   b.className = 'bouton bouton-petit bouton-secondaire';
   b.id = 'changer-gn';

@@ -1,6 +1,6 @@
 // Page publique : présentation du GN et documents de jeu.
-import { getApi } from './api.js?v=23';
-import { esc, datesEvenement, compteARebours, texteEnParagraphes, bandeauDemo, toast, boutonsFichierHtml, brancherBoutonsFichier, niveauRole, gnDeLAdresse, demanderInscription, textePlaces, tarifsHtml } from './ui.js?v=23';
+import { getApi } from './api.js?v=25';
+import { esc, datesEvenement, compteARebours, texteEnParagraphes, bandeauDemo, toast, boutonsFichierHtml, brancherBoutonsFichier, niveauRole, gnDeLAdresse, demanderInscription, textePlaces, tarifsHtml, recrutePnj } from './ui.js?v=25';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -27,11 +27,11 @@ try {
   if (ev.id && ev.statut === 'publie') {
     const bouton = document.getElementById('btn-inscription');
     const info = document.getElementById('hero-places');
-    const [nb, nbPnj] = await Promise.all([api.nbJoueurs(ev.id), ev.places_pnj ? api.nbJoueurs(ev.id, 'pnj') : 0]);
+    const [nb, nbPnj] = await Promise.all([api.nbJoueurs(ev.id), recrutePnj(ev) ? api.nbJoueurs(ev.id, 'pnj') : 0]);
     const complet = ev.places_max && nb >= ev.places_max;
     const lignes = [];
     if (ev.places_max) lignes.push(`Joueurs : ${textePlaces(ev.places_max, nb)}`);
-    if (ev.places_pnj) lignes.push(`PNJ : ${textePlaces(ev.places_pnj, nbPnj)}`);
+    if (recrutePnj(ev)) lignes.push(`PNJ : ${textePlaces(ev.places_pnj, nbPnj)}`);
     if (ev.inscription_mode === 'invitation') lignes.push('Inscription sur invitation (code donné par l\'orga)');
     info.innerHTML = lignes.map(esc).join('<br>') + tarifsHtml(ev);
     const moiDansGn = session ? (await api.listGns()).find((g) => g.id === ev.id) : null;
@@ -40,7 +40,7 @@ try {
       bouton.textContent = ['joueur', 'pnj'].includes(moiDansGn.mon_role) ? 'Vous êtes inscrit · Mon espace' : 'Vous êtes dans l\'équipe · Mon espace';
       bouton.onclick = () => { api.choisirGn(ev.id); location.href = 'espace.html'; };
     } else {
-      bouton.textContent = complet && !ev.places_pnj ? 'Rejoindre la liste d\'attente' : 'S\'inscrire à ce GN';
+      bouton.textContent = complet && !recrutePnj(ev) ? 'Rejoindre la liste d\'attente' : 'S\'inscrire à ce GN';
       bouton.onclick = async () => {
         const choix = await demanderInscription(api, ev);
         if (!choix) return;

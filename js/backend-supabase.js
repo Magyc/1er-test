@@ -337,6 +337,16 @@ export async function create(url, key) {
     },
 
     // ----- Personnages -----
+    // ----- Fiches PNJ -----
+    async listFichesPnj() {
+      return check(await sb.from('fiches_pnj').select('*').eq('gn_id', G()));
+    },
+    async getFichePnj(userId) {
+      return check(await sb.from('fiches_pnj').select('*').eq('gn_id', G()).eq('user_id', userId).maybeSingle());
+    },
+    async saveFichePnj(userId, champs) {
+      check(await sb.from('fiches_pnj').upsert({ gn_id: G(), user_id: userId, champs, updated_at: new Date().toISOString() }, { onConflict: 'gn_id,user_id' }));
+    },
     // Mon perso du GN dont le GN courant est la suite (null s'il n'y en a pas)
     async getPersonnagePrecedent() {
       const g = check(await sb.from('gns').select('suite_de, annees_ecoulees').eq('id', G()).single());
