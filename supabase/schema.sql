@@ -1,40 +1,59 @@
 -- =====================================================================
---  Base de données du site du GN (à coller dans Supabase > SQL Editor)
---  Crée les tables, les règles de sécurité et les espaces de fichiers.
+--  La Forge à GN : base de données (à coller dans Supabase > SQL Editor)
+--  Une seule base pour plusieurs GN. Chaque donnée de jeu porte l'étiquette
+--  de son GN (gn_id) et les règles de sécurité cloisonnent les GN entre eux.
 --  Peut être relancé sans danger après une mise à jour du site.
+--  À lancer sur un projet Supabase neuf (l'ancienne version « un seul GN »
+--  n'a jamais été mise en service).
 --
---  Rôles :
---   joueur : voit et modifie ses propres données
+--  Rôles, attribués GN par GN (table participations) :
+--   joueur : voit et modifie ses propres données dans ce GN
 --   mj     : ne voit que les joueurs dont il est MJ référent (perso, BG,
 --            fiche secrète), ajoute des documents, ne voit pas les infos
 --            personnelles, ne supprime rien, ne publie pas d'annonces
---   mjplus : accès à tous les joueurs + infos personnelles, suppressions,
---            annonces, réglages, attribution des MJ référents, validations
---   admin  : tout ce que fait un MJ+ + gestion des comptes (rôles, suppression)
+--   mjplus : accès à tous les joueurs du GN + leurs infos personnelles,
+--            suppressions, annonces, réglages, MJ référents, validations
+--  Super admin (global, profiles.super_admin) : crée les GN, nomme les
+--  équipes orga, gère tous les comptes, et a les droits MJ+ partout.
+--  Une même personne peut être MJ+ sur un GN et joueur sur un autre.
 -- =====================================================================
 
--- ---------- Profils (nom et rôle, visibles par les organisateurs) ----------
-create table if not exists public.profiles (
-  id uuid primary key references auth.users(id) on delete cascade,
-  role text not null default 'joueur',
-  photo_chemin text,
-  prenom text,
-  nom text,
+-- ---------- GN ----------
+create table if not exists public.gns (
+  id uuid primary key default gen_random_uuid(),
+  slug text not null unique check (slug ~ '^[a-z0-9-]+$'),
+  nom text not null,
+  sous_titre text,
+  date_debut date,
+  date_fin date,
+  lieu text,
+  presentation text,
+  infos_pratiques text,
+  points_competences int not null default 10,
+  -- brouillon : visible des seuls membres ; publie : page publique + inscriptions ; archive : terminé
+  statut text not null default 'brouillon' check (statut in ('brouillon', 'publie', 'archive')),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
 
-alter table public.profiles add column if not exists photo_chemin text;
-alter table public.profiles drop constraint if exists profiles_role_check;
-alter table public.profiles add constraint profiles_role_check
-  check (role in ('joueur', 'mj', 'mjplus', 'admin'));
+-- ---------- Profil général (nom, photo), un par personne ----------
+create table if not exists public.profiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  prenom text,
+  nom text,
+  photo_chemin text,
+  super_admin boolean not null default false,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
 
--- ---------- Infos personnelles (le joueur lui-même, MJ+ et admin seulement) ----------
+-- ---------- Infos personnelles (communes à tous les GN de la personne) ----------
 create table if not exists public.coordonnees (
   id uuid primary key references public.profiles(id) on delete cascade,
   email text,
   date_naissance date,
   telephone text,
+  discord text,
   urgence_nom text,
   urgence_telephone text,
   regime text,
@@ -43,61 +62,118 @@ create table if not exists public.coordonnees (
   updated_at timestamptz not null default now()
 );
 
-alter table public.coordonnees add column if not exists discord text;
-alter table public.coordonnees add column if not exists valide_par uuid references public.profiles(id) on delete set null;
-alter table public.coordonnees add column if not exists valide_le timestamptz;
-
--- ---------- MJ référents : quel MJ suit quel joueur (attribués par les MJ+) ----------
-create table if not exists public.referents (
-  joueur_id uuid not null references public.profiles(id) on delete cascade,
-  mj_id uuid not null references public.profiles(id) on delete cascade,
+-- ---------- Participation d'une personne à un GN, avec son rôle dans ce GN ----------
+create table if not exists public.participations (
+  gn_id uuid not null references public.gns(id) on delete cascade,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  role text not null default 'joueur' check (role in ('joueur', 'mj', 'mjplus')),
+  -- inscription validée par un MJ+ de ce GN
+  inscription_valide_le timestamptz,
+  inscription_valide_par uuid references public.profiles(id) on delete set null,
   created_at timestamptz not null default now(),
-  primary key (joueur_id, mj_id)
+  primary key (gn_id, user_id)
 );
 
--- ---------- Fonctions de rôle ----------
-create or replace function public.mon_role()
+create index if not exists participations_user on public.participations(user_id);
+
+-- ---------- Fonctions de droits ----------
+create or replace function public.is_super_admin()
+returns boolean
+language sql stable security definer set search_path = public
+as $$
+  select coalesce((select super_admin from public.profiles where id = auth.uid()), false);
+$$;
+
+-- Rôle de la personne connectée dans un GN (null si elle n'y participe pas)
+create or replace function public.role_dans(g uuid)
 returns text
 language sql stable security definer set search_path = public
 as $$
-  select role from public.profiles where id = auth.uid();
+  select role from public.participations where gn_id = g and user_id = auth.uid();
 $$;
 
-create or replace function public.is_staff()
+-- Vrai si la personne u participe au GN g
+create or replace function public.participe(g uuid, u uuid)
 returns boolean
 language sql stable security definer set search_path = public
 as $$
-  select coalesce(public.mon_role() in ('mj', 'mjplus', 'admin'), false);
+  select exists (select 1 from public.participations where gn_id = g and user_id = u);
 $$;
 
-create or replace function public.is_mjplus()
+create or replace function public.is_membre(g uuid)
 returns boolean
 language sql stable security definer set search_path = public
 as $$
-  select coalesce(public.mon_role() in ('mjplus', 'admin'), false);
+  select public.is_super_admin() or public.role_dans(g) is not null;
 $$;
 
--- Vrai si la personne connectée est MJ référent de ce joueur
-create or replace function public.est_referent(joueur uuid)
+create or replace function public.is_staff(g uuid)
 returns boolean
 language sql stable security definer set search_path = public
 as $$
-  select exists (select 1 from public.referents where joueur_id = joueur and mj_id = auth.uid());
+  select public.is_super_admin() or coalesce(public.role_dans(g) in ('mj', 'mjplus'), false);
 $$;
 
--- Vrai si la personne connectée peut gérer ce joueur (MJ+ / admin, ou son MJ référent)
-create or replace function public.peut_gerer(joueur uuid)
+create or replace function public.is_mjplus(g uuid)
 returns boolean
 language sql stable security definer set search_path = public
 as $$
-  select public.is_mjplus() or (public.is_staff() and public.est_referent(joueur));
+  select public.is_super_admin() or coalesce(public.role_dans(g) = 'mjplus', false);
 $$;
 
-create or replace function public.is_admin()
+-- Un GN publié est visible de tous ; un brouillon ou une archive, de ses seuls membres
+create or replace function public.gn_visible(g uuid)
 returns boolean
 language sql stable security definer set search_path = public
 as $$
-  select coalesce(public.mon_role() = 'admin', false);
+  select exists (select 1 from public.gns where id = g and statut = 'publie') or public.is_membre(g);
+$$;
+
+-- ---------- MJ référents : quel MJ suit quel joueur, GN par GN ----------
+create table if not exists public.referents (
+  gn_id uuid not null references public.gns(id) on delete cascade,
+  joueur_id uuid not null references public.profiles(id) on delete cascade,
+  mj_id uuid not null references public.profiles(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (gn_id, joueur_id, mj_id)
+);
+
+create or replace function public.est_referent(g uuid, joueur uuid)
+returns boolean
+language sql stable security definer set search_path = public
+as $$
+  select exists (select 1 from public.referents where gn_id = g and joueur_id = joueur and mj_id = auth.uid());
+$$;
+
+-- Vrai si la personne connectée peut gérer ce joueur dans ce GN (MJ+, ou son MJ référent)
+create or replace function public.peut_gerer(g uuid, joueur uuid)
+returns boolean
+language sql stable security definer set search_path = public
+as $$
+  select public.is_mjplus(g) or (public.is_staff(g) and public.est_referent(g, joueur));
+$$;
+
+-- Qui peut voir le nom d'une personne : elle-même, le super admin, les membres
+-- d'un GN où elle est organisatrice, et les MJ qui la gèrent dans un GN.
+create or replace function public.voit_profil(cible uuid)
+returns boolean
+language sql stable security definer set search_path = public
+as $$
+  select cible = auth.uid() or public.is_super_admin() or exists (
+    select 1 from public.participations p
+    where p.user_id = cible
+      and ((p.role <> 'joueur' and public.is_membre(p.gn_id)) or public.peut_gerer(p.gn_id, cible))
+  );
+$$;
+
+-- Infos personnelles : la personne, le super admin et les MJ+ d'un GN où elle est inscrite
+create or replace function public.voit_coordonnees(cible uuid)
+returns boolean
+language sql stable security definer set search_path = public
+as $$
+  select cible = auth.uid() or public.is_super_admin() or exists (
+    select 1 from public.participations p where p.user_id = cible and public.is_mjplus(p.gn_id)
+  );
 $$;
 
 -- Crée automatiquement le profil et les coordonnées quand quelqu'un s'inscrit
@@ -117,18 +193,18 @@ create trigger on_auth_user_created
   after insert on auth.users
   for each row execute function public.handle_new_user();
 
--- Seul un admin change les rôles, et jamais le sien
+-- Seul un super admin nomme un autre super admin, et jamais lui-même
 create or replace function public.protect_profile()
 returns trigger
 language plpgsql
 as $$
 begin
-  if auth.uid() is not null and new.role is distinct from old.role then
-    if not public.is_admin() then
-      raise exception 'Seul un administrateur peut changer un rôle';
+  if auth.uid() is not null and new.super_admin is distinct from old.super_admin then
+    if not public.is_super_admin() then
+      raise exception 'Seul un super admin peut nommer un super admin';
     end if;
     if new.id = auth.uid() then
-      raise exception 'Vous ne pouvez pas changer votre propre rôle';
+      raise exception 'Vous ne pouvez pas changer votre propre statut de super admin';
     end if;
   end if;
   new.updated_at := now();
@@ -141,25 +217,21 @@ create trigger protect_profile
   before update on public.profiles
   for each row execute function public.protect_profile();
 
--- L'email du compte ne se change pas depuis le site
+-- L'email du compte ne se change pas depuis le site ; si la personne modifie
+-- ses infos, ses inscriptions repassent « à valider » dans tous ses GN.
 create or replace function public.protect_coordonnees()
 returns trigger
-language plpgsql
+language plpgsql security definer set search_path = public
 as $$
 begin
   if auth.uid() is not null then
     new.email := old.email;
-    if not public.is_mjplus() then
-      -- seul un MJ+ valide une inscription ; toute modification par le joueur la remet en attente
-      if (new.date_naissance, new.telephone, new.urgence_nom, new.urgence_telephone, new.regime, new.sante, new.remarques, new.discord)
-         is distinct from
-         (old.date_naissance, old.telephone, old.urgence_nom, old.urgence_telephone, old.regime, old.sante, old.remarques, old.discord) then
-        new.valide_par := null;
-        new.valide_le := null;
-      else
-        new.valide_par := old.valide_par;
-        new.valide_le := old.valide_le;
-      end if;
+    if new.id = auth.uid() and not public.is_super_admin()
+       and (new.date_naissance, new.telephone, new.urgence_nom, new.urgence_telephone, new.regime, new.sante, new.remarques, new.discord)
+           is distinct from
+           (old.date_naissance, old.telephone, old.urgence_nom, old.urgence_telephone, old.regime, old.sante, old.remarques, old.discord) then
+      update public.participations set inscription_valide_le = null, inscription_valide_par = null
+        where user_id = new.id and not public.is_mjplus(gn_id);
     end if;
   end if;
   new.updated_at := now();
@@ -172,162 +244,194 @@ create trigger protect_coordonnees
   before update on public.coordonnees
   for each row execute function public.protect_coordonnees();
 
+-- Participations : le joueur s'inscrit lui-même à un GN publié ;
+-- seul le super admin attribue les rôles MJ / MJ+ ; seul un MJ+ valide une inscription.
+create or replace function public.protect_participation()
+returns trigger
+language plpgsql security definer set search_path = public
+as $$
+begin
+  if auth.uid() is null or public.is_super_admin() then
+    return new;
+  end if;
+  if tg_op = 'INSERT' then
+    new.inscription_valide_le := null;
+    new.inscription_valide_par := null;
+    return new;
+  end if;
+  if new.role is distinct from old.role then
+    raise exception 'Seul un super admin attribue les rôles d''un GN';
+  end if;
+  -- la personne elle-même peut seulement remettre sa validation à zéro (quand elle modifie ses infos)
+  if (new.inscription_valide_le, new.inscription_valide_par) is distinct from (old.inscription_valide_le, old.inscription_valide_par)
+     and not public.is_mjplus(new.gn_id)
+     and not (new.user_id = auth.uid() and new.inscription_valide_le is null and new.inscription_valide_par is null) then
+    raise exception 'Seul un MJ+ valide une inscription';
+  end if;
+  if new.gn_id <> old.gn_id or new.user_id <> old.user_id then
+    raise exception 'Modification interdite';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists protect_participation on public.participations;
+create trigger protect_participation
+  before insert or update on public.participations
+  for each row execute function public.protect_participation();
+
+alter table public.gns enable row level security;
 alter table public.profiles enable row level security;
+alter table public.coordonnees enable row level security;
+alter table public.participations enable row level security;
+alter table public.referents enable row level security;
+
+drop policy if exists "gn: lecture" on public.gns;
+drop policy if exists "gn: création super admin" on public.gns;
+drop policy if exists "gn: modification MJ+" on public.gns;
+drop policy if exists "gn: suppression super admin" on public.gns;
+create policy "gn: lecture" on public.gns for select using (statut = 'publie' or public.is_membre(id));
+create policy "gn: création super admin" on public.gns for insert with check (public.is_super_admin());
+create policy "gn: modification MJ+" on public.gns for update using (public.is_mjplus(id));
+create policy "gn: suppression super admin" on public.gns for delete using (public.is_super_admin());
+
+-- Le statut d'un GN (publié, archivé) et son adresse ne changent que par le super admin
+create or replace function public.protect_gn()
+returns trigger
+language plpgsql
+as $$
+begin
+  if auth.uid() is not null and not public.is_super_admin()
+     and (new.statut is distinct from old.statut or new.slug is distinct from old.slug) then
+    raise exception 'Seul un super admin publie, archive ou renomme l''adresse d''un GN';
+  end if;
+  new.updated_at := now();
+  return new;
+end;
+$$;
+
+drop trigger if exists protect_gn on public.gns;
+create trigger protect_gn before update on public.gns for each row execute function public.protect_gn();
 
 drop policy if exists "profil: lecture" on public.profiles;
-create policy "profil: lecture" on public.profiles
-  for select using (
-    id = auth.uid()
-    or public.peut_gerer(id)
-    or (auth.uid() is not null and role <> 'joueur') -- les noms des organisateurs sont visibles
-  );
-
 drop policy if exists "profil: modification" on public.profiles;
-create policy "profil: modification" on public.profiles
-  for update using (id = auth.uid() or public.is_mjplus());
-
-drop policy if exists "profil: suppression MJ" on public.profiles;
-drop policy if exists "profil: suppression admin" on public.profiles;
-create policy "profil: suppression admin" on public.profiles
-  for delete using (public.is_admin());
-
-alter table public.coordonnees enable row level security;
+drop policy if exists "profil: suppression super admin" on public.profiles;
+create policy "profil: lecture" on public.profiles for select using (public.voit_profil(id));
+create policy "profil: modification" on public.profiles for update using (id = auth.uid() or public.voit_coordonnees(id));
+create policy "profil: suppression super admin" on public.profiles for delete using (public.is_super_admin());
 
 drop policy if exists "coordonnees: lecture" on public.coordonnees;
-create policy "coordonnees: lecture" on public.coordonnees
-  for select using (id = auth.uid() or public.is_mjplus());
-
 drop policy if exists "coordonnees: modification" on public.coordonnees;
-create policy "coordonnees: modification" on public.coordonnees
-  for update using (id = auth.uid() or public.is_mjplus());
+create policy "coordonnees: lecture" on public.coordonnees for select using (public.voit_coordonnees(id));
+create policy "coordonnees: modification" on public.coordonnees for update using (public.voit_coordonnees(id));
 
-alter table public.referents enable row level security;
+drop policy if exists "participations: lecture" on public.participations;
+drop policy if exists "participations: inscription" on public.participations;
+drop policy if exists "participations: modification" on public.participations;
+drop policy if exists "participations: retrait" on public.participations;
+create policy "participations: lecture" on public.participations
+  for select using (user_id = auth.uid() or public.is_staff(gn_id) or (role <> 'joueur' and public.is_membre(gn_id)));
+create policy "participations: inscription" on public.participations
+  for insert with check (
+    public.is_super_admin()
+    or (user_id = auth.uid() and role = 'joueur' and exists (select 1 from public.gns where id = gn_id and statut = 'publie'))
+  );
+create policy "participations: modification" on public.participations
+  for update using (public.is_mjplus(gn_id));
+create policy "participations: retrait" on public.participations
+  for delete using (public.is_super_admin() or user_id = auth.uid());
 
 drop policy if exists "referents: lecture" on public.referents;
 drop policy if exists "referents: gestion MJ+" on public.referents;
 create policy "referents: lecture" on public.referents
-  for select using (joueur_id = auth.uid() or mj_id = auth.uid() or public.is_mjplus());
+  for select using (joueur_id = auth.uid() or mj_id = auth.uid() or public.is_mjplus(gn_id));
 create policy "referents: gestion MJ+" on public.referents
-  for all using (public.is_mjplus()) with check (public.is_mjplus());
-
--- ---------- Événement (une seule ligne, aussi le contenu du site public) ----------
-create table if not exists public.evenement (
-  id int primary key default 1 check (id = 1),
-  nom text,
-  sous_titre text,
-  date_debut date,
-  date_fin date,
-  lieu text,
-  presentation text,
-  infos_pratiques text,
-  updated_at timestamptz not null default now()
-);
-
-insert into public.evenement (id, nom, sous_titre, presentation)
-values (1, 'Chronophages', 'GN SF temporelle et post-apo',
-        'Présentez ici votre GN : l''univers, l''ambiance, ce qui attend les joueurs.')
-on conflict (id) do nothing;
-
-alter table public.evenement enable row level security;
-
-drop policy if exists "evenement: lecture publique" on public.evenement;
-create policy "evenement: lecture publique" on public.evenement
-  for select using (true);
-
-drop policy if exists "evenement: modification MJ" on public.evenement;
-drop policy if exists "evenement: modification MJ+" on public.evenement;
-create policy "evenement: modification MJ+" on public.evenement
-  for update using (public.is_mjplus());
+  for all using (public.is_mjplus(gn_id))
+  with check (
+    public.is_mjplus(gn_id)
+    and exists (select 1 from public.participations where gn_id = referents.gn_id and user_id = mj_id and role in ('mj', 'mjplus'))
+    and public.participe(gn_id, joueur_id)
+  );
 
 -- ---------- Annonces ----------
 create table if not exists public.annonces (
   id uuid primary key default gen_random_uuid(),
+  gn_id uuid not null references public.gns(id) on delete cascade,
   titre text not null,
   contenu text not null,
   created_at timestamptz not null default now()
 );
 
 alter table public.annonces enable row level security;
-
-drop policy if exists "annonces: lecture joueurs" on public.annonces;
-create policy "annonces: lecture joueurs" on public.annonces
-  for select to authenticated using (true);
-
-drop policy if exists "annonces: gestion MJ" on public.annonces;
+drop policy if exists "annonces: lecture membres" on public.annonces;
 drop policy if exists "annonces: gestion MJ+" on public.annonces;
+create policy "annonces: lecture membres" on public.annonces for select using (public.is_membre(gn_id));
 create policy "annonces: gestion MJ+" on public.annonces
-  for all using (public.is_mjplus()) with check (public.is_mjplus());
+  for all using (public.is_mjplus(gn_id)) with check (public.is_mjplus(gn_id));
 
--- ---------- Archétypes et compétences ----------
-alter table public.evenement add column if not exists points_competences int not null default 10;
-
+-- ---------- Archétypes et compétences (propres à chaque GN) ----------
 create table if not exists public.archetypes (
   id uuid primary key default gen_random_uuid(),
-  nom text not null unique,
+  gn_id uuid not null references public.gns(id) on delete cascade,
+  nom text not null,
   description text,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  unique (gn_id, nom)
 );
 
 create table if not exists public.competences (
   id uuid primary key default gen_random_uuid(),
+  gn_id uuid not null references public.gns(id) on delete cascade,
   nom text not null,
   description text,
   effet text,
   cout int not null default 1 check (cout >= 0),
   -- vide = compétence générale, sinon réservée à cet archétype
   archetype_id uuid references public.archetypes(id) on delete set null,
+  prerequis_id uuid references public.competences(id) on delete set null,
   created_at timestamptz not null default now()
 );
 
-alter table public.competences add column if not exists prerequis_id uuid references public.competences(id) on delete set null;
+-- Une compétence ne peut pointer que vers un archétype ou un prérequis de son propre GN
+create or replace function public.protect_competence()
+returns trigger
+language plpgsql security definer set search_path = public
+as $$
+begin
+  if new.archetype_id is not null and not exists (select 1 from public.archetypes where id = new.archetype_id and gn_id = new.gn_id) then
+    raise exception 'Archétype d''un autre GN';
+  end if;
+  if new.prerequis_id is not null and not exists (select 1 from public.competences where id = new.prerequis_id and gn_id = new.gn_id) then
+    raise exception 'Prérequis d''un autre GN';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists protect_competence on public.competences;
+create trigger protect_competence before insert or update on public.competences
+  for each row execute function public.protect_competence();
 
 alter table public.archetypes enable row level security;
 alter table public.competences enable row level security;
 
 drop policy if exists "archetypes: lecture" on public.archetypes;
 drop policy if exists "archetypes: gestion MJ+" on public.archetypes;
-create policy "archetypes: lecture" on public.archetypes for select to authenticated using (true);
+create policy "archetypes: lecture" on public.archetypes for select using (public.is_membre(gn_id));
 create policy "archetypes: gestion MJ+" on public.archetypes
-  for all using (public.is_mjplus()) with check (public.is_mjplus());
+  for all using (public.is_mjplus(gn_id)) with check (public.is_mjplus(gn_id));
 
 drop policy if exists "competences: lecture" on public.competences;
 drop policy if exists "competences: gestion MJ+" on public.competences;
-create policy "competences: lecture" on public.competences for select to authenticated using (true);
+create policy "competences: lecture" on public.competences for select using (public.is_membre(gn_id));
 create policy "competences: gestion MJ+" on public.competences
-  for all using (public.is_mjplus()) with check (public.is_mjplus());
+  for all using (public.is_mjplus(gn_id)) with check (public.is_mjplus(gn_id));
 
--- Exemples de départ (seulement si les tables sont vides)
-do $$
-declare guide uuid; genea uuid;
-begin
-  if not exists (select 1 from public.archetypes) then
-    insert into public.archetypes (nom, description) values
-      ('Guide', 'Capte des fragments du passé ou du futur. Chaque vision coûte des années de vie.')
-      returning id into guide;
-    insert into public.archetypes (nom, description) values
-      ('Généalogue', 'Reconstitue les lignées pour savoir de quels ancêtres dépend l''existence de chacun.')
-      returning id into genea;
-    insert into public.competences (nom, cout, archetype_id, description, effet) values
-      ('Survie en milieu instable', 1, null, 'Sait se déplacer dans les bulles temporelles sans perdre pied.', 'Peut traverser une bulle instable en annonçant « Ancré » sans subir de désorientation.'),
-      ('Fouille d''anomalie', 1, null, 'Repère ce qui n''est pas à sa place dans une époque.', 'Peut fouiller une anomalie (1 minute de RP) et recevoir la carte indice associée.'),
-      ('Premiers secours', 2, null, 'Connaît les gestes qui maintiennent quelqu''un en vie.', 'Stabilise un personnage à terre en 1 minute de RP : il ne bascule pas dans le Chaos tant qu''on le soigne.'),
-      ('Combat rapproché', 2, null, 'Entraîné au combat au corps à corps.', 'Peut utiliser les armes de mêlée longues et bloquer avec un bouclier.'),
-      ('Mémoire tenace', 2, null, 'Ses souvenirs résistent au temps qui se défait.', 'Lors d''une instance de récupération de son fantôme, l''équipe gagne 2 minutes de recherche.'),
-      ('Regard fixe', 3, null, 'Sait soutenir le regard des Chronophages.', 'Une fois par instance, en fixant un Chronophage dans les yeux et en annonçant « Figé », l''immobilise 10 secondes.'),
-      ('Vision du passé', 3, guide, 'Perçoit l''histoire d''un objet, d''un lieu ou d''une anomalie.', 'Une fois par jour, touche une cible et demande à un orga une vision de son passé. Coûte des années de vie (coût inconnu du joueur).'),
-      ('Écho du futur', 4, guide, 'Entrevoit un fragment de ce qui va arriver.', 'Une fois par GN, reçoit d''un orga un fragment de futur. Coûte beaucoup d''années de vie.'),
-      ('Lecture de lignée', 3, genea, 'Sait croiser les indices généalogiques.', 'En réunissant les 3 cartes d''un trio (joueur, ascendant, position), peut placer un ascendant dans l''arbre d''un PJ.'),
-      ('Ancrage de lignée', 4, genea, 'Peut sceller une lignée complète sur la fresque.', 'Une fois un arbre complété, le reporte sur la fresque : ses ascendants primordiaux sont protégés. Coûte des années de vie.');
-    -- quelques prérequis d'exemple
-    update public.competences c set prerequis_id = p.id from public.competences p
-      where (c.nom, p.nom) in (('Mémoire tenace', 'Premiers secours'), ('Écho du futur', 'Vision du passé'), ('Ancrage de lignée', 'Lecture de lignée'));
-  end if;
-end $$;
-
--- ---------- Personnages (un par joueur) ----------
+-- ---------- Personnages (un par joueur et par GN) ----------
 create table if not exists public.personnages (
   id uuid primary key default gen_random_uuid(),
-  joueur_id uuid not null unique references public.profiles(id) on delete cascade,
+  gn_id uuid not null references public.gns(id) on delete cascade,
+  joueur_id uuid not null references public.profiles(id) on delete cascade,
   nom text,
   groupe text,
   concept text,
@@ -336,32 +440,32 @@ create table if not exists public.personnages (
   competences jsonb not null default '[]'::jsonb,
   statut text not null default 'brouillon' check (statut in ('brouillon', 'soumis', 'valide')),
   commentaire_mj text,
-  updated_at timestamptz not null default now()
+  archetype_id uuid references public.archetypes(id) on delete set null,
+  valide_referent_par uuid references public.profiles(id) on delete set null,
+  valide_referent_le timestamptz,
+  valide_mjplus_par uuid references public.profiles(id) on delete set null,
+  valide_mjplus_le timestamptz,
+  updated_at timestamptz not null default now(),
+  unique (gn_id, joueur_id)
 );
-
-alter table public.personnages add column if not exists archetype_id uuid references public.archetypes(id) on delete set null;
-alter table public.personnages add column if not exists valide_referent_par uuid references public.profiles(id) on delete set null;
-alter table public.personnages add column if not exists valide_referent_le timestamptz;
-alter table public.personnages add column if not exists valide_mjplus_par uuid references public.profiles(id) on delete set null;
-alter table public.personnages add column if not exists valide_mjplus_le timestamptz;
 
 -- Contrôle commun aux doubles validations (perso et BG)
 create or replace function public.controle_validations(
-  joueur uuid,
+  g uuid, joueur uuid,
   ancien_ref timestamptz, nouveau_ref timestamptz,
   ancien_plus timestamptz, nouveau_plus timestamptz
 ) returns void
 language plpgsql security definer set search_path = public
 as $$
 begin
-  if nouveau_ref is not null and ancien_ref is null and not public.est_referent(joueur) then
+  if nouveau_ref is not null and ancien_ref is null and not public.est_referent(g, joueur) then
     raise exception 'Seul un MJ référent de ce joueur peut donner la validation « référent »';
   end if;
-  if nouveau_plus is not null and ancien_plus is null and not public.is_mjplus() then
+  if nouveau_plus is not null and ancien_plus is null and not public.is_mjplus(g) then
     raise exception 'Seul un MJ+ peut donner la validation « MJ+ »';
   end if;
   if ((ancien_ref is not null and nouveau_ref is null) or (ancien_plus is not null and nouveau_plus is null))
-     and not public.peut_gerer(joueur) then
+     and not public.peut_gerer(g, joueur) then
     raise exception 'Vous ne pouvez pas retirer cette validation';
   end if;
 end;
@@ -371,8 +475,8 @@ $$;
 --  - le joueur ne choisit pas son archétype et ne valide pas sa fiche ;
 --  - dès qu'une validation est donnée, la fiche est verrouillée pour le joueur ;
 --  - « Fiche PJ validée » = validée par un MJ référent ET par un MJ+ ;
---  - compétences autorisées pour l'archétype et dans le budget de points
---    (seuls les MJ+ peuvent dépasser le budget).
+--  - compétences du GN, autorisées pour l'archétype, prérequis respectés,
+--    dans le budget de points du GN (seuls les MJ+ peuvent le dépasser).
 create or replace function public.protect_personnage()
 returns trigger
 language plpgsql security definer set search_path = public
@@ -382,13 +486,20 @@ declare
   nb_ok int;
   total int;
   budget int;
-  joueur boolean := auth.uid() is not null and not public.is_staff();
+  joueur boolean;
 begin
   if auth.uid() is null then
     new.updated_at := now();
     return new;
   end if;
+  if tg_op = 'UPDATE' and (new.gn_id <> old.gn_id or new.joueur_id <> old.joueur_id) then
+    raise exception 'Modification interdite';
+  end if;
+  if new.archetype_id is not null and not exists (select 1 from public.archetypes where id = new.archetype_id and gn_id = new.gn_id) then
+    raise exception 'Archétype d''un autre GN';
+  end if;
 
+  joueur := not public.is_staff(new.gn_id);
   if joueur then
     if tg_op = 'UPDATE' and (old.statut = 'valide' or old.valide_referent_le is not null or old.valide_mjplus_le is not null) then
       raise exception 'Votre fiche est en cours de validation ou validée par les MJ : elle ne peut plus être modifiée.';
@@ -406,7 +517,7 @@ begin
     end if;
   else
     perform public.controle_validations(
-      new.joueur_id,
+      new.gn_id, new.joueur_id,
       case when tg_op = 'UPDATE' then old.valide_referent_le end, new.valide_referent_le,
       case when tg_op = 'UPDATE' then old.valide_mjplus_le end, new.valide_mjplus_le);
   end if;
@@ -422,19 +533,19 @@ begin
     from jsonb_array_elements_text(coalesce(new.competences, '[]'::jsonb)) x;
   select count(*), coalesce(sum(c.cout), 0) into nb_ok, total
     from public.competences c
-    where c.id = any(ids) and (c.archetype_id is null or c.archetype_id = new.archetype_id);
-  if joueur and nb_ok <> coalesce(array_length(ids, 1), 0) then
-    raise exception 'Une compétence choisie n''est pas disponible pour votre archétype';
+    where c.id = any(ids) and c.gn_id = new.gn_id and (c.archetype_id is null or c.archetype_id = new.archetype_id);
+  if nb_ok <> coalesce(array_length(ids, 1), 0)
+     and (joueur or exists (select 1 from public.competences c where c.id = any(ids) and c.gn_id <> new.gn_id)) then
+    raise exception 'Une compétence choisie n''est pas disponible pour cet archétype ou ce GN';
   end if;
-  -- prérequis : chaque compétence qui en demande une autre doit l'avoir avec elle
   if exists (
     select 1 from public.competences c
     where c.id = any(ids) and c.prerequis_id is not null and not (c.prerequis_id = any(ids))
   ) then
     raise exception 'Une compétence choisie demande une compétence préalable que vous n''avez pas';
   end if;
-  select coalesce(points_competences, 10) into budget from public.evenement where id = 1;
-  if total > coalesce(budget, 10) and not public.is_mjplus() then
+  select coalesce(points_competences, 10) into budget from public.gns where id = new.gn_id;
+  if total > coalesce(budget, 10) and not public.is_mjplus(new.gn_id) then
     raise exception 'Trop de points dépensés (% sur %). Seul un MJ+ peut dépasser le budget.', total, budget;
   end if;
 
@@ -451,58 +562,56 @@ create trigger protect_personnage
 alter table public.personnages enable row level security;
 
 drop policy if exists "perso: lecture" on public.personnages;
-create policy "perso: lecture" on public.personnages
-  for select using (joueur_id = auth.uid() or public.peut_gerer(joueur_id));
-
 drop policy if exists "perso: création" on public.personnages;
-create policy "perso: création" on public.personnages
-  for insert with check (joueur_id = auth.uid() or public.peut_gerer(joueur_id));
-
 drop policy if exists "perso: modification" on public.personnages;
-create policy "perso: modification" on public.personnages
-  for update using (joueur_id = auth.uid() or public.peut_gerer(joueur_id));
-
-drop policy if exists "perso: suppression MJ" on public.personnages;
 drop policy if exists "perso: suppression MJ+" on public.personnages;
+create policy "perso: lecture" on public.personnages
+  for select using (joueur_id = auth.uid() or public.peut_gerer(gn_id, joueur_id));
+create policy "perso: création" on public.personnages
+  for insert with check (
+    public.participe(gn_id, joueur_id) and (joueur_id = auth.uid() or public.peut_gerer(gn_id, joueur_id))
+  );
+create policy "perso: modification" on public.personnages
+  for update using (joueur_id = auth.uid() or public.peut_gerer(gn_id, joueur_id));
 create policy "perso: suppression MJ+" on public.personnages
-  for delete using (public.is_mjplus());
+  for delete using (public.is_mjplus(gn_id));
 
 -- ---------- Fiche secrète MJ (invisible pour le joueur) ----------
 create table if not exists public.secrets_mj (
-  joueur_id uuid primary key references public.profiles(id) on delete cascade,
+  gn_id uuid not null references public.gns(id) on delete cascade,
+  joueur_id uuid not null references public.profiles(id) on delete cascade,
   annees_vie int,
   traits_secrets text,
   notes text,
-  updated_at timestamptz not null default now()
+  note_points text,
+  updated_at timestamptz not null default now(),
+  primary key (gn_id, joueur_id)
 );
 
-alter table public.secrets_mj add column if not exists note_points text;
-
 alter table public.secrets_mj enable row level security;
-
-drop policy if exists "secrets: MJ uniquement" on public.secrets_mj;
 drop policy if exists "secrets: lecture MJ" on public.secrets_mj;
 drop policy if exists "secrets: ajout MJ" on public.secrets_mj;
 drop policy if exists "secrets: modification MJ" on public.secrets_mj;
 drop policy if exists "secrets: suppression MJ+" on public.secrets_mj;
-create policy "secrets: lecture MJ" on public.secrets_mj for select using (public.peut_gerer(joueur_id));
-create policy "secrets: ajout MJ" on public.secrets_mj for insert with check (public.peut_gerer(joueur_id));
-create policy "secrets: modification MJ" on public.secrets_mj for update using (public.peut_gerer(joueur_id));
-create policy "secrets: suppression MJ+" on public.secrets_mj for delete using (public.is_mjplus());
+create policy "secrets: lecture MJ" on public.secrets_mj for select using (public.peut_gerer(gn_id, joueur_id));
+create policy "secrets: ajout MJ" on public.secrets_mj
+  for insert with check (public.peut_gerer(gn_id, joueur_id) and public.participe(gn_id, joueur_id));
+create policy "secrets: modification MJ" on public.secrets_mj for update using (public.peut_gerer(gn_id, joueur_id));
+create policy "secrets: suppression MJ+" on public.secrets_mj for delete using (public.is_mjplus(gn_id));
 
 -- ---------- BG (fichiers fournis par les MJ à chaque joueur) ----------
 create table if not exists public.bg_fichiers (
   id uuid primary key default gen_random_uuid(),
+  gn_id uuid not null references public.gns(id) on delete cascade,
   joueur_id uuid not null references public.profiles(id) on delete cascade,
   nom text not null,
   chemin text not null,
+  valide_referent_par uuid references public.profiles(id) on delete set null,
+  valide_referent_le timestamptz,
+  valide_mjplus_par uuid references public.profiles(id) on delete set null,
+  valide_mjplus_le timestamptz,
   created_at timestamptz not null default now()
 );
-
-alter table public.bg_fichiers add column if not exists valide_referent_par uuid references public.profiles(id) on delete set null;
-alter table public.bg_fichiers add column if not exists valide_referent_le timestamptz;
-alter table public.bg_fichiers add column if not exists valide_mjplus_par uuid references public.profiles(id) on delete set null;
-alter table public.bg_fichiers add column if not exists valide_mjplus_le timestamptz;
 
 create or replace function public.protect_bg()
 returns trigger
@@ -510,8 +619,11 @@ language plpgsql security definer set search_path = public
 as $$
 begin
   if auth.uid() is not null then
+    if tg_op = 'UPDATE' and (new.gn_id <> old.gn_id or new.joueur_id <> old.joueur_id or new.chemin <> old.chemin) then
+      raise exception 'Modification interdite';
+    end if;
     perform public.controle_validations(
-      new.joueur_id,
+      new.gn_id, new.joueur_id,
       case when tg_op = 'UPDATE' then old.valide_referent_le end, new.valide_referent_le,
       case when tg_op = 'UPDATE' then old.valide_mjplus_le end, new.valide_mjplus_le);
   end if;
@@ -537,27 +649,27 @@ as $$
 $$;
 
 alter table public.bg_fichiers enable row level security;
-
 drop policy if exists "bg: lecture" on public.bg_fichiers;
-drop policy if exists "bg: gestion MJ" on public.bg_fichiers;
 drop policy if exists "bg: ajout MJ" on public.bg_fichiers;
-drop policy if exists "bg: suppression MJ+" on public.bg_fichiers;
 drop policy if exists "bg: validation" on public.bg_fichiers;
+drop policy if exists "bg: suppression MJ+" on public.bg_fichiers;
 create policy "bg: lecture" on public.bg_fichiers
   for select using (
-    public.peut_gerer(joueur_id)
+    public.peut_gerer(gn_id, joueur_id)
     or (joueur_id = auth.uid() and valide_referent_le is not null and valide_mjplus_le is not null)
   );
 create policy "bg: ajout MJ" on public.bg_fichiers
-  for insert with check (public.peut_gerer(joueur_id));
-create policy "bg: validation" on public.bg_fichiers
-  for update using (public.peut_gerer(joueur_id));
-create policy "bg: suppression MJ+" on public.bg_fichiers
-  for delete using (public.is_mjplus());
+  for insert with check (
+    public.peut_gerer(gn_id, joueur_id) and public.participe(gn_id, joueur_id)
+    and chemin like gn_id::text || '/' || joueur_id::text || '/%'
+  );
+create policy "bg: validation" on public.bg_fichiers for update using (public.peut_gerer(gn_id, joueur_id));
+create policy "bg: suppression MJ+" on public.bg_fichiers for delete using (public.is_mjplus(gn_id));
 
 -- ---------- Documents de jeu publics ----------
 create table if not exists public.documents (
   id uuid primary key default gen_random_uuid(),
+  gn_id uuid not null references public.gns(id) on delete cascade,
   titre text not null,
   description text,
   nom text not null,
@@ -566,18 +678,17 @@ create table if not exists public.documents (
 );
 
 alter table public.documents enable row level security;
-
-drop policy if exists "documents: lecture publique" on public.documents;
-drop policy if exists "documents: gestion MJ" on public.documents;
+drop policy if exists "documents: lecture" on public.documents;
 drop policy if exists "documents: ajout MJ" on public.documents;
 drop policy if exists "documents: suppression MJ+" on public.documents;
-create policy "documents: lecture publique" on public.documents for select using (true);
-create policy "documents: ajout MJ" on public.documents for insert with check (public.is_staff());
-create policy "documents: suppression MJ+" on public.documents for delete using (public.is_mjplus());
+create policy "documents: lecture" on public.documents for select using (public.gn_visible(gn_id));
+create policy "documents: ajout MJ" on public.documents for insert with check (public.is_staff(gn_id));
+create policy "documents: suppression MJ+" on public.documents for delete using (public.is_mjplus(gn_id));
 
 -- ---------- Espace privé des MJ (lore, logistique, BG de travail...) ----------
 create table if not exists public.mj_fichiers (
   id uuid primary key default gen_random_uuid(),
+  gn_id uuid not null references public.gns(id) on delete cascade,
   categorie text not null default 'Autre',
   titre text not null,
   description text,
@@ -588,60 +699,20 @@ create table if not exists public.mj_fichiers (
 );
 
 alter table public.mj_fichiers enable row level security;
-
-drop policy if exists "fichiers MJ: MJ uniquement" on public.mj_fichiers;
 drop policy if exists "fichiers MJ: lecture" on public.mj_fichiers;
 drop policy if exists "fichiers MJ: ajout" on public.mj_fichiers;
 drop policy if exists "fichiers MJ: suppression MJ+" on public.mj_fichiers;
-create policy "fichiers MJ: lecture" on public.mj_fichiers for select using (public.is_staff());
-create policy "fichiers MJ: ajout" on public.mj_fichiers for insert with check (public.is_staff());
-create policy "fichiers MJ: suppression MJ+" on public.mj_fichiers for delete using (public.is_mjplus());
+create policy "fichiers MJ: lecture" on public.mj_fichiers for select using (public.is_staff(gn_id));
+create policy "fichiers MJ: ajout" on public.mj_fichiers for insert with check (public.is_staff(gn_id));
+create policy "fichiers MJ: suppression MJ+" on public.mj_fichiers for delete using (public.is_mjplus(gn_id));
 
--- ---------- Espaces de fichiers (Storage) ----------
-insert into storage.buckets (id, name, public) values ('bg', 'bg', false) on conflict (id) do nothing;
-insert into storage.buckets (id, name, public) values ('documents', 'documents', true) on conflict (id) do nothing;
-insert into storage.buckets (id, name, public) values ('mj', 'mj', false) on conflict (id) do nothing;
-
--- BG : rangés dans un dossier par joueur (<id du joueur>/fichier.pdf)
-drop policy if exists "fichiers bg: lecture" on storage.objects;
-drop policy if exists "fichiers bg: ajout MJ" on storage.objects;
-drop policy if exists "fichiers bg: suppression MJ" on storage.objects;
-drop policy if exists "fichiers bg: suppression MJ+" on storage.objects;
-create policy "fichiers bg: lecture" on storage.objects
-  for select using (
-    bucket_id = 'bg'
-    and (public.peut_gerer(((storage.foldername(name))[1])::uuid) or public.bg_visible(name))
-  );
-create policy "fichiers bg: ajout MJ" on storage.objects
-  for insert with check (bucket_id = 'bg' and public.peut_gerer(((storage.foldername(name))[1])::uuid));
-create policy "fichiers bg: suppression MJ+" on storage.objects
-  for delete using (bucket_id = 'bg' and public.is_mjplus());
-
-drop policy if exists "fichiers documents: ajout MJ" on storage.objects;
-drop policy if exists "fichiers documents: suppression MJ" on storage.objects;
-drop policy if exists "fichiers documents: suppression MJ+" on storage.objects;
-create policy "fichiers documents: ajout MJ" on storage.objects
-  for insert with check (bucket_id = 'documents' and public.is_staff());
-create policy "fichiers documents: suppression MJ+" on storage.objects
-  for delete using (bucket_id = 'documents' and public.is_mjplus());
-
-drop policy if exists "fichiers mj: MJ uniquement" on storage.objects;
-drop policy if exists "fichiers mj: lecture" on storage.objects;
-drop policy if exists "fichiers mj: ajout" on storage.objects;
-drop policy if exists "fichiers mj: suppression MJ+" on storage.objects;
-create policy "fichiers mj: lecture" on storage.objects
-  for select using (bucket_id = 'mj' and public.is_staff());
-create policy "fichiers mj: ajout" on storage.objects
-  for insert with check (bucket_id = 'mj' and public.is_staff());
-create policy "fichiers mj: suppression MJ+" on storage.objects
-  for delete using (bucket_id = 'mj' and public.is_mjplus());
-
--- ---------- Tâches des joueurs (gérées par les MJ+) ----------
+-- ---------- Tâches des joueurs (gérées par les MJ+ de chaque GN) ----------
 -- verification : comment savoir si c'est fait
 --   profil_complet, inscription_validee, fiche_envoyee, fiche_validee, bg_recu : automatique
 --   manuelle : le joueur coche lui-même
 create table if not exists public.taches (
   id uuid primary key default gen_random_uuid(),
+  gn_id uuid not null references public.gns(id) on delete cascade,
   titre text not null,
   description text,
   verification text not null default 'manuelle'
@@ -654,44 +725,53 @@ create table if not exists public.taches (
 create table if not exists public.taches_faites (
   tache_id uuid not null references public.taches(id) on delete cascade,
   joueur_id uuid not null references public.profiles(id) on delete cascade,
+  gn_id uuid references public.gns(id) on delete cascade,
   fait_le timestamptz not null default now(),
   primary key (tache_id, joueur_id)
 );
+
+-- Le GN d'une tâche cochée est toujours celui de la tâche
+create or replace function public.gn_tache_faite()
+returns trigger
+language plpgsql security definer set search_path = public
+as $$
+begin
+  select gn_id into new.gn_id from public.taches where id = new.tache_id;
+  return new;
+end;
+$$;
+
+drop trigger if exists gn_tache_faite on public.taches_faites;
+create trigger gn_tache_faite before insert or update on public.taches_faites
+  for each row execute function public.gn_tache_faite();
 
 alter table public.taches enable row level security;
 alter table public.taches_faites enable row level security;
 
 drop policy if exists "taches: lecture" on public.taches;
 drop policy if exists "taches: gestion MJ+" on public.taches;
-create policy "taches: lecture" on public.taches for select to authenticated using (true);
+create policy "taches: lecture" on public.taches for select using (public.is_membre(gn_id));
 create policy "taches: gestion MJ+" on public.taches
-  for all using (public.is_mjplus()) with check (public.is_mjplus());
+  for all using (public.is_mjplus(gn_id)) with check (public.is_mjplus(gn_id));
 
 drop policy if exists "taches faites: lecture" on public.taches_faites;
 drop policy if exists "taches faites: cocher" on public.taches_faites;
 drop policy if exists "taches faites: décocher" on public.taches_faites;
 create policy "taches faites: lecture" on public.taches_faites
-  for select using (joueur_id = auth.uid() or public.peut_gerer(joueur_id));
+  for select using (joueur_id = auth.uid() or public.peut_gerer(gn_id, joueur_id));
 create policy "taches faites: cocher" on public.taches_faites
-  for insert with check (joueur_id = auth.uid() or public.peut_gerer(joueur_id));
+  for insert with check (
+    exists (select 1 from public.taches t where t.id = tache_id
+            and public.participe(t.gn_id, joueur_id)
+            and (joueur_id = auth.uid() or public.peut_gerer(t.gn_id, joueur_id)))
+  );
 create policy "taches faites: décocher" on public.taches_faites
-  for delete using (joueur_id = auth.uid() or public.peut_gerer(joueur_id));
+  for delete using (joueur_id = auth.uid() or public.peut_gerer(gn_id, joueur_id));
 
-do $$
-begin
-  if not exists (select 1 from public.taches) then
-    insert into public.taches (ordre, titre, verification, description) values
-      (1, 'Compléter mon profil', 'profil_complet', 'Nom, téléphone, contact d''urgence…'),
-      (2, 'Faire valider mon inscription', 'inscription_validee', 'Un MJ+ vérifie vos informations.'),
-      (3, 'Créer ma fiche et l''envoyer aux MJ', 'fiche_envoyee', 'Choisissez vos compétences puis cliquez sur « Envoyer aux MJ ».'),
-      (4, 'Obtenir la validation de ma fiche', 'fiche_validee', 'Votre MJ référent puis un MJ+ valident la fiche.'),
-      (5, 'Recevoir mon BG', 'bg_recu', 'Les MJ le déposent dans « Mon BG ».');
-  end if;
-end $$;
-
--- ---------- Équipe orga (page publique) ----------
+-- ---------- Équipe orga (page publique de chaque GN) ----------
 create table if not exists public.equipe (
   id uuid primary key default gen_random_uuid(),
+  gn_id uuid not null references public.gns(id) on delete cascade,
   nom text not null,
   role_orga text,
   bio text,
@@ -701,58 +781,99 @@ create table if not exists public.equipe (
 );
 
 alter table public.equipe enable row level security;
-
-drop policy if exists "equipe: lecture publique" on public.equipe;
+drop policy if exists "equipe: lecture" on public.equipe;
 drop policy if exists "equipe: gestion MJ+" on public.equipe;
-create policy "equipe: lecture publique" on public.equipe for select using (true);
+create policy "equipe: lecture" on public.equipe for select using (public.gn_visible(gn_id));
 create policy "equipe: gestion MJ+" on public.equipe
-  for all using (public.is_mjplus()) with check (public.is_mjplus());
+  for all using (public.is_mjplus(gn_id)) with check (public.is_mjplus(gn_id));
 
--- ---------- Photos de profil (facultatives) ----------
--- Rangées par joueur (<id>/photo.jpg), visibles par la personne et les MJ qui la gèrent
+-- ---------- Espaces de fichiers (Storage) ----------
+-- Chaque fichier est rangé dans le dossier de son GN : <id du GN>/...
+insert into storage.buckets (id, name, public) values ('bg', 'bg', false) on conflict (id) do nothing;
+insert into storage.buckets (id, name, public) values ('documents', 'documents', true) on conflict (id) do nothing;
+insert into storage.buckets (id, name, public) values ('mj', 'mj', false) on conflict (id) do nothing;
 insert into storage.buckets (id, name, public) values ('photos', 'photos', false) on conflict (id) do nothing;
 
+-- Lit sans erreur le n-ième dossier d'un chemin comme identifiant (null si ce n'en est pas un)
+create or replace function public.dossier_uuid(chemin text, n int)
+returns uuid
+language plpgsql immutable
+as $$
+begin
+  return ((storage.foldername(chemin))[n])::uuid;
+exception when others then
+  return null;
+end;
+$$;
+
+-- BG : <GN>/<joueur>/fichier
+drop policy if exists "fichiers bg: lecture" on storage.objects;
+drop policy if exists "fichiers bg: ajout MJ" on storage.objects;
+drop policy if exists "fichiers bg: suppression MJ+" on storage.objects;
+create policy "fichiers bg: lecture" on storage.objects
+  for select using (
+    bucket_id = 'bg'
+    and (public.peut_gerer(public.dossier_uuid(name, 1), public.dossier_uuid(name, 2)) or public.bg_visible(name))
+  );
+create policy "fichiers bg: ajout MJ" on storage.objects
+  for insert with check (bucket_id = 'bg' and public.peut_gerer(public.dossier_uuid(name, 1), public.dossier_uuid(name, 2)));
+create policy "fichiers bg: suppression MJ+" on storage.objects
+  for delete using (bucket_id = 'bg' and public.is_mjplus(public.dossier_uuid(name, 1)));
+
+-- Documents publics et photos de l'équipe : <GN>/fichier (lecture publique)
+drop policy if exists "fichiers documents: ajout MJ" on storage.objects;
+drop policy if exists "fichiers documents: suppression MJ+" on storage.objects;
+create policy "fichiers documents: ajout MJ" on storage.objects
+  for insert with check (bucket_id = 'documents' and public.is_staff(public.dossier_uuid(name, 1)));
+create policy "fichiers documents: suppression MJ+" on storage.objects
+  for delete using (bucket_id = 'documents' and public.is_mjplus(public.dossier_uuid(name, 1)));
+
+-- Espace MJ : <GN>/<catégorie>/fichier
+drop policy if exists "fichiers mj: lecture" on storage.objects;
+drop policy if exists "fichiers mj: ajout" on storage.objects;
+drop policy if exists "fichiers mj: suppression MJ+" on storage.objects;
+create policy "fichiers mj: lecture" on storage.objects
+  for select using (bucket_id = 'mj' and public.is_staff(public.dossier_uuid(name, 1)));
+create policy "fichiers mj: ajout" on storage.objects
+  for insert with check (bucket_id = 'mj' and public.is_staff(public.dossier_uuid(name, 1)));
+create policy "fichiers mj: suppression MJ+" on storage.objects
+  for delete using (bucket_id = 'mj' and public.is_mjplus(public.dossier_uuid(name, 1)));
+
+-- Photos de profil : <personne>/photo.jpg, visibles de ceux qui voient son profil
 drop policy if exists "photos: lecture" on storage.objects;
 drop policy if exists "photos: ajout" on storage.objects;
 drop policy if exists "photos: suppression" on storage.objects;
 create policy "photos: lecture" on storage.objects
-  for select using (
-    bucket_id = 'photos'
-    and ((storage.foldername(name))[1] = auth.uid()::text or public.is_staff())
-  );
+  for select using (bucket_id = 'photos' and public.voit_profil(public.dossier_uuid(name, 1)));
 create policy "photos: ajout" on storage.objects
-  for insert with check (
-    bucket_id = 'photos'
-    and ((storage.foldername(name))[1] = auth.uid()::text or public.is_mjplus())
-  );
+  for insert with check (bucket_id = 'photos' and public.voit_coordonnees(public.dossier_uuid(name, 1)));
 create policy "photos: suppression" on storage.objects
-  for delete using (
-    bucket_id = 'photos'
-    and ((storage.foldername(name))[1] = auth.uid()::text or public.is_mjplus())
-  );
+  for delete using (bucket_id = 'photos' and public.voit_coordonnees(public.dossier_uuid(name, 1)));
 
--- ---------- Outils administrateur ----------
--- Liste des comptes avec email, confirmation et dernière connexion
-create or replace function public.admin_liste_comptes()
+-- ---------- Outils du super admin ----------
+-- Liste de tous les comptes, avec leur rôle dans un GN donné
+create or replace function public.admin_liste_comptes(g uuid)
 returns table (
-  id uuid, email text, role text, prenom text, nom text,
+  id uuid, email text, prenom text, nom text, super_admin boolean, role text,
   created_at timestamptz, last_sign_in_at timestamptz, email_confirmed_at timestamptz
 )
 language plpgsql stable security definer set search_path = public
 as $$
 begin
-  if not public.is_admin() then
-    raise exception 'Réservé aux administrateurs';
+  if not public.is_super_admin() then
+    raise exception 'Réservé au super admin';
   end if;
   return query
-    select p.id, u.email::text, p.role, p.prenom, p.nom, p.created_at, u.last_sign_in_at, u.email_confirmed_at
-    from public.profiles p join auth.users u on u.id = p.id
+    select p.id, u.email::text, p.prenom, p.nom, p.super_admin, pa.role, p.created_at, u.last_sign_in_at, u.email_confirmed_at
+    from public.profiles p
+    join auth.users u on u.id = p.id
+    left join public.participations pa on pa.user_id = p.id and pa.gn_id = g
     order by p.created_at desc;
 end;
 $$;
 
-revoke execute on function public.admin_liste_comptes() from public, anon;
-grant execute on function public.admin_liste_comptes() to authenticated;
+revoke execute on function public.admin_liste_comptes(uuid) from public, anon;
+grant execute on function public.admin_liste_comptes(uuid) to authenticated;
 
 -- Suppression d'un compte (le site efface d'abord ses fichiers BG)
 create or replace function public.supprimer_compte(cible uuid)
@@ -760,8 +881,8 @@ returns void
 language plpgsql security definer set search_path = public
 as $$
 begin
-  if not public.is_admin() then
-    raise exception 'Réservé aux administrateurs';
+  if not public.is_super_admin() then
+    raise exception 'Réservé au super admin';
   end if;
   if cible = auth.uid() then
     raise exception 'Vous ne pouvez pas supprimer votre propre compte';
@@ -773,10 +894,49 @@ $$;
 revoke execute on function public.supprimer_compte(uuid) from public, anon;
 grant execute on function public.supprimer_compte(uuid) to authenticated;
 
+-- ---------- Premier GN : Chronophages (seulement si aucun GN n'existe) ----------
+do $$
+declare g uuid; guide uuid; genea uuid;
+begin
+  if exists (select 1 from public.gns) then
+    return;
+  end if;
+  insert into public.gns (slug, nom, sous_titre, statut, presentation)
+  values ('chronophages', 'Chronophages', 'GN SF temporelle et post-apo', 'publie',
+          'Présentez ici votre GN : l''univers, l''ambiance, ce qui attend les joueurs.')
+  returning id into g;
+  insert into public.archetypes (gn_id, nom, description) values
+    (g, 'Guide', 'Capte des fragments du passé ou du futur. Chaque vision coûte des années de vie.')
+    returning id into guide;
+  insert into public.archetypes (gn_id, nom, description) values
+    (g, 'Généalogue', 'Reconstitue les lignées pour savoir de quels ancêtres dépend l''existence de chacun.')
+    returning id into genea;
+  insert into public.competences (gn_id, nom, cout, archetype_id, description, effet) values
+    (g, 'Survie en milieu instable', 1, null, 'Sait se déplacer dans les bulles temporelles sans perdre pied.', 'Peut traverser une bulle instable en annonçant « Ancré » sans subir de désorientation.'),
+    (g, 'Fouille d''anomalie', 1, null, 'Repère ce qui n''est pas à sa place dans une époque.', 'Peut fouiller une anomalie (1 minute de RP) et recevoir la carte indice associée.'),
+    (g, 'Premiers secours', 2, null, 'Connaît les gestes qui maintiennent quelqu''un en vie.', 'Stabilise un personnage à terre en 1 minute de RP : il ne bascule pas dans le Chaos tant qu''on le soigne.'),
+    (g, 'Combat rapproché', 2, null, 'Entraîné au combat au corps à corps.', 'Peut utiliser les armes de mêlée longues et bloquer avec un bouclier.'),
+    (g, 'Mémoire tenace', 2, null, 'Ses souvenirs résistent au temps qui se défait.', 'Lors d''une instance de récupération de son fantôme, l''équipe gagne 2 minutes de recherche.'),
+    (g, 'Regard fixe', 3, null, 'Sait soutenir le regard des Chronophages.', 'Une fois par instance, en fixant un Chronophage dans les yeux et en annonçant « Figé », l''immobilise 10 secondes.'),
+    (g, 'Vision du passé', 3, guide, 'Perçoit l''histoire d''un objet, d''un lieu ou d''une anomalie.', 'Une fois par jour, touche une cible et demande à un orga une vision de son passé. Coûte des années de vie (coût inconnu du joueur).'),
+    (g, 'Écho du futur', 4, guide, 'Entrevoit un fragment de ce qui va arriver.', 'Une fois par GN, reçoit d''un orga un fragment de futur. Coûte beaucoup d''années de vie.'),
+    (g, 'Lecture de lignée', 3, genea, 'Sait croiser les indices généalogiques.', 'En réunissant les 3 cartes d''un trio (joueur, ascendant, position), peut placer un ascendant dans l''arbre d''un PJ.'),
+    (g, 'Ancrage de lignée', 4, genea, 'Peut sceller une lignée complète sur la fresque.', 'Une fois un arbre complété, le reporte sur la fresque : ses ascendants primordiaux sont protégés. Coûte des années de vie.');
+  update public.competences c set prerequis_id = p.id from public.competences p
+    where c.gn_id = g and p.gn_id = g
+      and (c.nom, p.nom) in (('Mémoire tenace', 'Premiers secours'), ('Écho du futur', 'Vision du passé'), ('Ancrage de lignée', 'Lecture de lignée'));
+  insert into public.taches (gn_id, ordre, titre, verification, description) values
+    (g, 1, 'Compléter mon profil', 'profil_complet', 'Nom, téléphone, contact d''urgence…'),
+    (g, 2, 'Faire valider mon inscription', 'inscription_validee', 'Un MJ+ vérifie vos informations.'),
+    (g, 3, 'Créer ma fiche et l''envoyer aux MJ', 'fiche_envoyee', 'Choisissez vos compétences puis cliquez sur « Envoyer aux MJ ».'),
+    (g, 4, 'Obtenir la validation de ma fiche', 'fiche_validee', 'Votre MJ référent puis un MJ+ valident la fiche.'),
+    (g, 5, 'Recevoir mon BG', 'bg_recu', 'Les MJ le déposent dans « Mon BG ».');
+end $$;
+
 -- =====================================================================
---  Pour devenir administrateur : inscrivez-vous sur le site, puis lancez
+--  Pour devenir super admin : inscrivez-vous sur le site, puis lancez
 --  ici (en remplaçant l'email) :
 --
---  update public.profiles set role = 'admin'
+--  update public.profiles set super_admin = true
 --  where id = (select id from auth.users where email = 'votre@email.fr');
 -- =====================================================================

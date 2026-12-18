@@ -22,7 +22,8 @@ function nomDeFichierSur(nom) {
   return nom.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9._-]/g, '_');
 }
 
-const CHAMPS_PUBLICS = ['prenom', 'nom', 'role'];
+const CHAMPS_PUBLICS = ['prenom', 'nom'];
+const CLE_GN = 'forge-gn';
 const CHAMPS_PERSO = ['date_naissance', 'telephone', 'discord', 'urgence_nom', 'urgence_telephone', 'regime', 'sante', 'remarques'];
 
 function choisir(d, cles) {
@@ -31,11 +32,18 @@ function choisir(d, cles) {
   return r;
 }
 
-// Assemble le profil (nom, rôle) et les infos personnelles (si on a le droit de les voir)
-function fusion(profil, coord) {
+// Assemble le profil général, les infos personnelles (si on a le droit de les voir)
+// et la participation au GN courant (rôle, inscription validée)
+function fusion(profil, coord, part) {
   if (!profil) return profil;
-  const { id, valide_le, valide_par, ...reste } = coord || {};
-  return { ...profil, ...reste, inscription_valide_le: valide_le, inscription_valide_par: valide_par, infos_visibles: !!coord };
+  const { id, ...reste } = coord || {};
+  return {
+    ...profil, ...reste,
+    role: profil.super_admin ? 'admin' : (part?.role || null),
+    inscription_valide_le: part?.inscription_valide_le || null,
+    inscription_valide_par: part?.inscription_valide_par || null,
+    infos_visibles: !!coord,
+  };
 }
 
 function pageDuSite(page) {
@@ -46,6 +54,12 @@ export async function create(url, key) {
   const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
   const sb = createClient(url, key);
   const uid = async () => (await sb.auth.getSession()).data.session?.user.id;
+  // GN courant : choisi après la connexion, gardé dans le navigateur
+  let gn = localStorage.getItem(CLE_GN);
+  const G = () => {
+    if (!gn) throw new Error('Aucun GN choisi.');
+    return gn;
+  };
   const validation = async (type, oui) => ({
     [`valide_${type}_le`]: oui ? new Date().toISOString() : null,
     [`valide_${type}_par`]: oui ? await uid() : null,
@@ -59,11 +73,12 @@ export async function create(url, key) {
       const { data: { session } } = await sb.auth.getSession();
       if (!session) return null;
       const uid = session.user.id;
-      const [p, c] = await Promise.all([
+      const [p, c, pa] = await Promise.all([
         sb.from('profiles').select('*').eq('id', uid).single(),
         sb.from('coordonnees').select('*').eq('id', uid).maybeSingle(),
+        gn ? sb.from('participations').select('*').eq('gn_id', gn).eq('user_id', uid).maybeSingle() : { data: null },
       ]);
-      const profile = fusion(check(p), check(c) || { email: session.user.email });
+      const profile = fusion(check(p), check(c) || { email: session.user.email }, check(pa));
       return { user: { id: uid, email: session.user.email }, profile };
     },
     async signIn(email, password) {
@@ -83,42 +98,84 @@ export async function create(url, key) {
     },
     async signOut() {
       await sb.auth.signOut();
+      this.choisirGn(null);
     },
 
-    // ----- Événement -----
+    // ----- GN -----
+    gnId() {
+      return gn;
+    },
+    choisirGn(id) {
+      gn = id || null;
+      if (gn) localStorage.setItem(CLE_GN, gn);
+      else localStorage.removeItem(CLE_GN);
+    },
+    // GN visibles (publiés, ou dont on est membre), avec mon rôle dans chacun
+    async listGns() {
+      const s = (await sb.auth.getSession()).data.session;
+      const [g, pa, p] = await Promise.all([
+        sb.from('gns').select('*').order('date_debut', { ascending: true, nullsFirst: false }),
+        s ? sb.from('participations').select('gn_id, role').eq('user_id', s.user.id) : { data: [] },
+        s ? sb.from('profiles').select('super_admin').eq('id', s.user.id).single() : { data: null },
+      ]);
+      const roles = Object.fromEntries(check(pa).map((x) => [x.gn_id, x.role]));
+      const sa = !!check(p)?.super_admin;
+      return check(g).map((x) => ({ ...x, mon_role: sa ? 'admin' : (roles[x.id] || null), inscrit: !!roles[x.id] }));
+    },
+    async trouverGn(slug) {
+      return check(await sb.from('gns').select('*').eq('slug', slug).maybeSingle());
+    },
+    async rejoindreGn(id) {
+      check(await sb.from('participations').insert({ gn_id: id, user_id: await uid(), role: 'joueur' }));
+    },
+    // GN courant ; sur les pages publiques sans GN choisi : le premier GN publié
     async getEvent() {
-      return check(await sb.from('evenement').select('*').eq('id', 1).maybeSingle()) || {};
+      if (gn) {
+        const x = check(await sb.from('gns').select('*').eq('id', gn).maybeSingle());
+        if (x) return x;
+      }
+      const premier = check(await sb.from('gns').select('*').eq('statut', 'publie').order('date_debut', { nullsFirst: false }).limit(1));
+      return premier[0] || {};
     },
     async saveEvent(d) {
-      check(await sb.from('evenement').update({ ...d, updated_at: new Date().toISOString() }).eq('id', 1));
+      check(await sb.from('gns').update(d).eq('id', G()));
     },
 
     // ----- Annonces -----
     async listAnnonces() {
-      return check(await sb.from('annonces').select('*').order('created_at', { ascending: false }));
+      return check(await sb.from('annonces').select('*').eq('gn_id', G()).order('created_at', { ascending: false }));
     },
     async createAnnonce(d) {
-      check(await sb.from('annonces').insert(d));
+      check(await sb.from('annonces').insert({ ...d, gn_id: G() }));
     },
     async deleteAnnonce(id) {
       check(await sb.from('annonces').delete().eq('id', id));
     },
 
     // ----- Profils -----
+    // Les participants du GN courant que l'on a le droit de voir
     async listProfiles() {
+      const parts = check(await sb.from('participations').select('*').eq('gn_id', G()));
+      const ids = parts.map((x) => x.user_id);
+      if (!ids.length) return [];
       const [p, c] = await Promise.all([
-        sb.from('profiles').select('*').order('nom', { ascending: true, nullsFirst: false }),
-        sb.from('coordonnees').select('*'),
+        sb.from('profiles').select('*').in('id', ids).order('nom', { ascending: true, nullsFirst: false }),
+        sb.from('coordonnees').select('*').in('id', ids),
       ]);
       const coords = check(c);
-      return check(p).map((x) => fusion(x, coords.find((y) => y.id === x.id)));
+      return check(p).map((x) => {
+        const r = fusion({ ...x, super_admin: false }, coords.find((y) => y.id === x.id), parts.find((y) => y.user_id === x.id));
+        return r;
+      });
     },
     async getProfile(id) {
-      const [p, c] = await Promise.all([
+      const [p, c, pa] = await Promise.all([
         sb.from('profiles').select('*').eq('id', id).maybeSingle(),
         sb.from('coordonnees').select('*').eq('id', id).maybeSingle(),
+        sb.from('participations').select('*').eq('gn_id', G()).eq('user_id', id).maybeSingle(),
       ]);
-      return fusion(check(p), check(c));
+      const profil = check(p);
+      return profil ? fusion({ ...profil, super_admin: false }, check(c), check(pa)) : null;
     },
     async saveProfile(id, d) {
       const pub = choisir(d, CHAMPS_PUBLICS);
@@ -127,9 +184,9 @@ export async function create(url, key) {
       if (Object.keys(perso).length) check(await sb.from('coordonnees').update(perso).eq('id', id));
     },
     async validerInscription(joueurId, oui) {
-      check(await sb.from('coordonnees').update({
-        valide_le: oui ? new Date().toISOString() : null, valide_par: oui ? await uid() : null,
-      }).eq('id', joueurId));
+      check(await sb.from('participations').update({
+        inscription_valide_le: oui ? new Date().toISOString() : null, inscription_valide_par: oui ? await uid() : null,
+      }).eq('gn_id', G()).eq('user_id', joueurId));
     },
     // ----- Photo de profil -----
     async uploadPhoto(joueurId, blob) {
@@ -154,48 +211,61 @@ export async function create(url, key) {
       return r;
     },
     async listReferents() {
-      return check(await sb.from('referents').select('*'));
+      return check(await sb.from('referents').select('*').eq('gn_id', G()));
     },
     async setReferents(joueurId, mjIds) {
-      check(await sb.from('referents').delete().eq('joueur_id', joueurId));
-      if (mjIds.length) check(await sb.from('referents').insert(mjIds.map((m) => ({ joueur_id: joueurId, mj_id: m }))));
+      check(await sb.from('referents').delete().eq('gn_id', G()).eq('joueur_id', joueurId));
+      if (mjIds.length) check(await sb.from('referents').insert(mjIds.map((m) => ({ gn_id: G(), joueur_id: joueurId, mj_id: m }))));
     },
+    // L'équipe orga (MJ et MJ+) du GN courant
     async listOrganisateurs() {
-      return check(await sb.from('profiles').select('id, prenom, nom, role').neq('role', 'joueur').order('prenom'));
+      const parts = check(await sb.from('participations').select('user_id, role').eq('gn_id', G()).neq('role', 'joueur'));
+      if (!parts.length) return [];
+      const p = check(await sb.from('profiles').select('id, prenom, nom').in('id', parts.map((x) => x.user_id)).order('prenom'));
+      return p.map((x) => ({ ...x, role: parts.find((y) => y.user_id === x.id).role }));
     },
+    // ----- Super admin -----
     async listComptes() {
-      return check(await sb.rpc('admin_liste_comptes'));
+      return check(await sb.rpc('admin_liste_comptes', { g: G() }));
+    },
+    // role : 'joueur', 'mj', 'mjplus', ou null pour retirer la personne du GN courant
+    async setRoleGn(userId, role) {
+      if (!role) check(await sb.from('participations').delete().eq('gn_id', G()).eq('user_id', userId));
+      else check(await sb.from('participations').upsert({ gn_id: G(), user_id: userId, role }, { onConflict: 'gn_id,user_id' }));
+    },
+    async setSuperAdmin(userId, oui) {
+      check(await sb.from('profiles').update({ super_admin: oui }).eq('id', userId));
     },
 
     // ----- Personnages -----
     async getPersonnage(joueurId) {
-      return check(await sb.from('personnages').select('*').eq('joueur_id', joueurId).maybeSingle());
+      return check(await sb.from('personnages').select('*').eq('gn_id', G()).eq('joueur_id', joueurId).maybeSingle());
     },
     async savePersonnage(joueurId, d) {
-      check(await sb.from('personnages').upsert({ ...d, joueur_id: joueurId }, { onConflict: 'joueur_id' }));
+      check(await sb.from('personnages').upsert({ ...d, gn_id: G(), joueur_id: joueurId }, { onConflict: 'gn_id,joueur_id' }));
     },
     async listPersonnages() {
-      return check(await sb.from('personnages').select('*'));
+      return check(await sb.from('personnages').select('*').eq('gn_id', G()));
     },
     async validerPerso(joueurId, type, oui) {
-      check(await sb.from('personnages').update(await validation(type, oui)).eq('joueur_id', joueurId));
+      check(await sb.from('personnages').update(await validation(type, oui)).eq('gn_id', G()).eq('joueur_id', joueurId));
     },
     async deverrouillerPerso(joueurId) {
       check(await sb.from('personnages').update({
         ...(await validation('referent', false)), ...(await validation('mjplus', false)), statut: 'soumis',
-      }).eq('joueur_id', joueurId));
+      }).eq('gn_id', G()).eq('joueur_id', joueurId));
     },
 
     // ----- BG -----
     async listBg(joueurId) {
-      let q = sb.from('bg_fichiers').select('*').order('created_at', { ascending: false });
+      let q = sb.from('bg_fichiers').select('*').eq('gn_id', G()).order('created_at', { ascending: false });
       if (joueurId) q = q.eq('joueur_id', joueurId);
       return check(await q);
     },
     async uploadBg(joueurId, file) {
-      const chemin = `${joueurId}/${Date.now()}-${nomDeFichierSur(file.name)}`;
+      const chemin = `${G()}/${joueurId}/${Date.now()}-${nomDeFichierSur(file.name)}`;
       check(await sb.storage.from('bg').upload(chemin, file));
-      check(await sb.from('bg_fichiers').insert({ joueur_id: joueurId, nom: file.name, chemin }));
+      check(await sb.from('bg_fichiers').insert({ gn_id: G(), joueur_id: joueurId, nom: file.name, chemin }));
     },
     async validerBg(item, type, oui) {
       check(await sb.from('bg_fichiers').update(await validation(type, oui)).eq('id', item.id));
@@ -211,23 +281,23 @@ export async function create(url, key) {
 
     // ----- Archétypes et compétences -----
     async listArchetypes() {
-      return check(await sb.from('archetypes').select('*').order('nom'));
+      return check(await sb.from('archetypes').select('*').eq('gn_id', G()).order('nom'));
     },
     async saveArchetype(d) {
       const { id, ...champs } = d;
       if (id) check(await sb.from('archetypes').update(champs).eq('id', id));
-      else check(await sb.from('archetypes').insert(champs));
+      else check(await sb.from('archetypes').insert({ ...champs, gn_id: G() }));
     },
     async deleteArchetype(id) {
       check(await sb.from('archetypes').delete().eq('id', id));
     },
     async listCompetences() {
-      return check(await sb.from('competences').select('*').order('cout').order('nom'));
+      return check(await sb.from('competences').select('*').eq('gn_id', G()).order('cout').order('nom'));
     },
     async saveCompetence(d) {
       const { id, ...champs } = d;
       if (id) check(await sb.from('competences').update(champs).eq('id', id));
-      else check(await sb.from('competences').insert(champs));
+      else check(await sb.from('competences').insert({ ...champs, gn_id: G() }));
     },
     async deleteCompetence(id) {
       check(await sb.from('competences').delete().eq('id', id));
@@ -235,13 +305,13 @@ export async function create(url, key) {
 
     // ----- Fiche secrète MJ -----
     async getSecret(joueurId) {
-      return check(await sb.from('secrets_mj').select('*').eq('joueur_id', joueurId).maybeSingle());
+      return check(await sb.from('secrets_mj').select('*').eq('gn_id', G()).eq('joueur_id', joueurId).maybeSingle());
     },
     async listSecrets() {
-      return check(await sb.from('secrets_mj').select('*'));
+      return check(await sb.from('secrets_mj').select('*').eq('gn_id', G()));
     },
     async saveSecret(joueurId, d) {
-      check(await sb.from('secrets_mj').upsert({ ...d, joueur_id: joueurId, updated_at: new Date().toISOString() }, { onConflict: 'joueur_id' }));
+      check(await sb.from('secrets_mj').upsert({ ...d, gn_id: G(), joueur_id: joueurId, updated_at: new Date().toISOString() }, { onConflict: 'gn_id,joueur_id' }));
     },
 
     async deleteAccount(joueurId) {
@@ -252,12 +322,12 @@ export async function create(url, key) {
 
     // ----- Espace privé MJ -----
     async listMjFichiers() {
-      return check(await sb.from('mj_fichiers').select('*').order('created_at', { ascending: false }));
+      return check(await sb.from('mj_fichiers').select('*').eq('gn_id', G()).order('created_at', { ascending: false }));
     },
     async uploadMjFichier({ categorie, titre, description, auteur, file }) {
-      const chemin = `${nomDeFichierSur(categorie)}/${Date.now()}-${nomDeFichierSur(file.name)}`;
+      const chemin = `${G()}/${nomDeFichierSur(categorie)}/${Date.now()}-${nomDeFichierSur(file.name)}`;
       check(await sb.storage.from('mj').upload(chemin, file));
-      check(await sb.from('mj_fichiers').insert({ categorie, titre, description, auteur, nom: file.name, chemin }));
+      check(await sb.from('mj_fichiers').insert({ gn_id: G(), categorie, titre, description, auteur, nom: file.name, chemin }));
     },
     async deleteMjFichier(item) {
       check(await sb.storage.from('mj').remove([item.chemin]));
@@ -270,18 +340,18 @@ export async function create(url, key) {
 
     // ----- Tâches des joueurs -----
     async listTaches() {
-      return check(await sb.from('taches').select('*').order('ordre').order('created_at'));
+      return check(await sb.from('taches').select('*').eq('gn_id', G()).order('ordre').order('created_at'));
     },
     async saveTache(d) {
       const { id, ...champs } = d;
       if (id) check(await sb.from('taches').update(champs).eq('id', id));
-      else check(await sb.from('taches').insert(champs));
+      else check(await sb.from('taches').insert({ ...champs, gn_id: G() }));
     },
     async deleteTache(id) {
       check(await sb.from('taches').delete().eq('id', id));
     },
     async listTachesFaites() {
-      return check(await sb.from('taches_faites').select('*'));
+      return check(await sb.from('taches_faites').select('*').eq('gn_id', G()));
     },
     async cocherTache(tacheId, joueurId, oui) {
       if (oui) check(await sb.from('taches_faites').upsert({ tache_id: tacheId, joueur_id: joueurId }, { onConflict: 'tache_id,joueur_id' }));
@@ -290,7 +360,9 @@ export async function create(url, key) {
 
     // ----- Équipe orga -----
     async listEquipe() {
-      const membres = check(await sb.from('equipe').select('*').order('ordre').order('nom'));
+      const ev = await this.getEvent();
+      if (!ev.id) return [];
+      const membres = check(await sb.from('equipe').select('*').eq('gn_id', ev.id).order('ordre').order('nom'));
       return membres.map((m) => ({
         ...m, photo_url: m.photo_chemin ? sb.storage.from('documents').getPublicUrl(m.photo_chemin).data.publicUrl : null,
       }));
@@ -298,11 +370,11 @@ export async function create(url, key) {
     async saveEquipe(d, photo) {
       const { id, photo_url, ...champs } = d;
       if (photo) {
-        champs.photo_chemin = `equipe/${Date.now()}-${nomDeFichierSur(photo.name)}`;
+        champs.photo_chemin = `${G()}/equipe/${Date.now()}-${nomDeFichierSur(photo.name)}`;
         check(await sb.storage.from('documents').upload(champs.photo_chemin, photo));
       }
       if (id) check(await sb.from('equipe').update(champs).eq('id', id));
-      else check(await sb.from('equipe').insert(champs));
+      else check(await sb.from('equipe').insert({ ...champs, gn_id: G() }));
     },
     async deleteEquipe(item) {
       if (item.photo_chemin) await sb.storage.from('documents').remove([item.photo_chemin]);
@@ -311,12 +383,14 @@ export async function create(url, key) {
 
     // ----- Documents publics -----
     async listDocuments() {
-      return check(await sb.from('documents').select('*').order('created_at', { ascending: false }));
+      const ev = await this.getEvent();
+      if (!ev.id) return [];
+      return check(await sb.from('documents').select('*').eq('gn_id', ev.id).order('created_at', { ascending: false }));
     },
     async uploadDocument({ titre, description, file }) {
-      const chemin = `${Date.now()}-${nomDeFichierSur(file.name)}`;
+      const chemin = `${G()}/${Date.now()}-${nomDeFichierSur(file.name)}`;
       check(await sb.storage.from('documents').upload(chemin, file));
-      check(await sb.from('documents').insert({ titre, description, nom: file.name, chemin }));
+      check(await sb.from('documents').insert({ gn_id: G(), titre, description, nom: file.name, chemin }));
     },
     async deleteDocument(item) {
       check(await sb.storage.from('documents').remove([item.chemin]));

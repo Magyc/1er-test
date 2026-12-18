@@ -1,12 +1,13 @@
 // Page publique : présentation de l'équipe orga.
-import { getApi } from './api.js?v=9';
-import { bandeauDemo, carteMembreHtml, toast, niveauRole } from './ui.js?v=9';
+import { getApi } from './api.js?v=10';
+import { bandeauDemo, carteMembreHtml, toast, niveauRole, gnDeLAdresse } from './ui.js?v=10';
 
 const api = await getApi();
 bandeauDemo(api);
 
 try {
-  const [ev, equipe, session] = await Promise.all([api.getEvent(), api.listEquipe(), api.getSession()]);
+  const ev = await gnDeLAdresse(api);
+  const [equipe, session] = await Promise.all([api.listEquipe(), api.getSession()]);
   if (ev.nom) {
     document.getElementById('marque').textContent = ev.nom;
     document.title = `L'équipe · ${ev.nom}`;

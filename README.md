@@ -1,6 +1,16 @@
-# Site du GN Chronophages
+# La Forge à GN
 
-Site web du GN : présentation publique, espace joueurs et espace MJ.
+Outil de gestion de GN : présentation publique, espace joueurs et espace MJ, pour **plusieurs GN à la fois**. Chronophages est le premier GN de la plateforme.
+
+## Plusieurs GN (La Forge à GN)
+
+- Chaque GN a ses propres réglages (dates, lieu, textes, budget de points), archétypes, compétences, tâches, annonces, documents, espace MJ et page équipe. Rien ne passe d'un GN à l'autre : c'est la base de données qui le garantit.
+- Chaque personne a **un seul compte** : un profil général (nom, contacts, infos personnelles, photo) et, dans chaque GN où elle participe, son rôle, sa fiche de perso, ses BG, ses tâches et la validation de son inscription.
+- Les rôles **joueur, MJ et MJ+ sont donnés GN par GN** : on peut être MJ+ sur un jeu et joueur sur un autre.
+- Le **super admin** (global) gère tous les comptes, nomme l'équipe orga de chaque GN et a les droits MJ+ partout.
+- Après connexion, si l'on participe à plusieurs GN, on choisit son jeu ; le bouton « Changer de jeu » permet aussi de s'inscrire à un autre GN publié.
+- Page publique d'un GN : `index.html?g=<adresse du GN>` (par exemple `?g=chronophages`).
+- Un GN est en **brouillon** (visible de son équipe seulement), **publié** (page publique et inscriptions ouvertes) ou **archivé**.
 
 ## Ce que fait le site
 
@@ -22,7 +32,7 @@ Site web du GN : présentation publique, espace joueurs et espace MJ.
 
 **Quatre rôles** :
 
-| | MJ | MJ+ | Admin |
+| | MJ | MJ+ | Super admin |
 |---|:-:|:-:|:-:|
 | Voir les joueurs | ses joueurs | tous | tous |
 | Fiche perso, fiche secrète, archétype, compétences (dans le budget) | ses joueurs | tous | tous |
@@ -35,7 +45,7 @@ Site web du GN : présentation publique, espace joueurs et espace MJ.
 | Supprimer des documents et des BG | — | ✔ | ✔ |
 | Publier des annonces, modifier la date et le lieu | — | ✔ | ✔ |
 | Créer archétypes et compétences, régler coûts et points | — | ✔ | ✔ |
-| Page Administration : gérer les comptes | — | — | ✔ |
+| Page Administration : gérer les comptes et les rôles dans chaque GN | — | — | ✔ |
 
 **MJ référents et double validation** : chaque joueur est suivi par un ou plusieurs MJ référents (attribués par les MJ+) ; le joueur voit qui ils sont. Les fiches de personnage et les BG passent par une double validation : MJ référent puis MJ+. Dès la première validation, la fiche est verrouillée pour le joueur ; un BG n'est visible par le joueur qu'une fois doublement validé. Les inscriptions (infos personnelles) sont validées par un MJ+ et repassent en attente si le joueur les modifie.
 
@@ -55,7 +65,7 @@ Ces règles sont appliquées par la base de données elle-même (Supabase), pas 
 
 ## Essayer tout de suite : le mode démo
 
-Tant que `js/config.js` est vide, le site tourne en **mode démo** : des données fictives sont enregistrées dans votre navigateur uniquement. Sur la page de connexion, des boutons permettent de se connecter en un clic comme admin, MJ+, MJ ou joueur (mot de passe : `demo`). La démo contient aussi 50 joueurs fictifs (profils plus ou moins complets, fiches à différents stades, BG, dépassements de points…) pour tester le site avec du monde.
+Tant que `js/config.js` est vide, le site tourne en **mode démo** : des données fictives sont enregistrées dans votre navigateur uniquement. Sur la page de connexion, des boutons permettent de se connecter en un clic comme super admin, MJ+, MJ ou joueur (mot de passe : `demo`). La démo contient deux GN publiés (Chronophages et Les Brumes d'Arvel) et un brouillon (Chronophages II) ; Léa Dumas est MJ sur Chronophages et MJ+ sur les Brumes, Alice Martin joue aux deux. Chronophages contient aussi 50 joueurs fictifs (profils plus ou moins complets, fiches à différents stades, BG, dépassements de points…) pour tester le site avec du monde.
 
 Pour l'ouvrir sur votre ordinateur, dans le dossier du site :
 
@@ -75,10 +85,10 @@ puis ouvrez http://localhost:8000 (ouvrir directement le fichier `index.html` ne
 4. Dans **Authentication > URL Configuration**, mettez l'adresse de votre site dans **Site URL** (par exemple `https://magyc.github.io/1er-test/`) et ajoutez-la aussi dans **Redirect URLs**.
 5. Inscrivez-vous sur le site, puis dans **SQL Editor** lancez (avec votre email) :
    ```sql
-   update public.profiles set role = 'admin'
+   update public.profiles set super_admin = true
    where id = (select id from auth.users where email = 'votre@email.fr');
    ```
-   Vous êtes administrateur. Ensuite, vous nommez les MJ et MJ+ directement depuis le site (menu Administration).
+   Vous êtes super admin. Le GN Chronophages est déjà créé ; vous nommez ses MJ et MJ+ directement depuis le site (menu Administration).
 
 La clé « anon public » peut être publiée sans danger : la sécurité est assurée par les règles de la base (un joueur ne voit que ses propres données, ne peut ni se nommer MJ ni valider son perso, et ne voit jamais la fiche secrète ni l'espace MJ ; un MJ classique ne voit pas les infos personnelles).
 

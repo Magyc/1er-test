@@ -1,7 +1,8 @@
 // MODE DÉMO : fausses données enregistrées dans le navigateur (localStorage).
 // Sert à essayer le site sans rien configurer. Rien n'est envoyé sur Internet.
 
-const CLE_DB = 'gn-demo-db-v7';
+const CLE_DB = 'forge-demo-db-v1';
+const CLE_GN = 'forge-gn';
 const CLE_SESSION = 'gn-demo-session';
 const TAILLE_MAX = 1.5 * 1024 * 1024; // le navigateur a peu de place en démo
 
@@ -148,6 +149,88 @@ function cinquanteJoueurs(comps, orgas, mjplus) {
   return out;
 }
 
+// Identifiants des GN de démo
+const CHRONO = 'gn-chrono';
+const BRUMES = 'gn-brumes';
+const OPUS2 = 'gn-opus2';
+const TABLES_GN = ['annonces', 'archetypes', 'competences', 'personnages', 'bg_fichiers', 'mj_fichiers', 'taches', 'taches_faites', 'equipe', 'referents', 'secrets_mj', 'documents'];
+
+// Passe les données « un seul GN » au format multi-GN :
+// rôle et validation d'inscription vont dans participations, chaque donnée reçoit son gn_id.
+function versMultiGn(db) {
+  db.participations = [];
+  db.profiles.forEach((p) => {
+    if (p.role === 'admin') p.super_admin = true;
+    else {
+      db.participations.push({
+        gn_id: CHRONO, user_id: p.id, role: p.role, created_at: p.created_at,
+        inscription_valide_le: p.inscription_valide_le || null, inscription_valide_par: p.inscription_valide_par || null,
+      });
+    }
+    delete p.role; delete p.inscription_valide_le; delete p.inscription_valide_par;
+  });
+  TABLES_GN.forEach((t) => (db[t] || []).forEach((x) => { x.gn_id ||= CHRONO; }));
+  db.gns = [{ ...db.evenement, id: CHRONO, slug: 'chronophages', statut: 'publie' }];
+  delete db.evenement;
+}
+
+// Deuxième GN fictif (publié) et un troisième en brouillon, pour essayer le multi-GN
+function autresGn(db) {
+  const c = (nom, cout, archetype_id, description, effet, prerequis) => ({
+    id: 'brumes-' + cid(nom), gn_id: BRUMES, nom, cout, archetype_id, description, effet, prerequis_id: prerequis ? 'brumes-' + cid(prerequis) : null,
+  });
+  db.gns.push(
+    {
+      id: BRUMES, slug: 'brumes-arvel', statut: 'publie', nom: 'Les Brumes d\'Arvel', sous_titre: 'GN médiéval-fantastique',
+      date_debut: dansNJours(200), date_fin: dansNJours(202), lieu: 'Forêt de Brocéliande', points_competences: 8,
+      presentation: 'Le royaume d\'Arvel s\'endort sous une brume qui efface les souvenirs. Chevaliers et herboristes partent à la recherche de sa source.\n\n(GN fictif du mode démo, pour essayer La Forge à GN avec plusieurs jeux.)',
+      infos_pratiques: 'Camp médiéval, tentes fournies.',
+    },
+    {
+      id: OPUS2, slug: 'chronophages-2', statut: 'brouillon', nom: 'Chronophages II', sous_titre: 'Projet en préparation',
+      points_competences: 10, presentation: 'Brouillon : visible seulement du super admin et de l\'équipe de ce GN.',
+    },
+  );
+  db.archetypes.push(
+    { id: 'brumes-chevalier', gn_id: BRUMES, nom: 'Chevalier', description: 'Protège le royaume, l\'épée à la main.' },
+    { id: 'brumes-herboriste', gn_id: BRUMES, nom: 'Herboriste', description: 'Connaît les plantes qui chassent la brume.' },
+  );
+  db.competences.push(
+    c('Escrime', 2, null, 'Manie l\'épée.', 'Peut utiliser les armes à une main.'),
+    c('Armure lourde', 3, 'brumes-chevalier', 'Porte la plate.', '+2 points de vie.', 'Escrime'),
+    c('Cueillette', 1, null, 'Reconnaît les plantes.', 'Peut ramasser les cartes plante.'),
+    c('Potion de clarté', 3, 'brumes-herboriste', 'Dissipe la brume un instant.', 'Une fois par jour, rend un souvenir à un personnage.', 'Cueillette'),
+    c('Pistage', 2, null, 'Suit une piste dans la brume.', 'Peut suivre les rubans de piste.'),
+  );
+  const alice = 'demo-alice', dorian = 'demo-dorian';
+  db.users.push({ id: dorian, email: 'dorian@demo.fr', password: 'demo' });
+  db.profiles.push({ id: dorian, email: 'dorian@demo.fr', prenom: 'Dorian', nom: 'Vasseur', telephone: '06 44 55 66 77', urgence_nom: 'Iris Vasseur (sœur)', urgence_telephone: '06 11 22 33 00', date_naissance: '1990-02-02', regime: 'Aucun', created_at: maintenant() });
+  const part = (user_id, role, valide) => ({ gn_id: BRUMES, user_id, role, created_at: maintenant(), inscription_valide_le: valide ? maintenant() : null, inscription_valide_par: valide ? 'demo-mj' : null });
+  db.participations.push(
+    part('demo-mj', 'mjplus'), part('demo-mj2', 'mj'),
+    part(alice, 'joueur', true), part(dorian, 'joueur'),
+    part('demo-j01', 'joueur', true), part('demo-j02', 'joueur'), part('demo-j03', 'joueur', true), part('demo-j04', 'joueur'),
+    { gn_id: OPUS2, user_id: 'demo-mjplus', role: 'mjplus', created_at: maintenant() },
+  );
+  db.referents.push(
+    { gn_id: BRUMES, joueur_id: alice, mj_id: 'demo-mj2' }, { gn_id: BRUMES, joueur_id: dorian, mj_id: 'demo-mj2' },
+    { gn_id: BRUMES, joueur_id: 'demo-j01', mj_id: 'demo-mj' }, { gn_id: BRUMES, joueur_id: 'demo-j02', mj_id: 'demo-mj2' },
+  );
+  db.personnages.push(
+    { id: 'perso-brumes-alice', gn_id: BRUMES, joueur_id: alice, nom: 'Dame Ysolde', archetype_id: 'brumes-herboriste', concept: 'Herboriste qui a perdu la mémoire de son village.', ancre: '', description: '', competences: ['brumes-' + cid('Cueillette'), 'brumes-' + cid('Potion de clarté')], statut: 'soumis', updated_at: maintenant() },
+    { id: 'perso-brumes-j01', gn_id: BRUMES, joueur_id: 'demo-j01', nom: 'Sire Aldric', archetype_id: 'brumes-chevalier', concept: 'Chevalier sans blason.', ancre: '', description: '', competences: ['brumes-' + cid('Escrime'), 'brumes-' + cid('Armure lourde')], statut: 'valide', valide_referent_le: maintenant(), valide_referent_par: 'demo-mj', valide_mjplus_le: maintenant(), valide_mjplus_par: 'demo-mj', updated_at: maintenant() },
+  );
+  db.annonces.push({ id: 'ann-brumes', gn_id: BRUMES, titre: 'Bienvenue en Arvel', contenu: 'Les fiches sont à rendre avant la fin du mois prochain.', created_at: maintenant() });
+  db.taches.push(
+    { id: 'brumes-t1', gn_id: BRUMES, ordre: 1, titre: 'Compléter mon profil', verification: 'profil_complet', description: '', echeance: dansNJours(30) },
+    { id: 'brumes-t2', gn_id: BRUMES, ordre: 2, titre: 'Envoyer ma fiche', verification: 'fiche_envoyee', description: '', echeance: dansNJours(60) },
+    { id: 'brumes-t3', gn_id: BRUMES, ordre: 3, titre: 'Préparer mon costume', verification: 'manuelle', description: 'Tons bruns et verts.', echeance: dansNJours(190) },
+  );
+  db.documents.push({ id: 'doc-brumes', gn_id: BRUMES, titre: 'Règles des Brumes', description: 'Système de combat et de magie.', nom: 'regles-brumes.txt', created_at: maintenant(), url: fichierTexte('Règles des Brumes d\'Arvel\n\n(Fichier d\'exemple du mode démo.)') });
+  db.equipe.push({ id: 'eq-brumes', gn_id: BRUMES, ordre: 1, nom: 'Léa Dumas', role_orga: 'Coordination', bio: 'MJ+ des Brumes d\'Arvel.', photo_url: null });
+  db.secrets_mj.push({ gn_id: BRUMES, joueur_id: alice, annees_vie: null, traits_secrets: 'Est la fille de la reine des brumes.', notes: '' });
+}
+
 function donneesDeDepart() {
   const db = donneesDeBase();
   const orgas = ['demo-mj', 'demo-mjplus', 'demo-mj2', 'demo-mj3'];
@@ -158,6 +241,8 @@ function donneesDeDepart() {
   );
   const gen = cinquanteJoueurs(db.competences, orgas, 'demo-mjplus');
   Object.entries(gen).forEach(([k, v]) => { db[k] = (db[k] || []).concat(v); });
+  versMultiGn(db);
+  autresGn(db);
   return db;
 }
 
@@ -306,12 +391,33 @@ function lireFichier(file) {
 const copie = (x) => (x == null ? x : JSON.parse(JSON.stringify(x)));
 
 export function create() {
-  const moi = () => {
+  // GN courant : choisi après la connexion, gardé dans le navigateur
+  let gn = localStorage.getItem(CLE_GN);
+  const G = () => {
+    if (!gn) throw new Error('Aucun GN choisi.');
+    return gn;
+  };
+  const duGn = (x) => x.gn_id === gn;
+  const moiBrut = () => {
     const uid = localStorage.getItem(CLE_SESSION);
     return uid ? lireDb().profiles.find((p) => p.id === uid) : null;
   };
+  const participation = (db, uid, g = gn) => (db.participations || []).find((x) => x.gn_id === g && x.user_id === uid);
+  // Rôle de quelqu'un dans le GN courant (« admin » pour le super admin, null s'il n'y participe pas)
+  const roleDe = (db, p, g = gn) => (p.super_admin ? 'admin' : participation(db, p.id, g)?.role || null);
+  const avecGn = (db, p) => {
+    const part = participation(db, p.id);
+    return { ...p, role: roleDe(db, p), inscription_valide_le: part?.inscription_valide_le || null, inscription_valide_par: part?.inscription_valide_par || null };
+  };
+  const moi = () => {
+    const p = moiBrut();
+    return p ? avecGn(lireDb(), p) : null;
+  };
   const NIVEAU = { joueur: 0, mj: 1, mjplus: 2, admin: 3 };
   const niveau = () => NIVEAU[moi()?.role] ?? -1;
+  const exigerMembre = () => {
+    if (niveau() < 0) throw new Error('Vous ne participez pas à ce GN.');
+  };
   const exigerMj = () => {
     if (niveau() < 1) throw new Error('Réservé aux MJ.');
   };
@@ -319,13 +425,15 @@ export function create() {
     if (niveau() < 2) throw new Error('Réservé aux MJ+.');
   };
   const exigerAdmin = () => {
-    if (niveau() < 3) throw new Error('Réservé aux administrateurs.');
+    if (niveau() < 3) throw new Error('Réservé au super admin.');
   };
-  const estReferent = (jid) => (lireDb().referents || []).some((r) => r.joueur_id === jid && r.mj_id === moi()?.id);
-  // Comme dans la vraie base : un MJ ne gère que les joueurs dont il est référent, un MJ+ gère tout le monde
+  const participe = (uid) => !!participation(lireDb(), uid);
+  const estReferent = (jid) => (lireDb().referents || []).some((r) => duGn(r) && r.joueur_id === jid && r.mj_id === moi()?.id);
+  // Comme dans la vraie base : un MJ ne gère que les joueurs dont il est référent, un MJ+ gère tout le GN
   const peutGerer = (jid) => niveau() >= 2 || (niveau() >= 1 && estReferent(jid));
   const exigerGerer = (jid) => {
     if (!peutGerer(jid)) throw new Error('Vous n\'êtes pas MJ référent de ce joueur.');
+    if (!participe(jid)) throw new Error('Cette personne ne participe pas à ce GN.');
   };
   const appliquerValidation = (obj, type, oui) => {
     if (type === 'referent') {
@@ -337,16 +445,28 @@ export function create() {
     obj[`valide_${type}_le`] = oui ? maintenant() : null;
     obj[`valide_${type}_par`] = oui ? moi().id : null;
   };
-  const bgVisible = (b) => peutGerer(b.joueur_id) || (b.joueur_id === moi()?.id && b.valide_referent_le && b.valide_mjplus_le);
+  const bgVisible = (b) => duGn(b) && (peutGerer(b.joueur_id) || (b.joueur_id === moi()?.id && b.valide_referent_le && b.valide_mjplus_le));
   const PERSONNEL = ['email', 'date_naissance', 'telephone', 'discord', 'urgence_nom', 'urgence_telephone', 'regime', 'sante', 'remarques', 'inscription_valide_le', 'inscription_valide_par'];
-  // Comme dans la vraie base : un MJ classique ne voit pas les infos personnelles des autres
+  // Comme dans la vraie base : seuls la personne et les MJ+ du GN voient les infos personnelles
   const filtrer = (p) => {
     if (!p) return p;
     const visible = p.id === moi()?.id || niveau() >= 2;
     const r = { ...p, infos_visibles: visible };
+    delete r.super_admin;
     if (!visible) PERSONNEL.forEach((k) => delete r[k]);
     return r;
   };
+  // Un GN publié est visible de tous ; un brouillon ou une archive, de ses seuls membres
+  const gnVisible = (db, g) => {
+    const p = moiBrut();
+    return g.statut === 'publie' || p?.super_admin || (p && participation(db, p.id, g.id));
+  };
+  const gnPublic = () => {
+    const db = lireDb();
+    const courant = db.gns.find((g) => g.id === gn && gnVisible(db, g));
+    return courant || db.gns.filter((g) => g.statut === 'publie').sort((a, b) => (a.date_debut || '').localeCompare(b.date_debut || ''))[0] || null;
+  };
+  const liste = (table) => (lireDb()[table] || []).filter(duGn);
 
   return {
     mode: 'demo',
@@ -354,11 +474,17 @@ export function create() {
     resetDemo() {
       localStorage.removeItem(CLE_DB);
       localStorage.removeItem(CLE_SESSION);
+      localStorage.removeItem(CLE_GN);
     },
     comptesDemo() {
       // les 50 joueurs générés ne sont pas proposés en un clic (connexion possible avec leur email)
-      return lireDb().profiles.filter((p) => !p.id.startsWith('demo-j')).map((p) => ({ email: p.email, role: p.role, nom: `${p.prenom || ''} ${p.nom || ''}`.trim() }))
-        .sort((a, b) => (NIVEAU[b.role] - NIVEAU[a.role]));
+      const db = lireDb();
+      const rang = (p) => (p.super_admin ? 9 : Math.max(...db.participations.filter((x) => x.user_id === p.id).map((x) => NIVEAU[x.role]), -1));
+      return db.profiles.filter((p) => !p.id.startsWith('demo-j')).map((p) => {
+        const roles = db.participations.filter((x) => x.user_id === p.id)
+          .map((x) => `${{ joueur: 'joueur', mj: 'MJ', mjplus: 'MJ+' }[x.role]} ${db.gns.find((g) => g.id === x.gn_id)?.nom || ''}`);
+        return { email: p.email, rang: rang(p), nom: `${p.prenom || ''} ${p.nom || ''}`.trim(), description: p.super_admin ? 'Super admin' : roles.join(' · ') };
+      }).sort((a, b) => b.rang - a.rang);
     },
 
     // ----- Comptes -----
@@ -381,65 +507,108 @@ export function create() {
       if (password.length < 6) throw new Error('Le mot de passe doit faire au moins 6 caractères.');
       const uid = id();
       db.users.push({ id: uid, email, password });
-      db.profiles.push({ id: uid, email, role: 'joueur', created_at: maintenant() });
+      db.profiles.push({ id: uid, email, created_at: maintenant() });
       ecrireDb(db);
       localStorage.setItem(CLE_SESSION, uid);
       return { needsConfirmation: false };
     },
     async resetPassword(email) {
-      if (niveau() >= 3) return; // en démo, on fait comme si l'email était parti
+      if (moiBrut()?.super_admin) return; // en démo, on fait comme si l'email était parti
       void email;
       throw new Error('En mode démo, aucun email n\'est envoyé. Les comptes démo utilisent le mot de passe « demo ».');
     },
     async updatePassword() {},
     async signOut() {
       localStorage.removeItem(CLE_SESSION);
+      this.choisirGn(null);
     },
 
-    // ----- Événement -----
+    // ----- GN -----
+    gnId() {
+      return gn;
+    },
+    choisirGn(gid) {
+      gn = gid || null;
+      if (gn) localStorage.setItem(CLE_GN, gn);
+      else localStorage.removeItem(CLE_GN);
+    },
+    async listGns() {
+      const db = lireDb();
+      const p = moiBrut();
+      return copie(db.gns.filter((g) => gnVisible(db, g)))
+        .map((g) => ({ ...g, mon_role: p ? roleDe(db, p, g.id) : null, inscrit: !!(p && participation(db, p.id, g.id)) }))
+        .sort((a, b) => (a.date_debut || '9').localeCompare(b.date_debut || '9'));
+    },
+    async trouverGn(slug) {
+      const db = lireDb();
+      return copie(db.gns.find((g) => g.slug === slug && gnVisible(db, g)) || null);
+    },
+    async rejoindreGn(gid) {
+      const db = lireDb();
+      const p = moiBrut();
+      if (!p) throw new Error('Connectez-vous d\'abord.');
+      const g = db.gns.find((x) => x.id === gid);
+      if (!g || g.statut !== 'publie') throw new Error('Ce GN n\'est pas ouvert aux inscriptions.');
+      if (!participation(db, p.id, gid)) db.participations.push({ gn_id: gid, user_id: p.id, role: 'joueur', created_at: maintenant() });
+      ecrireDb(db);
+    },
+    // GN courant ; sur les pages publiques sans GN choisi : le premier GN publié
     async getEvent() {
-      return copie(lireDb().evenement);
+      return copie(gnPublic() || {});
     },
     async saveEvent(d) {
       exigerMjPlus();
       const db = lireDb();
-      db.evenement = { ...db.evenement, ...d };
+      const g = db.gns.find((x) => x.id === G());
+      const { statut, slug, id: _i, ...champs } = d;
+      if ((statut && statut !== g.statut) || (slug && slug !== g.slug)) exigerAdmin();
+      Object.assign(g, champs, statut ? { statut } : {}, slug ? { slug } : {});
       ecrireDb(db);
     },
 
     // ----- Annonces -----
     async listAnnonces() {
-      return copie(lireDb().annonces).sort((a, b) => b.created_at.localeCompare(a.created_at));
+      exigerMembre();
+      return copie(liste('annonces')).sort((a, b) => b.created_at.localeCompare(a.created_at));
     },
     async createAnnonce(d) {
       exigerMjPlus();
       const db = lireDb();
-      db.annonces.push({ id: id(), created_at: maintenant(), ...d });
+      db.annonces.push({ id: id(), gn_id: G(), created_at: maintenant(), ...d });
       ecrireDb(db);
     },
     async deleteAnnonce(aid) {
       exigerMjPlus();
       const db = lireDb();
-      db.annonces = db.annonces.filter((a) => a.id !== aid);
+      db.annonces = db.annonces.filter((a) => !(a.id === aid && duGn(a)));
       ecrireDb(db);
     },
 
     // ----- Profils -----
+    // Les participants du GN courant que l'on a le droit de voir
     async listProfiles() {
       exigerMj();
-      return copie(lireDb().profiles).filter((p) => p.role !== 'joueur' || peutGerer(p.id)).map(filtrer);
+      const db = lireDb();
+      return db.profiles.filter((p) => participation(db, p.id))
+        .map((p) => ({ ...avecGn(db, { ...p, super_admin: false }) }))
+        .filter((p) => p.role !== 'joueur' || peutGerer(p.id))
+        .map((p) => filtrer(copie(p)));
     },
     async getProfile(pid) {
-      const p = lireDb().profiles.find((x) => x.id === pid);
-      if (!p || (pid !== moi()?.id && p.role === 'joueur' && !peutGerer(pid))) return null;
+      const db = lireDb();
+      const brut = db.profiles.find((x) => x.id === pid);
+      if (!brut) return null;
+      const p = avecGn(db, { ...brut, super_admin: false });
+      if (pid !== moi()?.id && !(p.role && p.role !== 'joueur') && !(p.role === 'joueur' && peutGerer(pid))) return null;
       return filtrer(copie(p));
     },
     async validerInscription(joueurId, oui) {
       exigerMjPlus();
       const db = lireDb();
-      const p = db.profiles.find((x) => x.id === joueurId);
-      p.inscription_valide_le = oui ? maintenant() : null;
-      p.inscription_valide_par = oui ? moi().id : null;
+      const part = participation(db, joueurId);
+      if (!part) throw new Error('Cette personne ne participe pas à ce GN.');
+      part.inscription_valide_le = oui ? maintenant() : null;
+      part.inscription_valide_par = oui ? moi().id : null;
       ecrireDb(db);
     },
     // ----- Photo de profil -----
@@ -466,59 +635,93 @@ export function create() {
       return r;
     },
     async listReferents() {
-      const db = lireDb();
-      return copie((db.referents || []).filter((r) => r.joueur_id === moi()?.id || r.mj_id === moi()?.id || niveau() >= 2));
+      return copie(liste('referents').filter((r) => r.joueur_id === moi()?.id || r.mj_id === moi()?.id || niveau() >= 2));
     },
     async setReferents(joueurId, mjIds) {
       exigerMjPlus();
       const db = lireDb();
-      db.referents = (db.referents || []).filter((r) => r.joueur_id !== joueurId)
-        .concat(mjIds.map((m) => ({ joueur_id: joueurId, mj_id: m })));
+      if (!participation(db, joueurId)) throw new Error('Cette personne ne participe pas à ce GN.');
+      if (mjIds.some((m) => !['mj', 'mjplus'].includes(participation(db, m)?.role))) throw new Error('Un MJ référent doit faire partie de l\'équipe de ce GN.');
+      db.referents = (db.referents || []).filter((r) => !(duGn(r) && r.joueur_id === joueurId))
+        .concat(mjIds.map((m) => ({ gn_id: G(), joueur_id: joueurId, mj_id: m })));
       ecrireDb(db);
     },
+    // L'équipe orga (MJ et MJ+) du GN courant
     async listOrganisateurs() {
-      return lireDb().profiles.filter((p) => p.role !== 'joueur').map(({ id: pid, prenom, nom, role }) => ({ id: pid, prenom, nom, role }));
+      const db = lireDb();
+      return db.participations.filter((x) => duGn(x) && x.role !== 'joueur').map((x) => {
+        const p = db.profiles.find((y) => y.id === x.user_id) || {};
+        return { id: p.id, prenom: p.prenom, nom: p.nom, role: x.role };
+      }).sort((a, b) => (a.prenom || '').localeCompare(b.prenom || ''));
     },
+
+    // ----- Super admin -----
     async listComptes() {
       exigerAdmin();
       const db = lireDb();
       return db.profiles.map((p) => {
         const u = db.users.find((x) => x.id === p.id) || {};
         return {
-          id: p.id, email: p.email, role: p.role, prenom: p.prenom, nom: p.nom, created_at: p.created_at,
+          id: p.id, email: p.email, prenom: p.prenom, nom: p.nom, super_admin: !!p.super_admin,
+          role: participation(db, p.id)?.role || null, created_at: p.created_at,
           last_sign_in_at: u.last_sign_in_at || null, email_confirmed_at: p.created_at,
         };
       }).sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
+    },
+    // role : 'joueur', 'mj', 'mjplus', ou null pour retirer la personne du GN courant
+    async setRoleGn(userId, role) {
+      exigerAdmin();
+      const db = lireDb();
+      const part = participation(db, userId);
+      if (!role) db.participations = db.participations.filter((x) => x !== part);
+      else if (part) part.role = role;
+      else db.participations.push({ gn_id: G(), user_id: userId, role, created_at: maintenant() });
+      ecrireDb(db);
+    },
+    async setSuperAdmin(userId, oui) {
+      exigerAdmin();
+      if (userId === moi().id) throw new Error('Vous ne pouvez pas changer votre propre statut de super admin.');
+      const db = lireDb();
+      db.profiles.find((p) => p.id === userId).super_admin = !!oui;
+      ecrireDb(db);
     },
     async saveProfile(pid, d) {
       const db = lireDb();
       const p = db.profiles.find((x) => x.id === pid);
       if (!p) throw new Error('Profil introuvable.');
       if (pid !== moi()?.id && niveau() < 2) throw new Error('Réservé aux MJ+.');
-      if ('role' in d && d.role !== p.role) {
-        if (niveau() < 3) throw new Error('Seul un administrateur peut changer un rôle.');
-        if (pid === moi().id) throw new Error('Vous ne pouvez pas changer votre propre rôle.');
+      const champs = { ...d };
+      ['role', 'super_admin', 'inscription_valide_le', 'inscription_valide_par', 'email'].forEach((k) => delete champs[k]);
+      const modifiePerso = PERSONNEL.some((k) => k in champs && champs[k] !== p[k]);
+      Object.assign(p, champs);
+      // si la personne modifie elle-même ses infos, ses inscriptions repassent à valider dans tous ses GN
+      if (pid === moi()?.id && !p.super_admin && modifiePerso) {
+        db.participations.forEach((x) => {
+          if (x.user_id === pid && NIVEAU[roleDe(db, p, x.gn_id)] < 2) { x.inscription_valide_le = null; x.inscription_valide_par = null; }
+        });
       }
-      const modifiePerso = PERSONNEL.some((k) => k in d && d[k] !== p[k]);
-      Object.assign(p, d, { email: p.email });
-      // toute modification par quelqu'un d'autre qu'un MJ+ remet l'inscription en attente
-      if (niveau() < 2 && modifiePerso) { p.inscription_valide_le = null; p.inscription_valide_par = null; }
       ecrireDb(db);
     },
 
     // ----- Personnages -----
     async getPersonnage(joueurId) {
       if (joueurId !== moi()?.id && !peutGerer(joueurId)) return null;
-      return copie(lireDb().personnages.find((p) => p.joueur_id === joueurId) || null);
+      return copie(liste('personnages').find((p) => p.joueur_id === joueurId) || null);
     },
     async savePersonnage(joueurId, d) {
       const db = lireDb();
       const estMj = niveau() >= 1;
       if (!estMj && joueurId !== moi()?.id) throw new Error('Accès refusé.');
+      if (!participe(joueurId)) throw new Error('Cette personne ne participe pas à ce GN.');
       if (estMj) exigerGerer(joueurId);
-      let p = db.personnages.find((x) => x.joueur_id === joueurId);
-      ['valide_referent_le', 'valide_referent_par', 'valide_mjplus_le', 'valide_mjplus_par'].forEach((k) => delete d[k]);
+      const comps = db.competences.filter(duGn);
+      const ev = db.gns.find((g) => g.id === G());
+      let p = db.personnages.find((x) => duGn(x) && x.joueur_id === joueurId);
+      d = { ...d };
+      ['valide_referent_le', 'valide_referent_par', 'valide_mjplus_le', 'valide_mjplus_par', 'gn_id', 'joueur_id'].forEach((k) => delete d[k]);
       if (d.statut === 'valide') d.statut = 'soumis'; // « validée » ne s'obtient que par la double validation
+      if (d.archetype_id && !db.archetypes.some((a) => a.id === d.archetype_id && duGn(a))) throw new Error('Archétype d\'un autre GN.');
+      if (d.competences && d.competences.some((cid) => !comps.some((c) => c.id === cid))) throw new Error('Une compétence choisie n\'appartient pas à ce GN.');
       if (!estMj) {
         if (p && (p.statut === 'valide' || p.valide_referent_le || p.valide_mjplus_le)) {
           throw new Error('Votre fiche est en cours de validation ou validée par les MJ : elle ne peut plus être modifiée.');
@@ -526,7 +729,7 @@ export function create() {
         delete d.commentaire_mj;
         delete d.archetype_id;
         const arch = p?.archetype_id || null;
-        const choisies = [...new Set(d.competences || [])].map((cid) => db.competences.find((c) => c.id === cid));
+        const choisies = [...new Set(d.competences || [])].map((cid) => comps.find((c) => c.id === cid));
         if (choisies.some((c) => !c || (c.archetype_id && c.archetype_id !== arch))) {
           throw new Error('Une compétence choisie n\'est pas disponible pour votre archétype.');
         }
@@ -535,15 +738,15 @@ export function create() {
           throw new Error('Une compétence choisie demande une compétence préalable que vous n\'avez pas.');
         }
         const total = choisies.reduce((t, c) => t + c.cout, 0);
-        const budget = db.evenement.points_competences ?? 10;
+        const budget = ev.points_competences ?? 10;
         if (total > budget) throw new Error(`Trop de points dépensés (${total} sur ${budget}).`);
       } else if (niveau() < 2 && d.competences) {
-        const total = d.competences.map((cid) => db.competences.find((c) => c.id === cid)).filter(Boolean).reduce((t, c) => t + c.cout, 0);
-        const budget = db.evenement.points_competences ?? 10;
+        const total = d.competences.map((cid) => comps.find((c) => c.id === cid)).filter(Boolean).reduce((t, c) => t + c.cout, 0);
+        const budget = ev.points_competences ?? 10;
         if (total > budget) throw new Error(`Trop de points dépensés (${total} sur ${budget}). Seul un MJ+ peut dépasser le budget.`);
       }
       if (!p) {
-        p = { id: id(), joueur_id: joueurId, competences: [], statut: 'brouillon' };
+        p = { id: id(), gn_id: G(), joueur_id: joueurId, competences: [], statut: 'brouillon' };
         db.personnages.push(p);
       }
       Object.assign(p, d, { updated_at: maintenant() });
@@ -551,12 +754,12 @@ export function create() {
     },
     async listPersonnages() {
       exigerMj();
-      return copie(lireDb().personnages).filter((p) => peutGerer(p.joueur_id));
+      return copie(liste('personnages')).filter((p) => peutGerer(p.joueur_id));
     },
     // type : 'referent' ou 'mjplus' ; oui = false retire la validation
     async validerPerso(joueurId, type, oui) {
       const db = lireDb();
-      const p = db.personnages.find((x) => x.joueur_id === joueurId);
+      const p = db.personnages.find((x) => duGn(x) && x.joueur_id === joueurId);
       if (!p) throw new Error('Pas de fiche à valider.');
       appliquerValidation(p, type, oui);
       p.statut = p.valide_referent_le && p.valide_mjplus_le ? 'valide' : (p.statut === 'valide' ? 'soumis' : p.statut);
@@ -565,7 +768,7 @@ export function create() {
     async deverrouillerPerso(joueurId) {
       exigerGerer(joueurId);
       const db = lireDb();
-      const p = db.personnages.find((x) => x.joueur_id === joueurId);
+      const p = db.personnages.find((x) => duGn(x) && x.joueur_id === joueurId);
       Object.assign(p, { valide_referent_le: null, valide_referent_par: null, valide_mjplus_le: null, valide_mjplus_par: null, statut: 'soumis' });
       ecrireDb(db);
     },
@@ -580,13 +783,13 @@ export function create() {
       exigerGerer(joueurId);
       const url = await lireFichier(file);
       const db = lireDb();
-      db.bg_fichiers.push({ id: id(), joueur_id: joueurId, nom: file.name, url, created_at: maintenant() });
+      db.bg_fichiers.push({ id: id(), gn_id: G(), joueur_id: joueurId, nom: file.name, url, created_at: maintenant() });
       ecrireDb(db);
     },
     async deleteBg(item) {
       exigerMjPlus();
       const db = lireDb();
-      db.bg_fichiers = db.bg_fichiers.filter((b) => b.id !== item.id);
+      db.bg_fichiers = db.bg_fichiers.filter((b) => !(b.id === item.id && duGn(b)));
       ecrireDb(db);
     },
     async bgUrl(item) {
@@ -595,63 +798,68 @@ export function create() {
     },
     async validerBg(item, type, oui) {
       const db = lireDb();
-      const b = db.bg_fichiers.find((x) => x.id === item.id);
+      const b = db.bg_fichiers.find((x) => x.id === item.id && duGn(x));
+      if (!b) throw new Error('BG introuvable.');
       appliquerValidation(b, type, oui);
       ecrireDb(db);
     },
 
     // ----- Archétypes et compétences -----
     async listArchetypes() {
-      return copie(lireDb().archetypes || []).sort((a, b) => a.nom.localeCompare(b.nom));
+      exigerMembre();
+      return copie(liste('archetypes')).sort((a, b) => a.nom.localeCompare(b.nom));
     },
     async saveArchetype(d) {
       exigerMjPlus();
       const db = lireDb();
-      if (db.archetypes.some((a) => a.nom.toLowerCase() === d.nom.toLowerCase() && a.id !== d.id)) throw new Error('Cet archétype existe déjà.');
-      if (d.id) Object.assign(db.archetypes.find((a) => a.id === d.id), d);
-      else db.archetypes.push({ ...d, id: id() });
+      if (db.archetypes.some((a) => duGn(a) && a.nom.toLowerCase() === d.nom.toLowerCase() && a.id !== d.id)) throw new Error('Cet archétype existe déjà.');
+      if (d.id) Object.assign(db.archetypes.find((a) => a.id === d.id && duGn(a)), d);
+      else db.archetypes.push({ ...d, id: id(), gn_id: G() });
       ecrireDb(db);
     },
     async deleteArchetype(aid) {
       exigerMjPlus();
       const db = lireDb();
-      db.archetypes = db.archetypes.filter((a) => a.id !== aid);
+      db.archetypes = db.archetypes.filter((a) => !(a.id === aid && duGn(a)));
       db.competences.forEach((c) => { if (c.archetype_id === aid) c.archetype_id = null; });
       db.personnages.forEach((p) => { if (p.archetype_id === aid) p.archetype_id = null; });
       ecrireDb(db);
     },
     async listCompetences() {
-      return copie(lireDb().competences || []).sort((a, b) => a.cout - b.cout || a.nom.localeCompare(b.nom));
+      exigerMembre();
+      return copie(liste('competences')).sort((a, b) => a.cout - b.cout || a.nom.localeCompare(b.nom));
     },
     async saveCompetence(d) {
       exigerMjPlus();
       const db = lireDb();
-      if (d.id) Object.assign(db.competences.find((c) => c.id === d.id), d);
-      else db.competences.push({ ...d, id: id() });
+      if (d.archetype_id && !db.archetypes.some((a) => a.id === d.archetype_id && duGn(a))) throw new Error('Archétype d\'un autre GN.');
+      if (d.prerequis_id && !db.competences.some((c) => c.id === d.prerequis_id && duGn(c))) throw new Error('Prérequis d\'un autre GN.');
+      if (d.id) Object.assign(db.competences.find((c) => c.id === d.id && duGn(c)), d);
+      else db.competences.push({ ...d, id: id(), gn_id: G() });
       ecrireDb(db);
     },
     async deleteCompetence(cid) {
       exigerMjPlus();
       const db = lireDb();
-      db.competences = db.competences.filter((c) => c.id !== cid);
+      db.competences = db.competences.filter((c) => !(c.id === cid && duGn(c)));
       ecrireDb(db);
     },
 
     // ----- Fiche secrète MJ -----
     async getSecret(joueurId) {
       if (!peutGerer(joueurId)) return null;
-      return copie((lireDb().secrets_mj || []).find((x) => x.joueur_id === joueurId) || null);
+      return copie(liste('secrets_mj').find((x) => x.joueur_id === joueurId) || null);
     },
     async listSecrets() {
       exigerMj();
-      return copie(lireDb().secrets_mj || []).filter((x) => peutGerer(x.joueur_id));
+      return copie(liste('secrets_mj')).filter((x) => peutGerer(x.joueur_id));
     },
     async saveSecret(joueurId, d) {
       exigerGerer(joueurId);
       const db = lireDb();
       db.secrets_mj ||= [];
-      let x = db.secrets_mj.find((y) => y.joueur_id === joueurId);
-      if (!x) { x = { joueur_id: joueurId }; db.secrets_mj.push(x); }
+      let x = db.secrets_mj.find((y) => duGn(y) && y.joueur_id === joueurId);
+      if (!x) { x = { gn_id: G(), joueur_id: joueurId }; db.secrets_mj.push(x); }
       Object.assign(x, d, { updated_at: maintenant() });
       ecrireDb(db);
     },
@@ -663,9 +871,11 @@ export function create() {
       const garder = (x) => x.joueur_id !== joueurId;
       db.users = db.users.filter((u) => u.id !== joueurId);
       db.profiles = db.profiles.filter((p) => p.id !== joueurId);
+      db.participations = db.participations.filter((x) => x.user_id !== joueurId);
       db.personnages = db.personnages.filter(garder);
       db.bg_fichiers = db.bg_fichiers.filter(garder);
       db.secrets_mj = (db.secrets_mj || []).filter(garder);
+      db.taches_faites = (db.taches_faites || []).filter(garder);
       db.referents = (db.referents || []).filter((r) => r.joueur_id !== joueurId && r.mj_id !== joueurId);
       ecrireDb(db);
     },
@@ -673,58 +883,63 @@ export function create() {
     // ----- Espace privé MJ -----
     async listMjFichiers() {
       exigerMj();
-      return copie(lireDb().mj_fichiers || []).sort((a, b) => b.created_at.localeCompare(a.created_at));
+      return copie(liste('mj_fichiers')).sort((a, b) => b.created_at.localeCompare(a.created_at));
     },
     async uploadMjFichier({ categorie, titre, description, auteur, file }) {
       exigerMj();
       const url = await lireFichier(file);
       const db = lireDb();
-      (db.mj_fichiers ||= []).push({ id: id(), categorie, titre, description, auteur, nom: file.name, url, created_at: maintenant() });
+      (db.mj_fichiers ||= []).push({ id: id(), gn_id: G(), categorie, titre, description, auteur, nom: file.name, url, created_at: maintenant() });
       ecrireDb(db);
     },
     async deleteMjFichier(item) {
       exigerMjPlus();
       const db = lireDb();
-      db.mj_fichiers = db.mj_fichiers.filter((f) => f.id !== item.id);
+      db.mj_fichiers = db.mj_fichiers.filter((f) => !(f.id === item.id && duGn(f)));
       ecrireDb(db);
     },
     async mjFichierUrl(item) {
       exigerMj();
+      if (!duGn(item)) throw new Error('Accès refusé.');
       return item.url;
     },
 
     // ----- Tâches des joueurs -----
     async listTaches() {
-      return copie(lireDb().taches || []).sort((a, b) => a.ordre - b.ordre);
+      exigerMembre();
+      return copie(liste('taches')).sort((a, b) => a.ordre - b.ordre);
     },
     async saveTache(d) {
       exigerMjPlus();
       const db = lireDb();
-      if (d.id) Object.assign(db.taches.find((t) => t.id === d.id), d);
-      else db.taches.push({ ...d, id: id() });
+      if (d.id) Object.assign(db.taches.find((t) => t.id === d.id && duGn(t)), d);
+      else db.taches.push({ ...d, id: id(), gn_id: G() });
       ecrireDb(db);
     },
     async deleteTache(tid) {
       exigerMjPlus();
       const db = lireDb();
-      db.taches = db.taches.filter((t) => t.id !== tid);
+      db.taches = db.taches.filter((t) => !(t.id === tid && duGn(t)));
       db.taches_faites = (db.taches_faites || []).filter((f) => f.tache_id !== tid);
       ecrireDb(db);
     },
     async listTachesFaites() {
-      return copie(lireDb().taches_faites || []).filter((f) => f.joueur_id === moi()?.id || peutGerer(f.joueur_id));
+      return copie(liste('taches_faites')).filter((f) => f.joueur_id === moi()?.id || peutGerer(f.joueur_id));
     },
     async cocherTache(tacheId, joueurId, oui) {
       if (joueurId !== moi()?.id) exigerGerer(joueurId);
+      exigerMembre();
       const db = lireDb();
+      if (!db.taches.some((t) => t.id === tacheId && duGn(t))) throw new Error('Tâche introuvable.');
       db.taches_faites = (db.taches_faites || []).filter((f) => !(f.tache_id === tacheId && f.joueur_id === joueurId));
-      if (oui) db.taches_faites.push({ tache_id: tacheId, joueur_id: joueurId, fait_le: maintenant() });
+      if (oui) db.taches_faites.push({ gn_id: G(), tache_id: tacheId, joueur_id: joueurId, fait_le: maintenant() });
       ecrireDb(db);
     },
 
-    // ----- Équipe orga -----
+    // ----- Équipe orga (page publique du GN) -----
     async listEquipe() {
-      return copie(lireDb().equipe || []).sort((a, b) => a.ordre - b.ordre || a.nom.localeCompare(b.nom));
+      const g = gnPublic();
+      return copie((lireDb().equipe || []).filter((m) => m.gn_id === g?.id)).sort((a, b) => a.ordre - b.ordre || a.nom.localeCompare(b.nom));
     },
     async saveEquipe(d, photo) {
       exigerMjPlus();
@@ -732,32 +947,33 @@ export function create() {
       if (photo) champs.photo_url = await lireFichier(photo);
       const db = lireDb();
       db.equipe ||= [];
-      if (champs.id) Object.assign(db.equipe.find((m) => m.id === champs.id), champs);
-      else db.equipe.push({ ...champs, id: id() });
+      if (champs.id) Object.assign(db.equipe.find((m) => m.id === champs.id && duGn(m)), champs);
+      else db.equipe.push({ ...champs, id: id(), gn_id: G() });
       ecrireDb(db);
     },
     async deleteEquipe(item) {
       exigerMjPlus();
       const db = lireDb();
-      db.equipe = db.equipe.filter((m) => m.id !== item.id);
+      db.equipe = db.equipe.filter((m) => !(m.id === item.id && duGn(m)));
       ecrireDb(db);
     },
 
-    // ----- Documents publics -----
+    // ----- Documents publics (du GN affiché) -----
     async listDocuments() {
-      return copie(lireDb().documents).sort((a, b) => b.created_at.localeCompare(a.created_at));
+      const g = gnPublic();
+      return copie(lireDb().documents.filter((d) => d.gn_id === g?.id)).sort((a, b) => b.created_at.localeCompare(a.created_at));
     },
     async uploadDocument({ titre, description, file }) {
       exigerMj();
       const url = await lireFichier(file);
       const db = lireDb();
-      db.documents.push({ id: id(), titre, description, nom: file.name, url, created_at: maintenant() });
+      db.documents.push({ id: id(), gn_id: G(), titre, description, nom: file.name, url, created_at: maintenant() });
       ecrireDb(db);
     },
     async deleteDocument(item) {
       exigerMjPlus();
       const db = lireDb();
-      db.documents = db.documents.filter((d) => d.id !== item.id);
+      db.documents = db.documents.filter((d) => !(d.id === item.id && duGn(d)));
       ecrireDb(db);
     },
     async documentUrl(item) {

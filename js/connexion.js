@@ -1,6 +1,6 @@
 // Page de connexion / inscription.
-import { getApi } from './api.js?v=9';
-import { esc, action, toast, bandeauDemo, ROLES } from './ui.js?v=9';
+import { getApi } from './api.js?v=10';
+import { esc, action, toast, bandeauDemo } from './ui.js?v=10';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -75,7 +75,7 @@ if (api.mode === 'demo') {
   const box = document.getElementById('demo-comptes');
   box.innerHTML = api.comptesDemo().map((c, i) => `
     <button type="button" class="bouton bouton-secondaire" data-i="${i}">
-      ${esc(c.nom || c.email)} <span class="badge ${c.role !== 'joueur' ? 'badge-mj' : ''}">${esc(ROLES[c.role] || c.role)}</span>
+      ${esc(c.nom || c.email)} <span class="badge ${c.rang > 0 ? 'badge-mj' : ''}">${esc(c.description || 'aucun GN')}</span>
     </button>`).join('');
   const comptes = api.comptesDemo();
   box.querySelectorAll('button').forEach((b) => {

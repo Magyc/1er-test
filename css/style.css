@@ -366,3 +366,12 @@ label.bouton { cursor: pointer; }
 .jauge-barre { display: block; height: 8px; border-radius: 4px; background: rgba(255,255,255,.07); overflow: hidden; }
 .jauge-barre > span { display: block; height: 100%; background: var(--c); border-radius: 4px; transition: width .4s; }
 .jauge-detail { font-size: .75rem; opacity: .7; }
+
+/* ---------- Choix du GN (La Forge à GN) ---------- */
+.espace-corps.sans-menu .menu { display: none; }
+.grille-gn { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 1rem; margin-bottom: 1.5rem; }
+.carte-gn { display: flex; flex-direction: column; justify-content: space-between; gap: .8rem; margin: 0; }
+.carte-gn h2 { margin: 0 0 .3rem; font-size: 1.25rem; }
+.carte-gn p { margin: .2rem 0; }
+.carte-gn .bouton { align-self: flex-start; }
+#changer-gn { margin-right: .3rem; }

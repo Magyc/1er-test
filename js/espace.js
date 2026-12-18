@@ -1,10 +1,10 @@
 // Espace connecté : joueurs et MJ.
-import { getApi } from './api.js?v=9';
+import { getApi } from './api.js?v=10';
 import {
   esc, fmtDateCourte, datesEvenement, compteARebours, joursAvant, texteEnParagraphes, toast, action,
   lireFormulaire, bandeauDemo, champsProfilHtml, profilComplet, nomComplet,
-  badgeStatut, STATUTS_PERSO, age, boutonsFichierHtml, brancherBoutonsFichier, ROLES, niveauRole, badgeRole, carteMembreHtml, redimensionnerImage, avatarHtml,
-} from './ui.js?v=9';
+  badgeStatut, STATUTS_PERSO, age, boutonsFichierHtml, brancherBoutonsFichier, ROLES, ROLES_GN, STATUTS_GN, niveauRole, badgeRole, carteMembreHtml, redimensionnerImage, avatarHtml,
+} from './ui.js?v=10';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -83,6 +83,7 @@ function dessinerMenu(courante) {
 }
 
 async function router() {
+  if (!gnCourant) return; // écran de choix du GN affiché
   const [nom, param] = (location.hash.slice(1) || 'accueil').split('/');
   let cle = VUES[nom] ? nom : 'accueil';
   if (niveau() < (NIVEAU_VUE[cle] || 0)) cle = 'accueil';
@@ -1310,7 +1311,8 @@ const DROITS = [
   ['Publier des annonces, modifier la date et le lieu du GN', false, true, true],
   ['Créer archétypes et compétences, régler coûts et points', false, true, true],
   ['Gérer les tâches des joueurs et la page équipe', false, true, true],
-  ['Gérer les comptes (rôles, suppression)', false, false, true],
+  ['Gérer les comptes (rôles dans chaque GN, suppression)', false, false, true],
+  ['Créer les GN et nommer leur équipe orga', false, false, true],
 ];
 
 function dateHeure(d) {
@@ -1321,14 +1323,19 @@ function dateHeure(d) {
 async function vueAdmin(recherche) {
   const comptes = await api.listComptes();
   const parRole = {};
-  comptes.forEach((c) => { parRole[c.role] = (parRole[c.role] || 0) + 1; });
+  comptes.forEach((c) => { parRole[c.role || 'aucun'] = (parRole[c.role || 'aucun'] || 0) + 1; });
+  const nbSuper = comptes.filter((c) => c.super_admin).length;
+  const nomGn = gnCourant?.nom || 'ce GN';
   const jamais = comptes.filter((c) => !c.last_sign_in_at).length;
   const nonConfirmes = comptes.filter((c) => !c.email_confirmed_at).length;
 
   vue.innerHTML = `
     <h1>Administration</h1>
+    <p class="aide">Les rôles affichés sont ceux de <strong>${esc(nomGn)}</strong>. Pour gérer l'équipe d'un autre GN, changez de jeu en haut de la page.</p>
     <div class="tuiles">
-      ${Object.entries(ROLES).map(([r, l]) => `<div class="tuile"><span class="tuile-valeur">${parRole[r] || 0}</span><span class="tuile-libelle">${esc(l)}${r === 'joueur' ? 's' : ''}</span></div>`).join('')}
+      ${Object.entries(ROLES_GN).map(([r, l]) => `<div class="tuile"><span class="tuile-valeur">${parRole[r] || 0}</span><span class="tuile-libelle">${esc(l)}${r === 'joueur' ? 's' : ''} de ${esc(nomGn)}</span></div>`).join('')}
+      <div class="tuile"><span class="tuile-valeur">${nbSuper}</span><span class="tuile-libelle">super admin</span></div>
+      <div class="tuile"><span class="tuile-valeur">${parRole.aucun || 0}</span><span class="tuile-libelle">comptes hors de ce GN</span></div>
       <div class="tuile"><span class="tuile-valeur">${jamais}</span><span class="tuile-libelle">jamais connectés</span></div>
       <div class="tuile"><span class="tuile-valeur">${nonConfirmes}</span><span class="tuile-libelle">emails non confirmés</span></div>
     </div>
@@ -1336,12 +1343,12 @@ async function vueAdmin(recherche) {
     <h2>Comptes <span class="compteur">${comptes.length}</span></h2>
     <div class="barre-outils">
       <input type="search" id="recherche" placeholder="Rechercher un nom ou un email…" aria-label="Rechercher" value="${esc(recherche || '')}">
-      <select id="filtre-role" aria-label="Filtrer par rôle"><option value="">Tous les rôles</option>${Object.entries(ROLES).map(([r, l]) => `<option value="${r}">${esc(l)}</option>`).join('')}</select>
+      <select id="filtre-role" aria-label="Filtrer par rôle"><option value="">Tous les comptes</option>${Object.entries(ROLES_GN).map(([r, l]) => `<option value="${r}">${esc(l)}</option>`).join('')}<option value="aucun">Pas dans ce GN</option><option value="super">Super admin</option></select>
       <button type="button" class="bouton bouton-secondaire" id="export-comptes">Exporter les comptes</button>
     </div>
     <div class="tableau-conteneur">
       <table class="tableau">
-        <thead><tr><th>Nom</th><th>Email</th><th>Rôle</th><th>Inscrit le</th><th>Dernière connexion</th><th>Actions</th></tr></thead>
+        <thead><tr><th>Nom</th><th>Email</th><th>Rôle dans ${esc(nomGn)}</th><th>Super admin</th><th>Inscrit le</th><th>Dernière connexion</th><th>Actions</th></tr></thead>
         <tbody id="lignes"></tbody>
       </table>
     </div>
@@ -1350,11 +1357,11 @@ async function vueAdmin(recherche) {
       <h2>Qui peut faire quoi ?</h2>
       <div class="tableau-conteneur">
         <table class="tableau tableau-droits">
-          <thead><tr><th></th><th>MJ</th><th>MJ+</th><th>Admin</th></tr></thead>
+          <thead><tr><th></th><th>MJ</th><th>MJ+</th><th>Super admin</th></tr></thead>
           <tbody>${DROITS.map(([l, ...d]) => `<tr><td>${esc(l)}</td>${d.map((v) => `<td>${v === true ? '✔' : v ? esc(v) : '—'}</td>`).join('')}</tr>`).join('')}</tbody>
         </table>
       </div>
-      <p class="aide">Les joueurs ne voient que leurs propres données. Ces règles sont appliquées par la base de données elle-même, pas seulement par l'affichage.</p>
+      <p class="aide">Les rôles MJ et MJ+ sont donnés GN par GN : une même personne peut être MJ+ sur un jeu et joueur sur un autre. Les joueurs ne voient que leurs propres données, et rien ne passe d'un GN à l'autre. Ces règles sont appliquées par la base de données elle-même, pas seulement par l'affichage.</p>
     </section>`;
 
   const tbody = document.getElementById('lignes');
@@ -1364,14 +1371,17 @@ async function vueAdmin(recherche) {
   const dessiner = () => {
     const f = champRecherche.value.trim().toLowerCase();
     const r = filtreRole.value;
-    const liste = comptes.filter((c) => (!r || c.role === r) && (!f || [nomComplet(c), c.email].join(' ').toLowerCase().includes(f)));
+    const garde = (c) => !r || (r === 'super' ? c.super_admin : r === 'aucun' ? !c.role : c.role === r);
+    const liste = comptes.filter((c) => garde(c) && (!f || [nomComplet(c), c.email].join(' ').toLowerCase().includes(f)));
     tbody.innerHTML = liste.length ? liste.map((c) => {
       const cEstMoi = c.id === moi().id;
       return `<tr data-id="${esc(c.id)}">
         <td>${c.role === 'joueur' ? `<a href="#joueur/${encodeURIComponent(c.id)}">${esc(nomComplet(c))}</a>` : esc(nomComplet(c))}${cEstMoi ? ' <small>(vous)</small>' : ''}</td>
         <td>${esc(c.email)}${c.email_confirmed_at ? '' : '<br><span class="badge badge-soumis">non confirmé</span>'}</td>
-        <td><select class="choix-role" aria-label="Rôle de ${esc(nomComplet(c))}"${cEstMoi ? ' disabled' : ''}>
-          ${Object.entries(ROLES).map(([k, l]) => `<option value="${k}"${c.role === k ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></td>
+        <td><select class="choix-role" aria-label="Rôle de ${esc(nomComplet(c))} dans ${esc(nomGn)}">
+          <option value=""${c.role ? '' : ' selected'}>— pas dans ce GN</option>
+          ${Object.entries(ROLES_GN).map(([k, l]) => `<option value="${k}"${c.role === k ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></td>
+        <td><input type="checkbox" class="choix-super" aria-label="${esc(nomComplet(c))} est super admin"${c.super_admin ? ' checked' : ''}${cEstMoi ? ' disabled' : ''}></td>
         <td>${esc(fmtDateCourte(c.created_at))}</td>
         <td>${esc(dateHeure(c.last_sign_in_at))}</td>
         <td class="actions-ligne">
@@ -1379,19 +1389,31 @@ async function vueAdmin(recherche) {
           ${cEstMoi ? '' : '<button type="button" class="lien lien-danger" data-supprimer>Supprimer</button>'}
         </td>
       </tr>`;
-    }).join('') : '<tr><td colspan="6" class="vide">Aucun compte trouvé.</td></tr>';
+    }).join('') : '<tr><td colspan="7" class="vide">Aucun compte trouvé.</td></tr>';
 
     tbody.querySelectorAll('tr[data-id]').forEach((tr) => {
       const c = comptes.find((x) => x.id === tr.dataset.id);
       const select = tr.querySelector('.choix-role');
       select.onchange = () => {
-        const role = select.value;
-        const msg = role === 'joueur'
-          ? `Repasser ${nomComplet(c)} en simple joueur ?`
-          : `Donner le rôle ${ROLES[role]} à ${nomComplet(c)} ?${niveauRole(role) >= 2 ? ' Cette personne verra les infos personnelles des joueurs.' : ''}`;
-        if (!confirm(msg)) { select.value = c.role; return; }
-        action(select, async () => { await api.saveProfile(c.id, { role }); c.role = role; }, 'Rôle modifié.')
-          .then(() => { select.value = c.role; });
+        const role = select.value || null;
+        const msg = !role
+          ? `Retirer ${nomComplet(c)} de ${nomGn} ? Sa fiche de perso et ses BG dans ce GN restent enregistrés.`
+          : role === 'joueur'
+            ? `Mettre ${nomComplet(c)} en joueur dans ${nomGn} ?`
+            : `Donner le rôle ${ROLES_GN[role]} à ${nomComplet(c)} dans ${nomGn} ?${niveauRole(role) >= 2 ? ' Cette personne verra les infos personnelles des joueurs de ce GN.' : ''}`;
+        if (!confirm(msg)) { select.value = c.role || ''; return; }
+        action(select, async () => { await api.setRoleGn(c.id, role); c.role = role; if (c.id === moi().id) await rafraichirSession(); }, 'Rôle modifié.')
+          .then(() => { select.value = c.role || ''; });
+      };
+      const sup = tr.querySelector('.choix-super');
+      sup.onchange = () => {
+        const oui = sup.checked;
+        const msg = oui
+          ? `Nommer ${nomComplet(c)} super admin ? Cette personne aura tous les droits sur tous les GN et sur les comptes.`
+          : `Retirer le statut de super admin à ${nomComplet(c)} ?`;
+        if (!confirm(msg)) { sup.checked = !oui; return; }
+        action(sup, async () => { await api.setSuperAdmin(c.id, oui); c.super_admin = oui; }, 'Statut modifié.')
+          .then(() => { sup.checked = !!c.super_admin; });
       };
       tr.querySelector('[data-mdp]').onclick = (e) => {
         action(e.target, () => api.resetPassword(c.email), `Lien de réinitialisation envoyé à ${c.email}.`);
@@ -1410,8 +1432,8 @@ async function vueAdmin(recherche) {
   filtreRole.onchange = dessiner;
   document.getElementById('export-comptes').onclick = () => {
     const cell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const lignes = [['Prénom', 'Nom', 'Email', 'Rôle', 'Inscrit le', 'Dernière connexion'].map(cell).join(';'),
-      ...comptes.map((c) => [c.prenom, c.nom, c.email, ROLES[c.role], fmtDateCourte(c.created_at), dateHeure(c.last_sign_in_at)].map(cell).join(';'))];
+    const lignes = [['Prénom', 'Nom', 'Email', `Rôle dans ${nomGn}`, 'Super admin', 'Inscrit le', 'Dernière connexion'].map(cell).join(';'),
+      ...comptes.map((c) => [c.prenom, c.nom, c.email, ROLES_GN[c.role] || '', c.super_admin ? 'oui' : '', fmtDateCourte(c.created_at), dateHeure(c.last_sign_in_at)].map(cell).join(';'))];
     telechargerCsv(lignes.join('\r\n'), 'comptes');
   };
 }
@@ -1426,7 +1448,70 @@ function telechargerCsv(csv, nom) {
 }
 
 // ---------------------------------------------------------------------
+//  Choix du GN (une personne peut participer à plusieurs jeux)
+// ---------------------------------------------------------------------
+function ecranChoixGn(gns) {
+  document.getElementById('menu').innerHTML = '';
+  document.querySelector('.espace-corps').classList.add('sans-menu');
+  const miens = gns.filter((g) => g.mon_role);
+  const ouverts = gns.filter((g) => !g.mon_role && g.statut === 'publie');
+  const carte = (g, bouton) => `
+    <article class="carte carte-gn">
+      <div>
+        <h2>${esc(g.nom)} ${g.statut !== 'publie' ? `<span class="badge">${esc(STATUTS_GN[g.statut] || g.statut)}</span>` : ''}</h2>
+        ${g.sous_titre ? `<p class="aide">${esc(g.sous_titre)}</p>` : ''}
+        <p>${esc(datesEvenement(g) || 'Dates à venir')}${g.lieu ? ` · ${esc(g.lieu)}` : ''}</p>
+        ${g.mon_role ? `<p>Votre rôle : <strong>${esc(ROLES[g.mon_role])}</strong></p>` : ''}
+      </div>
+      ${bouton}
+    </article>`;
+  vue.innerHTML = `
+    <h1>Choisissez votre jeu</h1>
+    ${miens.length ? `<div class="grille-gn">${miens.map((g) => carte(g, `<button type="button" class="bouton" data-entrer="${esc(g.id)}">Entrer</button>`)).join('')}</div>`
+      : '<p class="encart">Vous ne participez encore à aucun GN. Inscrivez-vous à l\'un des jeux ci-dessous.</p>'}
+    ${ouverts.length ? `
+      <h2>Autres GN ouverts aux inscriptions</h2>
+      <div class="grille-gn">${ouverts.map((g) => carte(g, `<button type="button" class="bouton bouton-secondaire" data-rejoindre="${esc(g.id)}">S'inscrire</button>`)).join('')}</div>` : ''}`;
+  vue.querySelectorAll('[data-entrer]').forEach((b) => {
+    b.onclick = () => { api.choisirGn(b.dataset.entrer); location.hash = ''; location.reload(); };
+  });
+  vue.querySelectorAll('[data-rejoindre]').forEach((b) => {
+    b.onclick = () => {
+      const g = ouverts.find((x) => x.id === b.dataset.rejoindre);
+      if (!confirm(`Vous inscrire comme joueur à ${g.nom} ? Un MJ+ de ce GN validera votre inscription.`)) return;
+      action(b, async () => {
+        await api.rejoindreGn(g.id);
+        api.choisirGn(g.id);
+        location.hash = 'profil';
+        location.reload();
+      });
+    };
+  });
+}
+
+const gns = await api.listGns();
+const miens = gns.filter((g) => g.mon_role);
+let gnCourant = miens.find((g) => g.id === api.gnId());
+if (!gnCourant && miens.length === 1 && !gns.some((g) => !g.mon_role && g.id === api.gnId())) {
+  gnCourant = miens[0];
+  api.choisirGn(gnCourant.id);
+}
 await rafraichirSession();
-const ev = await api.getEvent().catch(() => ({}));
-if (ev.nom) document.getElementById('marque').textContent = ev.nom;
-router();
+if (gns.length > 1 || !gnCourant) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'bouton bouton-petit bouton-secondaire';
+  b.id = 'changer-gn';
+  b.textContent = 'Changer de jeu';
+  b.onclick = () => { history.replaceState(null, '', location.pathname); ecranChoixGn(gns); };
+  document.querySelector('.utilisateur').prepend(b);
+}
+if (!gnCourant) {
+  document.getElementById('marque').textContent = 'La Forge à GN';
+  ecranChoixGn(gns);
+} else {
+  document.getElementById('marque').textContent = gnCourant.nom;
+  document.getElementById('marque').href = `index.html?g=${encodeURIComponent(gnCourant.slug)}`;
+  document.title = `Mon espace · ${gnCourant.nom}`;
+  router();
+}

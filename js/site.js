@@ -1,12 +1,12 @@
 // Page publique : présentation du GN et documents de jeu.
-import { getApi } from './api.js?v=9';
-import { esc, datesEvenement, compteARebours, texteEnParagraphes, bandeauDemo, toast, boutonsFichierHtml, brancherBoutonsFichier, niveauRole } from './ui.js?v=9';
+import { getApi } from './api.js?v=10';
+import { esc, datesEvenement, compteARebours, texteEnParagraphes, bandeauDemo, toast, boutonsFichierHtml, brancherBoutonsFichier, niveauRole, gnDeLAdresse } from './ui.js?v=10';
 
 const api = await getApi();
 bandeauDemo(api);
 
 try {
-  const ev = await api.getEvent();
+  const ev = await gnDeLAdresse(api);
   const nom = ev.nom || 'Notre GN';
   document.title = nom;
   document.getElementById('marque').textContent = nom;

@@ -296,10 +296,13 @@ export const ROLES = {
   joueur: 'Joueur',
   mj: 'MJ',
   mjplus: 'MJ+',
-  admin: 'Admin',
+  admin: 'Super admin',
 };
+// Rôles qu'on peut avoir dans un GN (le super admin est global)
+export const ROLES_GN = { joueur: 'Joueur', mj: 'MJ', mjplus: 'MJ+' };
+export const STATUTS_GN = { brouillon: 'Brouillon', publie: 'Publié', archive: 'Archivé' };
 const NIVEAUX = { joueur: 0, mj: 1, mjplus: 2, admin: 3 };
-export const niveauRole = (role) => NIVEAUX[role] ?? 0;
+export const niveauRole = (role) => NIVEAUX[role] ?? -1;
 
 export function badgeRole(role) {
   if (!role || role === 'joueur') return '';
@@ -340,4 +343,22 @@ export function redimensionnerImage(file, max = 400) {
 export function avatarHtml(url, nom, taille = 'petit') {
   const initiales = String(nom || '?').split(/\s+/).map((x) => x[0] || '').join('').slice(0, 2).toUpperCase();
   return `<span class="avatar avatar-${taille}">${url ? `<img src="${esc(url)}" alt="">` : esc(initiales)}</span>`;
+}
+
+// Pages publiques : ?g=<adresse du GN> choisit le GN affiché (et celui de l'espace après connexion).
+// Renvoie le GN affiché et ajoute son adresse aux liens entre pages publiques.
+export async function gnDeLAdresse(api) {
+  const slug = new URLSearchParams(location.search).get('g');
+  if (slug) {
+    const g = await api.trouverGn(slug);
+    if (g) api.choisirGn(g.id);
+  }
+  const ev = await api.getEvent();
+  if (ev.slug) {
+    document.querySelectorAll('a[href^="index.html"], a[href^="equipe.html"]').forEach((a) => {
+      const [base, ancre] = a.getAttribute('href').split('#');
+      a.setAttribute('href', `${base.split('?')[0]}?g=${encodeURIComponent(ev.slug)}${ancre ? '#' + ancre : ''}`);
+    });
+  }
+  return ev;
 }
