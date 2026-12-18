@@ -1,6 +1,6 @@
 // Page publique : présentation du GN et documents de jeu.
-import { getApi } from './api.js';
-import { esc, datesEvenement, compteARebours, texteEnParagraphes, bandeauDemo, toast, boutonsFichierHtml, brancherBoutonsFichier, niveauRole } from './ui.js';
+import { getApi } from './api.js?v=4';
+import { esc, datesEvenement, compteARebours, texteEnParagraphes, bandeauDemo, toast, boutonsFichierHtml, brancherBoutonsFichier, niveauRole } from './ui.js?v=4';
 
 const api = await getApi();
 bandeauDemo(api);

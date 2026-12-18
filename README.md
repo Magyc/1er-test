@@ -93,3 +93,7 @@ Dans le dépôt GitHub : **Settings > Pages > Source : Deploy from a branch**, b
 - Système de compétences (l'emplacement est prévu sur la fiche perso).
 - Dépôt de documents par les joueurs.
 - La « web application » d'événements interactifs pendant le GN pourra réutiliser les mêmes comptes et la même base Supabase.
+
+## Après une modification du code
+
+Les navigateurs gardent les anciens fichiers en mémoire. Après chaque modification des fichiers `js/` ou `css/`, augmentez le numéro `?v=…` partout (dans les fichiers `.html` et dans les `import` des fichiers `js/`) pour que tout le monde reçoive la nouvelle version.

@@ -1,17 +1,17 @@
 // Espace connecté : joueurs et MJ.
-import { getApi } from './api.js';
+import { getApi } from './api.js?v=4';
 import {
   esc, fmtDateCourte, datesEvenement, compteARebours, texteEnParagraphes, toast, action,
   lireFormulaire, bandeauDemo, champsProfilHtml, profilComplet, nomComplet,
   badgeStatut, STATUTS_PERSO, age, boutonsFichierHtml, brancherBoutonsFichier, ROLES, niveauRole, badgeRole,
-} from './ui.js';
+} from './ui.js?v=4';
 
 const api = await getApi();
 bandeauDemo(api);
 
 const vue = document.getElementById('vue');
 let session = await chargerSession();
-if (!session) throw new Error('non connecté');
+if (!session) await new Promise(() => {}); // redirection vers la connexion en cours
 
 async function chargerSession() {
   try {
