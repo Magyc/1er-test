@@ -1,5 +1,5 @@
 // Accès aux données via Supabase (mode réel).
-import { erreurMotDePasse } from './motdepasse.js?v=30';
+import { erreurMotDePasse } from './motdepasse.js?v=32';
 
 const MESSAGES = {
   'Invalid login credentials': 'Email ou mot de passe incorrect.',
@@ -11,6 +11,8 @@ function traduire(message) {
   if (MESSAGES[message]) return MESSAGES[message];
   if (/Password should be at least/i.test(message)) return 'Mot de passe trop court : 10 caractères minimum, avec une minuscule, une majuscule et un chiffre.';
   if (/weak|pwned|leaked/i.test(message)) return 'Ce mot de passe est trop faible ou figure dans des listes de mots de passe piratés : choisissez-en un autre.';
+  if (/demandes_email_check/.test(message)) return 'Adresse e-mail invalide.';
+  if (/forge_reglages_don_url_check/.test(message)) return 'Le lien de dons doit commencer par https://';
   if (/rate limit/i.test(message)) return 'Trop de tentatives, réessayez dans quelques minutes.';
   if (/gns_slug_key/.test(message)) return 'Cette adresse est déjà prise par un autre GN.';
   if (/billetterie_url_check/.test(message)) return 'Le lien de billetterie doit commencer par https://';
@@ -362,6 +364,40 @@ export async function create(url, key) {
     async listJournal() {
       return check(await sb.from('journal').select('*').eq('gn_id', G()).order('created_at', { ascending: false }).limit(500));
     },
+    // ----- Réglages de La Forge -----
+    async getReglages() {
+      return check(await sb.from('forge_reglages').select('*').eq('id', 1).maybeSingle()) || {};
+    },
+    async saveReglages(d) {
+      check(await sb.from('forge_reglages').update({ don_url: d.don_url || null, don_texte: d.don_texte || null, updated_at: new Date().toISOString() }).eq('id', 1));
+    },
+
+    // ----- Demandes de contact -----
+    async envoyerDemande({ motif, nom, email, sujet, message, details = {} }) {
+      return check(await sb.rpc('envoyer_demande', { motif, nom, email, sujet: sujet || null, message, details }));
+    },
+    async listDemandes() {
+      const rows = check(await sb.from('demandes').select('*, demande_messages(count)').order('created_at', { ascending: false }));
+      return rows.map(({ demande_messages: m, ...d }) => ({ ...d, nb_reponses: m?.[0]?.count || 0 }));
+    },
+    async listMessagesDemande(demandeId) {
+      return check(await sb.from('demande_messages').select('*').eq('demande_id', demandeId).order('created_at'));
+    },
+    async saveDemande(demandeId, d) {
+      const maj = {};
+      ['statut', 'notes_internes', 'gn_cree'].forEach((k) => { if (k in d) maj[k] = d[k]; });
+      check(await sb.from('demandes').update({ ...maj, updated_at: new Date().toISOString() }).eq('id', demandeId));
+    },
+    // La réponse est gardée dans l'historique ; l'envoi par e-mail sera branché avec le passage en mode réel
+    async repondreDemande(demandeId, texte) {
+      const { data: { session } } = await sb.auth.getSession();
+      check(await sb.from('demande_messages').insert({ demande_id: demandeId, auteur: session.user.id, texte: texte.trim() }));
+      check(await sb.from('demandes').update({ statut: 'en_cours', updated_at: new Date().toISOString() }).eq('id', demandeId).eq('statut', 'nouvelle'));
+    },
+    async supprimerDemande(demandeId) {
+      check(await sb.from('demandes').delete().eq('id', demandeId));
+    },
+
     async setSuperAdmin(userId, oui) {
       check(await sb.from('profiles').update({ super_admin: oui }).eq('id', userId));
     },

@@ -1,6 +1,6 @@
 // Page d'accueil de La Forge : présentation de l'outil et liste des GN.
-import { getApi } from './api.js?v=30';
-import { esc, datesEvenement, compteARebours, joursAvant, bandeauDemo, toast, ROLES, recrutePnj } from './ui.js?v=30';
+import { getApi } from './api.js?v=32';
+import { esc, datesEvenement, compteARebours, joursAvant, bandeauDemo, toast, ROLES, recrutePnj, lienDonHtml } from './ui.js?v=32';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -43,7 +43,13 @@ function carteGn(g, nb, passe = false) {
 }
 
 try {
-  const [gns, session] = await Promise.all([api.listGns(), api.getSession()]);
+  const [gns, session, reglages] = await Promise.all([api.listGns(), api.getSession(), api.getReglages().catch(() => ({}))]);
+  const don = lienDonHtml(reglages);
+  if (don) {
+    document.getElementById('soutien').hidden = false;
+    document.getElementById('don-bouton').innerHTML = don;
+    document.getElementById('don-texte').textContent = reglages.don_texte || 'La Forge est gratuite et sans publicité. Si elle vous rend service, vous pouvez aider à la faire vivre.';
+  }
   if (session) {
     for (const id of ['lien-espace', 'hero-connexion']) {
       const a = document.getElementById(id);

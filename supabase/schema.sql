@@ -402,6 +402,10 @@ begin
     raise exception 'Seul un super admin publie, archive ou renomme l''adresse d''un GN';
   end if;
   if auth.uid() is not null and not public.is_super_admin()
+     and (new.suite_de, new.annees_ecoulees) is distinct from (old.suite_de, old.annees_ecoulees) then
+    raise exception 'Seul le super admin indique de quel GN celui-ci est la suite';
+  end if;
+  if auth.uid() is not null and not public.is_super_admin()
      and coalesce(current_setting('forge.desactivation', true), '') <> 'ok'
      and (new.desactive_le, new.desactive_par) is distinct from (old.desactive_le, old.desactive_par) then
     raise exception 'Pour désactiver un GN, utilisez le bouton prévu ; seul le super admin le réactive';
@@ -1337,6 +1341,90 @@ begin
     (g, 4, 'Obtenir la validation de ma fiche', 'fiche_validee', 'Votre MJ référent puis un MJ+ valident la fiche.'),
     (g, 5, 'Recevoir mon BG', 'bg_recu', 'Les MJ le déposent dans « Mon BG ».');
 end $$;
+
+-- =====================================================================
+--  Réglages de La Forge (une seule ligne) : lien de dons…
+-- =====================================================================
+create table if not exists public.forge_reglages (
+  id int primary key default 1 check (id = 1),
+  don_url text check (don_url ~ '^https?://'),
+  don_texte text,
+  updated_at timestamptz not null default now()
+);
+insert into public.forge_reglages (id) values (1) on conflict (id) do nothing;
+alter table public.forge_reglages enable row level security;
+drop policy if exists "reglages: lecture" on public.forge_reglages;
+create policy "reglages: lecture" on public.forge_reglages for select using (true);
+drop policy if exists "reglages: super admin" on public.forge_reglages;
+create policy "reglages: super admin" on public.forge_reglages for update using (public.is_super_admin());
+
+-- =====================================================================
+--  Demandes de contact (créer un GN, question, partenariat…) suivies par le super admin
+-- =====================================================================
+create table if not exists public.demandes (
+  id uuid primary key default gen_random_uuid(),
+  motif text not null check (motif in ('creer_gn', 'question', 'partenariat', 'technique', 'autre')),
+  nom text not null check (length(nom) between 1 and 120),
+  email text not null check (email ~ '^[^@\s]+@[^@\s]+\.[^@\s]+$'),
+  sujet text check (length(sujet) <= 200),
+  message text not null check (length(message) between 1 and 5000),
+  -- champs propres au motif (nom du GN, asso, dates, nombre de joueurs…)
+  details jsonb not null default '{}'::jsonb,
+  user_id uuid references public.profiles(id) on delete set null,
+  statut text not null default 'nouvelle' check (statut in ('nouvelle', 'en_cours', 'traitee', 'archivee')),
+  notes_internes text,
+  gn_cree uuid references public.gns(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists demandes_statut on public.demandes(statut, created_at desc);
+create index if not exists demandes_email on public.demandes(lower(email), created_at desc);
+alter table public.demandes enable row level security;
+drop policy if exists "demandes: super admin" on public.demandes;
+create policy "demandes: super admin" on public.demandes for all using (public.is_super_admin()) with check (public.is_super_admin());
+
+-- Historique des échanges d'une demande (le message d'origine, puis les réponses)
+create table if not exists public.demande_messages (
+  id bigint generated always as identity primary key,
+  demande_id uuid not null references public.demandes(id) on delete cascade,
+  auteur uuid references public.profiles(id) on delete set null,
+  de_la_forge boolean not null default true,
+  texte text not null check (length(texte) between 1 and 5000),
+  -- envoyé par e-mail (rempli quand l'envoi d'e-mails sera branché)
+  envoye_le timestamptz,
+  created_at timestamptz not null default now()
+);
+create index if not exists demande_messages_demande on public.demande_messages(demande_id, created_at);
+alter table public.demande_messages enable row level security;
+drop policy if exists "demande_messages: super admin" on public.demande_messages;
+create policy "demande_messages: super admin" on public.demande_messages for all using (public.is_super_admin()) with check (public.is_super_admin());
+
+-- Envoi d'une demande par un visiteur (connecté ou non), avec un garde-fou anti-spam :
+-- 3 demandes par e-mail et par jour, 30 demandes par heure pour tout le site
+create or replace function public.envoyer_demande(motif text, nom text, email text, sujet text, message text, details jsonb default '{}'::jsonb)
+returns uuid
+language plpgsql security definer set search_path = public
+as $$
+declare
+  nouvel uuid;
+begin
+  if (select count(*) from public.demandes d where lower(d.email) = lower(trim(envoyer_demande.email)) and d.created_at > now() - interval '1 day') >= 3 then
+    raise exception 'Vous avez déjà envoyé plusieurs demandes aujourd''hui : nous vous répondrons très vite.';
+  end if;
+  if (select count(*) from public.demandes d where d.created_at > now() - interval '1 hour') >= 30 then
+    raise exception 'Trop de demandes en ce moment : réessayez dans une heure.';
+  end if;
+  if jsonb_typeof(coalesce(details, '{}'::jsonb)) <> 'object' or length(details::text) > 4000 then
+    raise exception 'Demande invalide';
+  end if;
+  insert into public.demandes (motif, nom, email, sujet, message, details, user_id)
+    values (motif, trim(nom), lower(trim(email)), nullif(trim(coalesce(sujet, '')), ''), trim(message), coalesce(details, '{}'::jsonb), auth.uid())
+    returning id into nouvel;
+  return nouvel;
+end;
+$$;
+revoke execute on function public.envoyer_demande(text, text, text, text, text, jsonb) from public;
+grant execute on function public.envoyer_demande(text, text, text, text, text, jsonb) to anon, authenticated;
 
 -- =====================================================================
 --  Pour devenir super admin : inscrivez-vous sur le site, puis lancez

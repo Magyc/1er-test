@@ -1,9 +1,9 @@
 // MODE DÉMO : fausses données enregistrées dans le navigateur (localStorage).
 // Sert à essayer le site sans rien configurer. Rien n'est envoyé sur Internet.
 
-import { erreurMotDePasse } from './motdepasse.js?v=30';
+import { erreurMotDePasse } from './motdepasse.js?v=32';
 
-const CLE_DB = 'forge-demo-db-v8';
+const CLE_DB = 'forge-demo-db-v9';
 const CLE_GN = 'forge-gn';
 const CLE_SESSION = 'gn-demo-session';
 const TAILLE_MAX = 1.5 * 1024 * 1024; // le navigateur a peu de place en démo
@@ -266,7 +266,31 @@ function donneesDeDepart() {
   Object.entries(gen).forEach(([k, v]) => { db[k] = (db[k] || []).concat(v); });
   versMultiGn(db);
   autresGn(db);
+  demandesDeDepart(db);
   return db;
+}
+
+// Réglages de La Forge et deux demandes de contact d'exemple
+function demandesDeDepart(db) {
+  db.reglages = { don_url: 'https://www.helloasso.com/', don_texte: 'La Forge est gratuite et sans publicité. Un don aide à payer l\'hébergement.' };
+  const il_y_a = (h) => new Date(Date.now() - h * 3600e3).toISOString();
+  db.demandes = [
+    {
+      id: 'dem-1', motif: 'creer_gn', nom: 'Camille Roux', email: 'camille.roux@exemple.fr', sujet: 'Ouvrir notre GN sur La Forge',
+      message: 'Bonjour, nous préparons un GN post-apo pour l\'été prochain et aimerions gérer les inscriptions avec La Forge. Est-ce possible ?',
+      details: { nom_gn: 'Cendres', asso: 'Les Veilleurs', dates: 'Août 2027', joueurs: '40', lieu: 'Ardèche' },
+      statut: 'nouvelle', notes_internes: '', user_id: null, created_at: il_y_a(5), updated_at: il_y_a(5),
+    },
+    {
+      id: 'dem-2', motif: 'partenariat', nom: 'Atelier Fer & Cuir', email: 'contact@fer-et-cuir.exemple', sujet: 'Costumes et accessoires',
+      message: 'Nous fabriquons des costumes et accessoires de GN. Serait-il possible d\'apparaître parmi les partenaires ?',
+      details: { structure: 'Atelier Fer & Cuir', site: 'https://fer-et-cuir.exemple' },
+      statut: 'en_cours', notes_internes: 'À recontacter quand l\'annuaire des partenaires existera.', user_id: null, created_at: il_y_a(50), updated_at: il_y_a(30),
+    },
+  ];
+  db.demande_messages = [
+    { id: 'dm-1', demande_id: 'dem-2', auteur: 'demo-admin', de_la_forge: true, texte: 'Merci pour votre message ! Nous préparons un espace partenaires, nous revenons vers vous dès qu\'il est prêt.', created_at: il_y_a(30) },
+  ];
 }
 
 function donneesDeBase() {
@@ -492,6 +516,10 @@ export function create() {
   const exigerMjPlus = () => {
     if (niveau() < 2) throw new Error('Réservé aux ORGA+.');
   };
+  // super admin, indépendamment du GN ouvert
+  const exigerSuperAdmin = () => {
+    if (!moiBrut()?.super_admin) throw new Error('Réservé au super admin.');
+  };
   const exigerAdmin = () => {
     if (niveau() < 3) throw new Error('Réservé au super admin.');
   };
@@ -711,6 +739,10 @@ export function create() {
       const g = db.gns.find((x) => x.id === G());
       const { statut, slug, id: _i, logo_url: _l, banniere_url: _b, ...champs } = d;
       if ((statut && statut !== g.statut) || (slug && slug !== g.slug)) exigerAdmin();
+      if ((('suite_de' in champs) && (champs.suite_de || null) !== (g.suite_de || null))
+        || (('annees_ecoulees' in champs) && Number(champs.annees_ecoulees || 0) !== Number(g.annees_ecoulees || 0))) {
+        if (!moiBrut()?.super_admin) throw new Error('Seul le super admin indique de quel GN celui-ci est la suite.');
+      }
       Object.assign(g, champs, statut ? { statut } : {}, slug ? { slug } : {});
       ecrireDb(db);
     },
@@ -908,6 +940,73 @@ export function create() {
       exigerMjPlus();
       return copie((lireDb().journal || []).filter(duGn)).sort((a, b) => b.created_at.localeCompare(a.created_at));
     },
+    // ----- Réglages de La Forge -----
+    async getReglages() {
+      return copie(lireDb().reglages || {});
+    },
+    async saveReglages(d) {
+      exigerSuperAdmin();
+      if (d.don_url && !/^https?:\/\//.test(d.don_url)) throw new Error('Le lien de dons doit commencer par https://');
+      const db = lireDb();
+      db.reglages = { ...(db.reglages || {}), don_url: d.don_url || null, don_texte: d.don_texte || null };
+      ecrireDb(db);
+    },
+
+    // ----- Demandes de contact -----
+    async envoyerDemande({ motif, nom, email, sujet, message, details = {} }) {
+      const db = lireDb();
+      email = String(email || '').trim().toLowerCase();
+      if (!['creer_gn', 'question', 'partenariat', 'technique', 'autre'].includes(motif)) throw new Error('Choisissez le motif de votre demande.');
+      if (!nom?.trim() || !message?.trim()) throw new Error('Votre nom et votre message sont obligatoires.');
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error('Adresse e-mail invalide.');
+      const jour = Date.now() - 86400e3;
+      if ((db.demandes || []).filter((x) => x.email === email && new Date(x.created_at) > jour).length >= 3) {
+        throw new Error('Vous avez déjà envoyé plusieurs demandes aujourd\'hui : nous vous répondrons très vite.');
+      }
+      const d = {
+        id: id(), motif, nom: nom.trim(), email, sujet: sujet?.trim() || null, message: message.trim(), details,
+        statut: 'nouvelle', notes_internes: '', user_id: moiBrut()?.id || null, created_at: maintenant(), updated_at: maintenant(),
+      };
+      db.demandes = (db.demandes || []).concat(d);
+      ecrireDb(db);
+      return d.id;
+    },
+    async listDemandes() {
+      exigerSuperAdmin();
+      const db = lireDb();
+      return copie(db.demandes || []).map((d) => ({ ...d, nb_reponses: (db.demande_messages || []).filter((m) => m.demande_id === d.id).length }))
+        .sort((a, b) => b.created_at.localeCompare(a.created_at));
+    },
+    async listMessagesDemande(demandeId) {
+      exigerSuperAdmin();
+      return copie((lireDb().demande_messages || []).filter((m) => m.demande_id === demandeId)).sort((a, b) => a.created_at.localeCompare(b.created_at));
+    },
+    async saveDemande(demandeId, d) {
+      exigerSuperAdmin();
+      const db = lireDb();
+      const x = db.demandes.find((y) => y.id === demandeId);
+      ['statut', 'notes_internes', 'gn_cree'].forEach((k) => { if (k in d) x[k] = d[k]; });
+      x.updated_at = maintenant();
+      ecrireDb(db);
+    },
+    async repondreDemande(demandeId, texte) {
+      exigerSuperAdmin();
+      if (!texte?.trim()) throw new Error('Écrivez votre réponse.');
+      const db = lireDb();
+      const x = db.demandes.find((y) => y.id === demandeId);
+      db.demande_messages = (db.demande_messages || []).concat({ id: id(), demande_id: demandeId, auteur: moiBrut().id, de_la_forge: true, texte: texte.trim(), created_at: maintenant() });
+      if (x.statut === 'nouvelle') x.statut = 'en_cours';
+      x.updated_at = maintenant();
+      ecrireDb(db);
+    },
+    async supprimerDemande(demandeId) {
+      exigerSuperAdmin();
+      const db = lireDb();
+      db.demandes = db.demandes.filter((y) => y.id !== demandeId);
+      db.demande_messages = (db.demande_messages || []).filter((m) => m.demande_id !== demandeId);
+      ecrireDb(db);
+    },
+
     async setSuperAdmin(userId, oui) {
       exigerAdmin();
       if (userId === moi().id) throw new Error('Vous ne pouvez pas changer votre propre statut de super admin.');

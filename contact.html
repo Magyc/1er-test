@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Contact · La Forge</title>
+  <meta name="description" content="Écrire à l'équipe de La Forge : ouvrir un GN, poser une question, proposer un partenariat.">
+  <link rel="stylesheet" href="css/style.css?v=32">
+</head>
+<body class="forge">
+  <header class="entete">
+    <a class="marque" href="index.html">La Forge</a>
+    <nav>
+      <a href="index.html#gns">Les GN</a>
+      <a href="contact.html" aria-current="page">Contact</a>
+      <a class="bouton bouton-petit" href="connexion.html" id="lien-espace">Se connecter</a>
+    </nav>
+  </header>
+
+  <main class="page page-contact">
+    <h1>Nous écrire</h1>
+    <p class="aide">Une idée, une question, un GN à ouvrir sur La Forge ? Nous lisons tout et répondons par e-mail.</p>
+
+    <form id="form-contact" class="formulaire carte" novalidate>
+      <fieldset class="champ motifs">
+        <legend>Votre demande concerne… <span class="requis">*</span></legend>
+        <label class="motif"><input type="radio" name="motif" value="creer_gn"><span><strong>Ouvrir un GN</strong><small>Gérer votre jeu sur La Forge</small></span></label>
+        <label class="motif"><input type="radio" name="motif" value="question"><span><strong>Une question</strong><small>Sur La Forge ou son fonctionnement</small></span></label>
+        <label class="motif"><input type="radio" name="motif" value="partenariat"><span><strong>Un partenariat</strong><small>Artisan, costumier, lieu, boutique…</small></span></label>
+        <label class="motif"><input type="radio" name="motif" value="technique"><span><strong>Un problème</strong><small>Quelque chose ne marche pas</small></span></label>
+        <label class="motif"><input type="radio" name="motif" value="autre"><span><strong>Autre chose</strong><small>Tout le reste</small></span></label>
+      </fieldset>
+
+      <div class="grille">
+        <div class="champ"><label for="ct-nom">Votre nom</label><input id="ct-nom" name="nom" autocomplete="name" maxlength="120" required></div>
+        <div class="champ"><label for="ct-email">Votre e-mail</label><input id="ct-email" name="email" type="email" autocomplete="email" required><small>Pour vous répondre, rien d'autre.</small></div>
+      </div>
+
+      <div id="ct-details" class="grille"></div>
+
+      <div class="champ"><label for="ct-message">Votre message</label><textarea id="ct-message" name="message" rows="6" maxlength="5000" required></textarea></div>
+
+      <!-- piège à robots : invisible pour les humains -->
+      <div class="pot-de-miel" aria-hidden="true"><label for="ct-site">Ne pas remplir</label><input id="ct-site" name="site_web" tabindex="-1" autocomplete="off"></div>
+
+      <p class="aide">Vos coordonnées servent uniquement à traiter votre demande. Elles ne sont ni publiées ni transmises.</p>
+      <div class="actions"><button class="bouton" type="submit">Envoyer</button></div>
+    </form>
+
+    <div id="contact-ok" class="encart" hidden></div>
+  </main>
+
+  <footer class="pied">La Forge · <a href="index.html#gns">Les GN</a> · <a href="contact.html">Contact</a> <span id="pied-don"></span></footer>
+
+  <script type="module" src="js/contact.js?v=32"></script>
+</body>
+</html>

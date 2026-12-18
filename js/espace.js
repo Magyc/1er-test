@@ -1,5 +1,5 @@
 // Espace connecté : joueurs et ORGA.
-import { getApi } from './api.js?v=30';
+import { getApi } from './api.js?v=32';
 import {
   esc, fmtDateCourte, datesEvenement, compteARebours, joursAvant, texteEnParagraphes, toast, action,
   lireFormulaire, bandeauDemo, champsProfilHtml, profilComplet, nomComplet,
@@ -7,8 +7,8 @@ import {
   AMBIANCES, MODULES, modulesActifs, appliquerApparence, marqueHtml, estOrgaRole, demanderInscription, textePlaces, tarifsHtml,
   champsPersoHtml, donneesPerso, champsFiche, TYPES_CHAMP, champsFichePnj, champsHtml, lireChamps, recrutePnj, CHAMPS_DEFAUT, CHAMPS_PNJ_DEFAUT,
   demanderMotDePasse, SEXES,
-} from './ui.js?v=30';
-import { brancherIndicateurMdp, erreurMotDePasse } from './motdepasse.js?v=30';
+} from './ui.js?v=32';
+import { brancherIndicateurMdp, erreurMotDePasse } from './motdepasse.js?v=32';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -101,9 +101,11 @@ const MENU_FORGE = [
   ['jeux', 'Mes jeux', false],
   ['profil', 'Mon profil', false],
   ['gns', 'Gestion des GN', true],
+  ['demandes', 'Demandes', true],
   ['comptes', 'Comptes', true],
 ];
-const VUES_FORGE = { jeux: () => ecranChoixGn(gns), profil: vueProfil, gns: vueGns, comptes: vueAdmin };
+const VUES_FORGE = { jeux: () => ecranChoixGn(gns), profil: vueProfil, gns: vueGns, demandes: vueDemandes, comptes: vueAdmin };
+let nbDemandesNouvelles = 0; // affiché à côté de « Demandes » dans le menu du super admin
 
 const estSuperAdmin = () => !!session.profile.super_admin;
 
@@ -111,7 +113,8 @@ let ficheDePnj = false; // la fiche ouverte (#joueur/…) est celle d'un PNJ
 function dessinerMenu(courante) {
   const lien = ([id, libelle]) => {
     const actif = id === courante || (courante === 'joueur' && id === (ficheDePnj ? 'pnjs' : 'joueurs'));
-    return `<a href="#${id}"${actif ? ' class="actif" aria-current="page"' : ''}>${esc(libelle)}</a>`;
+    const compteur = id === 'demandes' && nbDemandesNouvelles ? ` <span class="compteur" title="Nouvelles demandes">${nbDemandesNouvelles}</span>` : '';
+    return `<a href="#${id}"${actif ? ' class="actif" aria-current="page"' : ''}>${esc(libelle)}${compteur}</a>`;
   };
   let html = '';
   // Deux espaces séparés : la plateforme (hors GN) ou le GN ouvert, jamais les deux
@@ -137,6 +140,9 @@ async function router() {
   if (VUES_FORGE[nom] || !gnCourant) {
     let cle = VUES_FORGE[nom] ? nom : 'jeux';
     if (MENU_FORGE.find(([id]) => id === cle)[2] && !estSuperAdmin()) cle = 'jeux';
+    if (estSuperAdmin()) {
+      nbDemandesNouvelles = await api.listDemandes().then((l) => l.filter((d) => d.statut === 'nouvelle').length).catch(() => 0);
+    }
     dessinerMenu(cle);
     vue.innerHTML = '<p class="chargement">Chargement…</p>';
     try {
@@ -1226,10 +1232,12 @@ async function vueEvenement() {
       <div class="champ"><label for="e-prix-j">Prix joueur</label><input id="e-prix-j" name="prix_joueur" value="${esc(ev.prix_joueur)}" placeholder="Ex. : 60 € (repas compris)"></div>
       <div class="champ"><label for="e-prix-p">Prix PNJ</label><input id="e-prix-p" name="prix_pnj" value="${esc(ev.prix_pnj)}" placeholder="Ex. : 25 €"></div>
       <div class="champ"><label for="e-billet">Lien de la billetterie</label><input id="e-billet" name="billetterie_url" type="url" value="${esc(ev.billetterie_url)}" placeholder="https://…"><small>HelloAsso, Weezevent… Affiché sur la page du GN.</small></div>
+      ${estSuperAdmin() ? `
       <div class="champ"><label for="e-suite">Suite de</label>
         <select id="e-suite" name="suite_de"><option value="">— aucun (nouveau jeu)</option>${gns.filter((g) => g.id !== ev.id).map((g) => `<option value="${esc(g.id)}"${ev.suite_de === g.id ? ' selected' : ''}>${esc(g.nom)}</option>`).join('')}</select>
         <small>Les joueurs pourront reprendre leur perso vivant de ce GN.</small></div>
       <div class="champ"><label for="e-annees">Années écoulées en jeu depuis</label><input id="e-annees" name="annees_ecoulees" type="number" min="0" value="${esc(ev.annees_ecoulees ?? 0)}"><small>L'âge des persos repris avance d'autant.</small></div>
+      ` : ''}
       <div class="champ"><label for="e-mode">Mode d'inscription</label>
         <select id="e-mode" name="inscription_mode">
           <option value="directe"${ev.inscription_mode !== 'invitation' ? ' selected' : ''}>Directe : tout le monde s'inscrit, un ORGA+ valide</option>
@@ -1316,7 +1324,7 @@ async function vueEvenement() {
     d.places_max = d.places_max ? Number(d.places_max) : null;
     d.places_pnj = d.places_pnj ? Number(d.places_pnj) : null;
     d.age_min = d.age_min === '' || d.age_min == null ? null : Number(d.age_min);
-    d.annees_ecoulees = Number(d.annees_ecoulees || 0);
+    if ('annees_ecoulees' in d) d.annees_ecoulees = Number(d.annees_ecoulees || 0);
     d.billetterie_url = d.billetterie_url || null;
     if (d.inscription_mode === 'invitation' && codeSaisi.length < 4) {
       toast('Choisissez un code d\'invitation d\'au moins 4 caractères.', 'erreur');
@@ -1943,7 +1951,7 @@ const versAdresse = (t) => (t || '').toLowerCase().normalize('NFD').replace(/[\u
   .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50);
 
 async function vueGns(ouvert) {
-  const [tous, parts, comptes] = await Promise.all([api.listGns(), api.listParticipationsToutes(), api.listComptes(null)]);
+  const [tous, parts, comptes, reglages] = await Promise.all([api.listGns(), api.listParticipationsToutes(), api.listComptes(null), api.getReglages()]);
   const nom = (uid) => nomComplet(comptes.find((c) => c.id === uid) || {});
   const de = (g) => parts.filter((x) => x.gn_id === g.id);
   const options = (sel) => Object.entries(STATUTS_GN).map(([k, l]) => `<option value="${k}"${sel === k ? ' selected' : ''}>${esc(l)}</option>`).join('');
@@ -2000,13 +2008,50 @@ async function vueGns(ouvert) {
           <select id="g-resp" name="responsable"><option value="">— plus tard</option>${comptes.slice().sort((a, b) => nomComplet(a).localeCompare(nomComplet(b))).map((c) => `<option value="${esc(c.id)}">${esc(nomComplet(c))} (${esc(c.email)})</option>`).join('')}</select></div>
         <div class="actions pleine"><button class="bouton" type="submit">Créer le GN</button></div>
       </form>
+    </section>
+
+    <section class="carte">
+      <h2>Réglages de La Forge</h2>
+      <form id="form-reglages" class="formulaire grille">
+        <div class="champ"><label for="r-don">Lien de dons</label><input id="r-don" name="don_url" type="url" value="${esc(reglages.don_url || '')}" placeholder="https://www.helloasso.com/…"><small class="aide">Vide : pas de bouton « Soutenir La Forge ». Affiché sur l'accueil et en pied de page du contact.</small></div>
+        <div class="champ"><label for="r-don-texte">Texte d'appel aux dons</label><input id="r-don-texte" name="don_texte" value="${esc(reglages.don_texte || '')}" placeholder="La Forge est gratuite et sans publicité…"></div>
+        <div class="actions pleine"><button class="bouton" type="submit">Enregistrer</button></div>
+      </form>
     </section>`;
+
+  const fr = document.getElementById('form-reglages');
+  fr.onsubmit = (e) => {
+    e.preventDefault();
+    action(e.submitter, () => api.saveReglages(lireFormulaire(fr)), 'Réglages enregistrés.');
+  };
 
   const form = document.getElementById('form-gn');
   let slugTouche = false;
   const apercu = () => { document.getElementById('g-apercu').textContent = form.slug.value || '…'; };
   form.nom.oninput = () => { if (!slugTouche) form.slug.value = versAdresse(form.nom.value); apercu(); };
   form.slug.oninput = () => { slugTouche = true; form.slug.value = versAdresse(form.slug.value).replace(/-$/, '') + (form.slug.value.endsWith('-') ? '-' : ''); apercu(); };
+  // « Créer ce GN » depuis une demande : formulaire prérempli
+  let depuisDemande = null;
+  try { depuisDemande = JSON.parse(sessionStorage.getItem('forge-gn-demande') || 'null'); } catch (e) { depuisDemande = null; }
+  if (depuisDemande) {
+    const det = depuisDemande.details || {};
+    form.nom.value = det.nom_gn || '';
+    form.slug.value = versAdresse(det.nom_gn || '');
+    form.lieu.value = det.lieu || '';
+    form.statut.value = 'brouillon';
+    const compte = comptes.find((c) => (c.email || '').toLowerCase() === depuisDemande.email);
+    if (compte) form.responsable.value = compte.id;
+    apercu();
+    document.getElementById('titre-creation').textContent = `Créer le GN demandé par ${depuisDemande.nom}`;
+    const note = document.createElement('p');
+    note.className = 'encart';
+    note.innerHTML = `Demande de <strong>${esc(depuisDemande.nom)}</strong> (${esc(depuisDemande.email)})${det.asso ? ` · ${esc(det.asso)}` : ''}${det.dates ? ` · ${esc(det.dates)}` : ''}${det.joueurs ? ` · ${esc(det.joueurs)} joueurs` : ''}.
+      ${compte ? 'Son compte est choisi comme ORGA+ responsable.' : 'Cette personne n\'a pas encore de compte : vous la nommerez ORGA+ quand elle en aura créé un.'}
+      <button type="button" class="lien" id="annuler-demande">Annuler</button>`;
+    form.before(note);
+    document.getElementById('annuler-demande').onclick = () => { sessionStorage.removeItem('forge-gn-demande'); vueGns(); };
+    setTimeout(() => document.getElementById('carte-creation').scrollIntoView({ behavior: 'smooth' }), 50);
+  }
   form.onsubmit = (e) => {
     e.preventDefault();
     const d = lireFormulaire(form);
@@ -2017,6 +2062,11 @@ async function vueGns(ouvert) {
     action(form.querySelector('[type=submit]'), async () => {
       const g = await api.creerGn(champs, modele || null);
       if (responsable) await api.setRoleGn(responsable, 'mjplus', g.id);
+      if (depuisDemande) {
+        await api.saveDemande(depuisDemande.id, { gn_cree: g.id, statut: 'traitee' });
+        sessionStorage.removeItem('forge-gn-demande');
+        depuisDemande = null;
+      }
       await vueGns(g.id);
     }, 'GN créé.');
   };
@@ -2106,6 +2156,115 @@ async function vueGns(ouvert) {
     zone.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
   if (ouvert && tous.some((g) => g.id === ouvert)) dessinerEquipe(tous.find((g) => g.id === ouvert));
+}
+
+// ---------------------------------------------------------------------
+//  Demandes de contact (super admin)
+// ---------------------------------------------------------------------
+const MOTIFS_DEMANDE = { creer_gn: 'Ouvrir un GN', question: 'Question', partenariat: 'Partenariat', technique: 'Problème technique', autre: 'Autre' };
+const STATUTS_DEMANDE = { nouvelle: 'Nouvelle', en_cours: 'En cours', traitee: 'Traitée', archivee: 'Archivée' };
+const DETAILS_DEMANDE = {
+  nom_gn: 'Nom du GN', asso: 'Association', dates: 'Dates envisagées', joueurs: 'Joueurs prévus', lieu: 'Lieu',
+  structure: 'Structure', activite: 'Activité', site: 'Site web', page: 'Page', appareil: 'Appareil',
+};
+
+async function vueDemandes(ouverte) {
+  const demandes = await api.listDemandes();
+  nbDemandesNouvelles = demandes.filter((d) => d.statut === 'nouvelle').length;
+  dessinerMenu('demandes');
+  const filtres = { statut: 'actives', motif: '' };
+  vue.innerHTML = `
+    <h1>Demandes <span class="compteur">${demandes.length}</span></h1>
+    <p class="aide">Les messages envoyés depuis la page <a href="contact.html" target="_blank">Contact</a>. Répondez ici : la réponse est gardée dans l'historique${api.mode === 'demo' ? ' (en mode réel, elle partira aussi par e-mail)' : ' et sera envoyée par e-mail dès que l\'envoi sera branché'}.</p>
+    <div class="filtres">
+      <select id="dm-statut" aria-label="Statut"><option value="actives">Nouvelles et en cours</option>${Object.entries(STATUTS_DEMANDE).map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('')}<option value="">Toutes</option></select>
+      <select id="dm-motif" aria-label="Motif"><option value="">Tous les motifs</option>${Object.entries(MOTIFS_DEMANDE).map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('')}</select>
+    </div>
+    <div class="demandes">
+      <ul class="liste-demandes" id="dm-liste"></ul>
+      <div id="dm-detail" class="carte dm-detail"><p class="vide">Choisissez une demande.</p></div>
+    </div>`;
+  const liste = document.getElementById('dm-liste');
+  const dessinerListe = () => {
+    const vues = demandes.filter((d) => (filtres.statut === 'actives' ? ['nouvelle', 'en_cours'].includes(d.statut) : !filtres.statut || d.statut === filtres.statut)
+      && (!filtres.motif || d.motif === filtres.motif));
+    liste.innerHTML = vues.length ? vues.map((d) => `
+      <li><button type="button" data-dm="${esc(d.id)}" class="${d.id === ouverte ? 'actif' : ''}${d.statut === 'nouvelle' ? ' nouvelle' : ''}">
+        <span class="dm-haut"><span class="badge badge-dm-${d.statut}">${esc(STATUTS_DEMANDE[d.statut])}</span> <small>${esc(new Date(d.created_at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }))}</small></span>
+        <strong>${esc(d.sujet || MOTIFS_DEMANDE[d.motif])}</strong>
+        <small>${esc(d.nom)} · ${esc(MOTIFS_DEMANDE[d.motif])}${d.nb_reponses ? ` · ${d.nb_reponses} réponse(s)` : ''}</small>
+      </button></li>`).join('') : '<li class="vide">Aucune demande ici.</li>';
+    liste.querySelectorAll('[data-dm]').forEach((b) => { b.onclick = () => ouvrir(b.dataset.dm); });
+  };
+  document.getElementById('dm-statut').onchange = (e) => { filtres.statut = e.target.value; dessinerListe(); };
+  document.getElementById('dm-motif').onchange = (e) => { filtres.motif = e.target.value; dessinerListe(); };
+
+  async function ouvrir(idDemande) {
+    ouverte = idDemande;
+    const d = demandes.find((x) => x.id === idDemande);
+    if (!d) return;
+    liste.querySelectorAll('[data-dm]').forEach((b) => b.classList.toggle('actif', b.dataset.dm === idDemande));
+    const messages = await api.listMessagesDemande(d.id);
+    const quand = (t) => new Date(t).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' });
+    const details = Object.entries(d.details || {}).filter(([, v]) => v);
+    const zone = document.getElementById('dm-detail');
+    zone.innerHTML = `
+      <div class="dm-entete">
+        <div><h2>${esc(d.sujet || MOTIFS_DEMANDE[d.motif])}</h2>
+        <p class="aide">${esc(MOTIFS_DEMANDE[d.motif])} · ${esc(d.nom)} · <a href="mailto:${esc(d.email)}">${esc(d.email)}</a>${d.user_id ? ' · a un compte' : ''}</p></div>
+        <select id="dm-change-statut" aria-label="Statut de la demande">${Object.entries(STATUTS_DEMANDE).map(([k, l]) => `<option value="${k}"${d.statut === k ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>
+      </div>
+      ${details.length ? `<dl class="dm-infos">${details.map(([k, v]) => `<div><dt>${esc(DETAILS_DEMANDE[k] || k)}</dt><dd>${/^https?:\/\//.test(v) ? `<a href="${esc(v)}" target="_blank" rel="noopener">${esc(v)}</a>` : esc(v)}</dd></div>`).join('')}</dl>` : ''}
+      ${d.motif === 'creer_gn' ? (d.gn_cree
+        ? `<p class="encart">GN créé à partir de cette demande : <a href="#gns/${esc(d.gn_cree)}">voir dans la gestion des GN</a>.</p>`
+        : '<p><button type="button" class="bouton" id="dm-creer-gn">Créer ce GN</button> <small class="aide">Ouvre le formulaire de création prérempli (en brouillon).</small></p>') : ''}
+      <ol class="fil">
+        <li class="fil-msg demandeur"><small>${esc(d.nom)} · ${esc(quand(d.created_at))}</small>${texteEnParagraphes(d.message)}</li>
+        ${messages.map((m) => `<li class="fil-msg forge"><small>La Forge · ${esc(quand(m.created_at))}</small>${texteEnParagraphes(m.texte)}</li>`).join('')}
+      </ol>
+      <form id="dm-reponse" class="formulaire">
+        <div class="champ"><label for="dm-texte">Répondre à ${esc(d.nom)}</label><textarea id="dm-texte" name="texte" rows="4" required></textarea></div>
+        <div class="actions"><button class="bouton" type="submit">Envoyer la réponse</button></div>
+      </form>
+      <form id="dm-notes" class="formulaire">
+        <div class="champ"><label for="dm-notes-texte">Notes internes <small class="aide">(jamais visibles du demandeur)</small></label><textarea id="dm-notes-texte" name="notes_internes" rows="3">${esc(d.notes_internes || '')}</textarea></div>
+        <div class="actions"><button class="bouton bouton-secondaire" type="submit">Enregistrer les notes</button>
+        <button type="button" class="lien lien-danger" id="dm-suppr">Supprimer la demande</button></div>
+      </form>`;
+    document.getElementById('dm-change-statut').onchange = (e) => action(e.target, async () => {
+      await api.saveDemande(d.id, { statut: e.target.value });
+      d.statut = e.target.value;
+      nbDemandesNouvelles = demandes.filter((x) => x.statut === 'nouvelle').length;
+      dessinerMenu('demandes');
+      dessinerListe();
+    }, 'Statut modifié.');
+    const fr = document.getElementById('dm-reponse');
+    fr.onsubmit = (e) => {
+      e.preventDefault();
+      action(e.submitter, async () => {
+        await api.repondreDemande(d.id, fr.texte.value);
+        await vueDemandes(d.id);
+      }, 'Réponse enregistrée.');
+    };
+    const fn = document.getElementById('dm-notes');
+    fn.onsubmit = (e) => {
+      e.preventDefault();
+      action(e.submitter, async () => { await api.saveDemande(d.id, { notes_internes: fn.notes_internes.value }); d.notes_internes = fn.notes_internes.value; }, 'Notes enregistrées.');
+    };
+    document.getElementById('dm-suppr').onclick = (e) => {
+      if (!confirm(`Supprimer définitivement la demande de ${d.nom} et ses échanges ?`)) return;
+      action(e.target, async () => { await api.supprimerDemande(d.id); await vueDemandes(); }, 'Demande supprimée.');
+    };
+    const creer = document.getElementById('dm-creer-gn');
+    if (creer) {
+      creer.onclick = () => {
+        sessionStorage.setItem('forge-gn-demande', JSON.stringify({ id: d.id, nom: d.nom, email: d.email, details: d.details || {} }));
+        location.hash = '#gns';
+      };
+    }
+  }
+  dessinerListe();
+  if (ouverte) await ouvrir(ouverte);
 }
 
 const DROITS = [

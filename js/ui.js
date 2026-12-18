@@ -595,3 +595,12 @@ export function demanderMotDePasse(titre, message) {
     d.showModal();
   });
 }
+
+// Bouton « Soutenir La Forge » (lien de dons réglé par le super admin) ; discret = simple lien de pied de page
+export function lienDonHtml(reglages, discret = false) {
+  const url = reglages?.don_url;
+  if (!/^https?:\/\//.test(url || '')) return '';
+  return discret
+    ? `· <a href="${esc(url)}" target="_blank" rel="noopener">Soutenir La Forge ♥</a>`
+    : `<a class="bouton bouton-secondaire" href="${esc(url)}" target="_blank" rel="noopener">Soutenir La Forge ♥</a>`;
+}

@@ -508,3 +508,45 @@ th.triable[data-sens="desc"]::after { content: ' ▼'; opacity: 1; color: var(--
 .cta-bas p { color: var(--texte-doux); margin: 0 0 1rem; }
 .visuellement-cache { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .hero .zone-inscription { margin-top: 1.6rem; }
+
+/* Formulaire de contact */
+.page-contact { max-width: 760px; }
+.motifs { border: 0; padding: 0; margin: 0 0 1rem; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: .6rem; }
+.motifs legend { font-weight: 600; margin-bottom: .6rem; }
+.motif { display: flex; gap: .6rem; align-items: flex-start; padding: .7rem .9rem; border: 1px solid var(--bordure); border-radius: var(--rayon); background: var(--fond-champ); cursor: pointer; }
+.motif:has(input:checked) { border-color: var(--accent); background: var(--accent-clair); }
+.motif input { width: auto; margin-top: .25rem; }
+.motif small { display: block; color: var(--texte-doux); }
+.pot-de-miel { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+.soutien { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.soutien p { margin: 0; color: var(--texte-doux); max-width: 640px; }
+
+/* Demandes de contact (super admin) */
+.demandes { display: grid; grid-template-columns: minmax(240px, 320px) 1fr; gap: 1rem; align-items: start; }
+@media (max-width: 860px) { .demandes { grid-template-columns: 1fr; } }
+.liste-demandes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .5rem; }
+.liste-demandes button { width: 100%; text-align: left; display: flex; flex-direction: column; gap: .15rem; padding: .7rem .9rem; background: var(--fond-carte); border: 1px solid var(--bordure); border-radius: var(--rayon); color: var(--texte); cursor: pointer; font: inherit; }
+.liste-demandes button.actif { border-color: var(--accent); background: var(--accent-clair); }
+.liste-demandes button.nouvelle strong::before { content: '● '; color: var(--accent); }
+.liste-demandes small { color: var(--texte-doux); }
+.dm-haut { display: flex; justify-content: space-between; align-items: center; }
+.badge-dm-nouvelle { background: var(--accent-clair); color: var(--accent); }
+.badge-dm-en_cours { background: var(--attention-clair); color: var(--attention); }
+.badge-dm-traitee { background: var(--ok-clair); color: var(--ok); }
+.badge-dm-archivee { background: var(--fond-champ); color: var(--texte-doux); }
+.dm-detail { margin: 0; }
+.dm-entete { display: flex; justify-content: space-between; gap: 1rem; align-items: flex-start; flex-wrap: wrap; }
+.dm-entete h2 { margin: 0 0 .2rem; }
+.dm-entete select { width: auto; }
+.dm-infos { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: .5rem 1rem; margin: 1rem 0; }
+.dm-infos dt { font-size: .75rem; text-transform: uppercase; letter-spacing: .08em; color: var(--texte-doux); }
+.dm-infos dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.fil { list-style: none; padding: 0; margin: 1rem 0; display: flex; flex-direction: column; gap: .7rem; }
+.fil-msg { padding: .7rem 1rem; border-radius: var(--rayon); border: 1px solid var(--bordure); max-width: 85%; }
+.fil-msg small { color: var(--texte-doux); }
+.fil-msg p { margin: .3rem 0 0; }
+.fil-msg.demandeur { background: var(--fond-champ); }
+.fil-msg.forge { background: var(--accent-clair); align-self: flex-end; }
+.page-contact .grille { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0 1rem; }
+.page-contact .grille .pleine { grid-column: 1 / -1; }
+.motif input { accent-color: var(--accent); }
