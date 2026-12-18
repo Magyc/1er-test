@@ -1,10 +1,10 @@
 // Espace connecté : joueurs et MJ.
-import { getApi } from './api.js?v=16';
+import { getApi } from './api.js?v=17';
 import {
   esc, fmtDateCourte, datesEvenement, compteARebours, joursAvant, texteEnParagraphes, toast, action,
   lireFormulaire, bandeauDemo, champsProfilHtml, profilComplet, nomComplet,
   badgeStatut, STATUTS_PERSO, age, boutonsFichierHtml, brancherBoutonsFichier, ROLES, ROLES_GN, STATUTS_GN, niveauRole, badgeRole, carteMembreHtml, redimensionnerImage, avatarHtml,
-} from './ui.js?v=16';
+} from './ui.js?v=17';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -88,11 +88,12 @@ function dessinerMenu(courante) {
     return `<a href="#${id}"${actif ? ' class="actif" aria-current="page"' : ''}>${esc(libelle)}</a>`;
   };
   let html = '';
-  // Menu de la plateforme (commun à tous les GN), puis menu du GN ouvert
-  html += `<p class="menu-titre">La Forge à GN</p>${MENU_FORGE.filter(([, , sa]) => !sa || estSuperAdmin()).map(lien).join('')}`;
+  // Deux espaces séparés : la plateforme (hors GN) ou le GN ouvert, jamais les deux
   if (gnCourant) {
     const items = estMj() ? MENU_MJ.filter(([, , n]) => niveau() >= n) : MENU_JOUEUR;
-    html += `<p class="menu-titre">${esc(gnCourant.nom)}</p>${items.map(lien).join('')}`;
+    html = items.map(lien).join('');
+  } else {
+    html = MENU_FORGE.filter(([, , sa]) => !sa || estSuperAdmin()).map(lien).join('');
   }
   document.getElementById('menu').innerHTML = html;
   document.querySelector('.espace-corps').classList.toggle('sans-menu', !html);
@@ -100,7 +101,11 @@ function dessinerMenu(courante) {
 
 async function router() {
   const [nom, param] = (location.hash.slice(1) || (gnCourant ? 'accueil' : 'jeux')).split('/');
-  // pages de la plateforme
+  // pages de la plateforme : on quitte le GN ouvert
+  if (VUES_FORGE[nom] && gnCourant) {
+    quitterEspaceGn();
+    await rafraichirSession();
+  }
   if (VUES_FORGE[nom] || !gnCourant) {
     let cle = VUES_FORGE[nom] ? nom : 'jeux';
     if (MENU_FORGE.find(([id]) => id === cle)[2] && !estSuperAdmin()) cle = 'jeux';
@@ -1353,7 +1358,7 @@ async function vueInscription() {
       <p>${statut}</p>
       ${p.inscrit_le ? `<p class="aide">Inscrit le ${esc(fmtDateCourte(p.inscrit_le))}.</p>` : ''}
       <p>Vos MJ référents : ${nomsReferents(refs)}</p>
-      <p class="aide">Vos infos personnelles (contacts, urgence, santé…) sont dans <a href="#profil">Mon profil</a>, commun à tous vos GN.</p>
+      <p class="aide">Vos infos personnelles (contacts, urgence, santé…) sont dans votre <a href="#profil">profil global</a> (La Forge à GN), commun à tous vos GN.</p>
     </section>
     <form id="form-inscription" class="formulaire carte">
       <h2>Remarques pour l'orga de ce GN</h2>
@@ -1748,20 +1753,31 @@ if (!gnCourant && miens.length === 1 && !gns.some((g) => !g.mon_role && g.id ===
   api.choisirGn(gnCourant.id);
 }
 await rafraichirSession();
-if (gns.length > 1 || !gnCourant) {
-  const b = document.createElement('button');
-  b.type = 'button';
+// En-tête : dans un GN, bouton pour revenir à La Forge (tous mes jeux, mon profil)
+function dessinerEntete() {
+  const marque = document.getElementById('marque');
+  document.getElementById('changer-gn')?.remove();
+  if (!gnCourant) {
+    marque.textContent = 'La Forge à GN';
+    marque.href = 'index.html';
+    document.title = 'Mon espace · La Forge à GN';
+    return;
+  }
+  marque.textContent = gnCourant.nom;
+  marque.href = `gn.html?g=${encodeURIComponent(gnCourant.slug)}`;
+  document.title = `Mon espace · ${gnCourant.nom}`;
+  const b = document.createElement('a');
   b.className = 'bouton bouton-petit bouton-secondaire';
   b.id = 'changer-gn';
-  b.textContent = 'Changer de jeu';
-  b.onclick = () => { location.hash = 'jeux'; };
+  b.href = '#jeux';
+  b.textContent = '← La Forge à GN';
+  b.title = 'Tous mes jeux et mon profil';
   document.querySelector('.utilisateur').prepend(b);
 }
-if (!gnCourant) {
-  document.getElementById('marque').textContent = 'La Forge à GN';
-} else {
-  document.getElementById('marque').textContent = gnCourant.nom;
-  document.getElementById('marque').href = `gn.html?g=${encodeURIComponent(gnCourant.slug)}`;
-  document.title = `Mon espace · ${gnCourant.nom}`;
+function quitterEspaceGn() {
+  gnCourant = null;
+  api.choisirGn(null);
+  dessinerEntete();
 }
+dessinerEntete();
 router();

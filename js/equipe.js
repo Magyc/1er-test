@@ -1,6 +1,6 @@
 // Page publique : présentation de l'équipe orga.
-import { getApi } from './api.js?v=16';
-import { bandeauDemo, carteMembreHtml, toast, niveauRole, gnDeLAdresse } from './ui.js?v=16';
+import { getApi } from './api.js?v=17';
+import { bandeauDemo, carteMembreHtml, toast, niveauRole, gnDeLAdresse } from './ui.js?v=17';
 
 const api = await getApi();
 bandeauDemo(api);
