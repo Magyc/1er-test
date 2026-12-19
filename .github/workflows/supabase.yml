@@ -63,10 +63,10 @@ jobs:
           for v in BREVO_API_KEY R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_JURIDICTION; do
             if [ -n "${!v}" ]; then args+=("$v=${!v}"); fi
           done
-          if [ ${#args[@]} -gt 0 ]; then supabase secrets set --project-ref "${{ steps.conf.outputs.ref }}" "${args[@]}"; fi
+          if [ ${#args[@]} -gt 0 ]; then supabase secrets set --yes --remote="${{ steps.conf.outputs.ref }}" "${args[@]}"; fi
 
       - name: Déployer les fonctions serveur
         if: steps.conf.outputs.pret == 'oui'
         run: |
-          supabase functions deploy forge-envoi --project-ref "${{ steps.conf.outputs.ref }}" --no-verify-jwt
-          supabase functions deploy forge-fichiers --project-ref "${{ steps.conf.outputs.ref }}"
+          supabase functions deploy forge-envoi --yes --use-api --remote="${{ steps.conf.outputs.ref }}" --no-verify-jwt
+          supabase functions deploy forge-fichiers --yes --use-api --remote="${{ steps.conf.outputs.ref }}"
