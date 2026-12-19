@@ -83,6 +83,13 @@ export function texteEnParagraphes(t) {
 }
 
 export function bandeauDemo(api) {
+  // version de test (test.forgerole.fr) : bandeau permanent, tout en haut, pour ne jamais la confondre avec la vraie
+  if (/^(test|forgerole-test)\./.test(location.hostname)) {
+    const t = document.createElement('div');
+    t.className = 'bandeau-demo bandeau-test';
+    t.textContent = 'Version de test de ForgeRôle : données fictives, tout peut être effacé. Le vrai site est forgerole.fr.';
+    queueMicrotask(() => document.body.prepend(t));
+  }
   if (api.mode !== 'demo') return;
   const b = document.createElement('div');
   b.className = 'bandeau-demo';

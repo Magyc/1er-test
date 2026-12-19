@@ -1,15 +1,25 @@
 // =====================================================================
 //  Configuration du site
-//  Laissez ces deux valeurs vides pour utiliser le MODE DÉMO
-//  (données fictives enregistrées seulement dans votre navigateur).
-//  Remplissez-les avec les valeurs de votre projet Supabase
-//  (Project Settings > API) pour passer en mode réel.
+//  Deux versions en ligne, chacune avec sa propre base Supabase :
+//   - production : forgerole.fr (les vrais comptes)
+//   - test       : test.forgerole.fr (données fictives, pour essayer
+//                  les nouveautés avant de les passer en production)
+//  Une base laissée vide (URL et clé '') = MODE DÉMO (données fictives
+//  enregistrées seulement dans votre navigateur).
+//  Les URL et clés « publishable » sont publiques : jamais de clé secrète ici.
 // =====================================================================
-export const SUPABASE_URL = 'https://bpllhttcrjpulggwovrt.supabase.co';
-export const SUPABASE_ANON_KEY = 'sb_publishable_QV-NaQKc4EgfT0VgyT4xCg_pZSRl20E';
-// Facultatif : adresse publique du bucket Cloudflare R2 « forge-public »
-// (ex. https://fichiers.mon-domaine.fr). Vide = les fichiers restent dans Supabase Storage.
-export const R2_PUBLIC_URL = 'https://fichiers.forgerole.fr';
+const URL_PROD = 'https://bpllhttcrjpulggwovrt.supabase.co';
+const CLE_PROD = 'sb_publishable_QV-NaQKc4EgfT0VgyT4xCg_pZSRl20E';
+const URL_TEST = '';
+const CLE_TEST = '';
+// Fichiers publics (bucket Cloudflare R2 « forge-public ») ; la version de test range les siens sous test/
+const FICHIERS = 'https://fichiers.forgerole.fr';
+
+// test.forgerole.fr (ou l'adresse workers.dev du site de test) = version de test
+export const VERSION_TEST = /^(test|forgerole-test)\./.test(location.hostname);
+export const SUPABASE_URL = VERSION_TEST ? URL_TEST : URL_PROD;
+export const SUPABASE_ANON_KEY = VERSION_TEST ? CLE_TEST : CLE_PROD;
+export const R2_PUBLIC_URL = VERSION_TEST ? `${FICHIERS}/test` : FICHIERS;
 // Adresses où le site reste en MODE DÉMO même si Supabase est configuré :
-// la copie GitHub Pages sert de bac à sable, le vrai site est sur son propre domaine.
+// la copie GitHub Pages sert de bac à sable.
 export const DEMO_SUR = ['github.io', 'localhost', '127.0.0.1'];

@@ -18,9 +18,11 @@ export const r2Actif = !!(compte && cle && secret);
 const aws = r2Actif ? new AwsClient({ accessKeyId: cle!, secretAccessKey: secret!, service: 's3', region: 'auto' }) : null;
 
 // Où ranger un fichier du site sur R2
+// La version de test partage les buckets mais range tout sous un préfixe (R2_PREFIXE = 'test/').
+const prefixe = (Deno.env.get('R2_PREFIXE') ?? '').replace(/^\/+/, '');
 export function objet(espace: string, chemin: string): string {
   const bucket = espace === 'documents' ? BUCKET_PUBLIC : BUCKET_PRIVE;
-  const cleObjet = espace === 'documents' ? chemin : `${espace}/${chemin}`;
+  const cleObjet = prefixe + (espace === 'documents' ? chemin : `${espace}/${chemin}`);
   return `https://${hote}/${bucket}/${cleObjet.split('/').map(encodeURIComponent).join('/')}`;
 }
 

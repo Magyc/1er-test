@@ -1,21 +1,24 @@
 # Met à jour la base Supabase (supabase/schema.sql) et déploie les fonctions serveur
-# à chaque modification poussée sur main. Ne fait rien tant que le site est en mode démo.
+# à chaque modification poussée : branche main -> base de production (forgerole.fr),
+# branche test -> base de test (test.forgerole.fr). Ne fait rien pour une base non configurée.
 # Secrets à créer (Settings > Secrets and variables > Actions) : voir le guide de mise en ligne.
 name: Base et fonctions Supabase
 
 on:
   push:
-    branches: [main]
+    branches: [main, test]
     paths: ['supabase/**', 'js/config.js', '.github/workflows/supabase.yml']
   workflow_dispatch:
 
-concurrency: supabase
+concurrency: supabase-${{ github.ref_name }}
 
 jobs:
   deployer:
     runs-on: ubuntu-latest
     env:
-      DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      CIBLE: ${{ github.ref_name == 'test' && 'TEST' || 'PROD' }}
+      DB_URL: ${{ github.ref_name == 'test' && secrets.SUPABASE_DB_URL_TEST || secrets.SUPABASE_DB_URL }}
+      R2_PREFIXE: ${{ github.ref_name == 'test' && 'test/' || '' }}
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
       BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
       R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
@@ -28,15 +31,15 @@ jobs:
       - name: Lire la configuration du site
         id: conf
         run: |
-          url=$(grep -oP "SUPABASE_URL = '\K[^']*" js/config.js || true)
+          url=$(grep -oP "URL_$CIBLE = '\K[^']*" js/config.js || true)
           ref=$(echo "$url" | sed -nE 's#^https://([a-z0-9]+)\.supabase\.co/?$#\1#p')
           echo "url=$url" >> "$GITHUB_OUTPUT"
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
           if [ -z "$ref" ]; then
-            echo "::notice::Site en mode démo (js/config.js vide) : rien à déployer."
+            echo "::notice::Base $CIBLE non configurée dans js/config.js : rien à déployer."
             echo "pret=non" >> "$GITHUB_OUTPUT"
           elif [ -z "$DB_URL" ] || [ -z "$SUPABASE_ACCESS_TOKEN" ]; then
-            echo "::error::Il manque le secret SUPABASE_DB_URL ou SUPABASE_ACCESS_TOKEN."
+            echo "::error::Il manque le secret de la base ($CIBLE : SUPABASE_DB_URL ou SUPABASE_DB_URL_TEST) ou SUPABASE_ACCESS_TOKEN."
             exit 1
           else
             echo "pret=oui" >> "$GITHUB_OUTPUT"
@@ -60,7 +63,7 @@ jobs:
         if: steps.conf.outputs.pret == 'oui'
         run: |
           args=()
-          for v in BREVO_API_KEY R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_JURIDICTION; do
+          for v in BREVO_API_KEY R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_JURIDICTION R2_PREFIXE; do
             if [ -n "${!v}" ]; then args+=("$v=${!v}"); fi
           done
           if [ ${#args[@]} -gt 0 ]; then supabase secrets set --yes --remote="${{ steps.conf.outputs.ref }}" "${args[@]}"; fi
