@@ -1,0 +1,7 @@
+# Fichiers du dépôt qui ne font pas partie du site publié (Cloudflare)
+.git
+.github
+.gitignore
+.nojekyll
+supabase
+README.md
