@@ -28,7 +28,8 @@ jobs:
           url=$(grep -oP "SUPABASE_URL = '\K[^']*" js/config.js || true)
           cle=$(grep -oP "SUPABASE_ANON_KEY = '\K[^']*" js/config.js || true)
           if [ -z "$url" ]; then echo "::notice::Mode démo : rien à faire."; echo "actif=non" >> "$GITHUB_OUTPUT"; exit 0; fi
-          curl -fsS "$url/rest/v1/gns?select=id&limit=1" -H "apikey: $cle" -o /dev/null
+          code=$(curl -sS "$url/rest/v1/gns?select=id&limit=1" -H "apikey: $cle" -o reponse.txt -w '%{http_code}')
+          if [ "$code" != 200 ]; then echo "::error::Supabase répond $code : $(head -c 300 reponse.txt)"; exit 1; fi
           echo "actif=oui" >> "$GITHUB_OUTPUT"
 
       - name: Sauvegarde chiffrée vers R2
