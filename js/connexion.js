@@ -1,7 +1,7 @@
 // Page de connexion / inscription.
-import { getApi } from './api.js?v=42';
-import { esc, action, toast, bandeauDemo } from './ui.js?v=42';
-import { erreurMotDePasse, brancherIndicateurMdp } from './motdepasse.js?v=42';
+import { getApi } from './api.js?v=43';
+import { esc, action, toast, bandeauDemo } from './ui.js?v=43';
+import { erreurMotDePasse, brancherIndicateurMdp } from './motdepasse.js?v=43';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -21,8 +21,9 @@ function montrer(nom) {
 onglets.forEach((o) => { o.onclick = () => montrer(o.dataset.onglet); });
 
 const params = new URLSearchParams(location.search);
-// page où revenir après la connexion (seulement dans l'espace, jamais vers un autre site)
-const retour = /^[?#]/.test(params.get('retour') || '') ? `espace.html${params.get('retour')}` : 'espace.html';
+// page où revenir après la connexion (seulement dans l'espace, jamais vers un autre site) ;
+// par défaut « Mon profil », dans l'espace ForgeRôle (hors de tout GN)
+const retour = /^[?#]/.test(params.get('retour') || '') ? `espace.html${params.get('retour')}` : 'espace.html#profil';
 if (params.has('nouveau')) {
   formC.hidden = true;
   document.querySelector('.onglets').hidden = true;
@@ -77,7 +78,7 @@ formN.onsubmit = (e) => {
   action(formN.querySelector('[type=submit]'), async () => {
     await api.updatePassword(formN.password.value);
     toast('Mot de passe modifié.');
-    location.href = 'espace.html';
+    location.href = 'espace.html#profil';
   });
 };
 
@@ -103,7 +104,7 @@ if (api.mode === 'demo') {
   box.querySelectorAll('button').forEach((b) => {
     b.onclick = () => action(b, async () => {
       await api.signIn(comptes[b.dataset.i].email, 'demo');
-      location.href = 'espace.html';
+      location.href = retour;
     });
   });
 }

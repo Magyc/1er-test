@@ -1,5 +1,5 @@
 // Accès aux données via Supabase (mode réel).
-import { erreurMotDePasse } from './motdepasse.js?v=42';
+import { erreurMotDePasse } from './motdepasse.js?v=43';
 
 const MESSAGES = {
   'Invalid login credentials': 'Email ou mot de passe incorrect.',
@@ -165,7 +165,7 @@ export async function create(url, key, { r2 = '' } = {}) {
       const faible = erreurMotDePasse(password);
       if (faible) throw new Error(faible);
       const data = check(await sb.auth.signUp({
-        email, password, options: { emailRedirectTo: pageDuSite('espace.html'), data: { cgu_acceptees_le: new Date().toISOString() } },
+        email, password, options: { emailRedirectTo: pageDuSite('connexion.html'), data: { cgu_acceptees_le: new Date().toISOString() } },
       }));
       return { needsConfirmation: !data.session };
     },

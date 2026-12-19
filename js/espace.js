@@ -1,5 +1,5 @@
 // Espace connecté : joueurs et ORGA.
-import { getApi } from './api.js?v=42';
+import { getApi } from './api.js?v=43';
 import {
   esc, fmtDateCourte, datesEvenement, compteARebours, joursAvant, texteEnParagraphes, toast, action,
   lireFormulaire, bandeauDemo, champsProfilHtml, profilComplet, nomComplet,
@@ -7,9 +7,9 @@ import {
   AMBIANCES, MODULES, modulesActifs, appliquerApparence, marqueHtml, estOrgaRole, demanderInscription, textePlaces, tarifsHtml,
   champsPersoHtml, donneesPerso, champsFiche, TYPES_CHAMP, champsFichePnj, champsHtml, lireChamps, recrutePnj, CHAMPS_DEFAUT, CHAMPS_PNJ_DEFAUT,
   demanderMotDePasse, SEXES,
-} from './ui.js?v=42';
-import { brancherIndicateurMdp, erreurMotDePasse } from './motdepasse.js?v=42';
-import { creerZip } from './zip.js?v=42';
+} from './ui.js?v=43';
+import { brancherIndicateurMdp, erreurMotDePasse } from './motdepasse.js?v=43';
+import { creerZip } from './zip.js?v=43';
 
 const api = await getApi();
 bandeauDemo(api);
