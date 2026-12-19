@@ -1,9 +1,9 @@
 // Page publique d'un GN : présentation, infos, équipe orga et documents, sur une seule page.
-import { getApi } from './api.js?v=36';
+import { getApi } from './api.js?v=37';
 import {
   esc, datesEvenement, compteARebours, texteEnParagraphes, bandeauDemo, toast, boutonsFichierHtml, brancherBoutonsFichier,
   niveauRole, gnDeLAdresse, demanderInscription, recrutePnj, modulesActifs, carteMembreHtml,
-} from './ui.js?v=36';
+} from './ui.js?v=37';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -33,7 +33,7 @@ try {
   const ev = await gnDeLAdresse(api);
   const nom = ev.nom || 'Notre GN';
   const mods = modulesActifs(ev);
-  document.title = `${nom} · La Forge`;
+  document.title = `${nom} · ForgeRôle`;
   document.getElementById('hero-nom').textContent = nom;
   document.getElementById('hero-sous-titre').textContent = ev.sous_titre || '';
   document.getElementById('hero-date').textContent = [datesEvenement(ev), ev.lieu].filter(Boolean).join(' · ');

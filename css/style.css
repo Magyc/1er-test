@@ -367,7 +367,7 @@ label.bouton { cursor: pointer; }
 .jauge-barre > span { display: block; height: 100%; background: var(--c); border-radius: 4px; transition: width .4s; }
 .jauge-detail { font-size: .75rem; opacity: .7; }
 
-/* ---------- Choix du GN (La Forge à GN) ---------- */
+/* ---------- Choix du GN (ForgeRôle à GN) ---------- */
 .espace-corps.sans-menu .menu { display: none; }
 .grille-gn { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 1rem; margin-bottom: 1.5rem; }
 .carte-gn { display: flex; flex-direction: column; justify-content: space-between; gap: .8rem; margin: 0; }
@@ -376,7 +376,7 @@ label.bouton { cursor: pointer; }
 .carte-gn .bouton { align-self: flex-start; }
 #changer-gn { margin-right: .3rem; }
 
-/* ---------- Page d'accueil La Forge à GN ---------- */
+/* ---------- Page d'accueil ForgeRôle à GN ---------- */
 .hero-forge { background: radial-gradient(ellipse at 50% 110%, rgba(217, 120, 40, .35) 0%, rgba(217, 164, 65, .08) 35%, transparent 65%), var(--hero); }
 .hero-texte { max-width: 640px; margin: 1rem auto 2rem; opacity: .9; line-height: 1.6; }
 .hero-actions { display: flex; gap: .8rem; justify-content: center; flex-wrap: wrap; }
@@ -481,7 +481,7 @@ th.triable[data-sens="desc"]::after { content: ' ▼'; opacity: 1; color: var(--
 .journal td small { color: var(--texte-doux); }
 .filtres select { width: auto; }
 
-/* Pages publiques : accueil de La Forge et page de chaque GN */
+/* Pages publiques : accueil de ForgeRôle et page de chaque GN */
 .titre-bloc { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
 .titre-bloc .aide { margin: 0; }
 .etiquettes { display: flex; flex-wrap: wrap; gap: .35rem; margin: .7rem 0 0 !important; }

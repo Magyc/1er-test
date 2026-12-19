@@ -1,5 +1,5 @@
 -- =====================================================================
---  La Forge : base de données (à coller dans Supabase > SQL Editor)
+--  ForgeRôle : base de données (à coller dans Supabase > SQL Editor)
 --  Une seule base pour plusieurs GN. Chaque donnée de jeu porte l'étiquette
 --  de son GN (gn_id) et les règles de sécurité cloisonnent les GN entre eux.
 --  Peut être relancé sans danger après une mise à jour du site.
@@ -91,6 +91,11 @@ create table if not exists public.coordonnees (
   remarques text,
   updated_at timestamptz not null default now()
 );
+-- Consentements (RGPD) : CGU acceptées à l'inscription, accord explicite pour les infos de santé
+-- et le régime, accord d'un parent pour les moins de 15 ans
+alter table public.coordonnees add column if not exists cgu_acceptees_le timestamptz;
+alter table public.coordonnees add column if not exists consentement_sante_le timestamptz;
+alter table public.coordonnees add column if not exists accord_parental_le timestamptz;
 
 -- ---------- Participation d'une personne à un GN, avec son rôle dans ce GN ----------
 create table if not exists public.participations (
@@ -268,7 +273,8 @@ language plpgsql security definer set search_path = public
 as $$
 begin
   insert into public.profiles (id) values (new.id);
-  insert into public.coordonnees (id, email) values (new.id, new.email);
+  insert into public.coordonnees (id, email, cgu_acceptees_le)
+    values (new.id, new.email, case when new.raw_user_meta_data ? 'cgu_acceptees_le' then now() end);
   return new;
 end;
 $$;
@@ -311,6 +317,24 @@ as $$
 begin
   if auth.uid() is not null then
     new.email := old.email;
+    -- les accords ne se donnent ou ne se retirent que par la personne elle-même
+    if new.id <> auth.uid() then
+      new.cgu_acceptees_le := old.cgu_acceptees_le;
+      new.consentement_sante_le := old.consentement_sante_le;
+      new.accord_parental_le := old.accord_parental_le;
+    end if;
+    -- accord retiré : les infos de santé et le régime sont effacés
+    if new.consentement_sante_le is null and old.consentement_sante_le is not null then
+      new.sante := null;
+      new.regime := null;
+    end if;
+    if new.consentement_sante_le is null and (coalesce(trim(new.sante), '') <> '' or coalesce(new.regime, 'Aucun') <> 'Aucun')
+       and (new.sante, new.regime) is distinct from (old.sante, old.regime) then
+      raise exception 'Cochez la case d''accord pour enregistrer des informations de santé ou un régime alimentaire';
+    end if;
+    if new.id = auth.uid() and new.date_naissance > current_date - interval '15 years' and new.accord_parental_le is null then
+      raise exception 'Moins de 15 ans : l''accord d''un parent ou tuteur légal est obligatoire';
+    end if;
     if new.id = auth.uid() and not public.is_super_admin()
        and (new.date_naissance, new.telephone, new.urgence_nom, new.urgence_telephone, new.regime, new.sante, new.remarques, new.discord)
            is distinct from
@@ -1042,49 +1066,77 @@ exception when others then
 end;
 $$;
 
--- BG : <GN>/<joueur>/fichier
-drop policy if exists "fichiers bg: lecture" on storage.objects;
-drop policy if exists "fichiers bg: ajout MJ" on storage.objects;
-drop policy if exists "fichiers bg: suppression MJ+" on storage.objects;
-create policy "fichiers bg: lecture" on storage.objects
-  for select using (
-    bucket_id = 'bg'
-    and (public.peut_gerer(public.dossier_uuid(name, 1), public.dossier_uuid(name, 2)) or public.bg_visible(name))
-  );
-create policy "fichiers bg: ajout MJ" on storage.objects
-  for insert with check (bucket_id = 'bg' and public.peut_gerer(public.dossier_uuid(name, 1), public.dossier_uuid(name, 2)));
-create policy "fichiers bg: suppression MJ+" on storage.objects
-  for delete using (bucket_id = 'bg' and public.a_droit(public.dossier_uuid(name, 1), 'suppression'));
+-- Qui peut lire, déposer ou supprimer un fichier (op : lire, ecrire, supprimer).
+-- Sert aux règles de Supabase Storage ci-dessous ET à la fonction serveur qui signe
+-- les adresses des fichiers rangés sur Cloudflare R2 : une seule source de vérité.
+--   bg        <GN>/<joueur>/fichier : ORGA qui gère le joueur ; le joueur une fois validé
+--   documents <GN>/fichier          : lecture publique ; dépôt par les orgas
+--   mj        <GN>/<catégorie>/...  : orgas du GN
+--   photos    <personne>/photo.jpg  : ceux qui voient son profil
+create or replace function public.droit_fichier(b text, chemin text, op text)
+returns boolean
+language plpgsql stable security definer set search_path = public
+as $$
+declare
+  d1 uuid := public.dossier_uuid(chemin, 1);
+  d2 uuid := public.dossier_uuid(chemin, 2);
+begin
+  if chemin is null or chemin like '%..%' then
+    return false;
+  end if;
+  return coalesce(case b
+    when 'bg' then case op
+      when 'lire' then public.peut_gerer(d1, d2) or public.bg_visible(chemin)
+      when 'ecrire' then public.peut_gerer(d1, d2)
+      when 'supprimer' then public.a_droit(d1, 'suppression') end
+    when 'documents' then case op
+      when 'lire' then true
+      when 'ecrire' then public.is_staff(d1)
+      when 'supprimer' then public.a_droit(d1, 'suppression') end
+    when 'mj' then case op
+      when 'lire' then public.is_staff(d1)
+      when 'ecrire' then public.is_staff(d1)
+      when 'supprimer' then public.a_droit(d1, 'suppression') end
+    when 'photos' then case op
+      when 'lire' then public.voit_profil(d1)
+      when 'ecrire' then public.voit_coordonnees(d1)
+      when 'supprimer' then public.voit_coordonnees(d1) end
+  end, false);
+end;
+$$;
+-- La même chose pour une liste de fichiers (un seul appel depuis la fonction serveur)
+create or replace function public.droits_fichiers(b text, chemins text[], op text)
+returns boolean[]
+language sql stable security definer set search_path = public
+as $$
+  select coalesce(array_agg(public.droit_fichier(b, c, op) order by i), '{}') from unnest(chemins) with ordinality as t(c, i);
+$$;
+revoke execute on function public.droits_fichiers(text, text[], text) from public;
+grant execute on function public.droits_fichiers(text, text[], text) to anon, authenticated;
 
--- Documents publics et photos de l'équipe : <GN>/fichier (lecture publique)
-drop policy if exists "fichiers documents: ajout MJ" on storage.objects;
-drop policy if exists "fichiers documents: suppression MJ+" on storage.objects;
-create policy "fichiers documents: ajout MJ" on storage.objects
-  for insert with check (bucket_id = 'documents' and public.is_staff(public.dossier_uuid(name, 1)));
-create policy "fichiers documents: suppression MJ+" on storage.objects
-  for delete using (bucket_id = 'documents' and public.a_droit(public.dossier_uuid(name, 1), 'suppression'));
-
--- Espace MJ : <GN>/<catégorie>/fichier
-drop policy if exists "fichiers mj: lecture" on storage.objects;
-drop policy if exists "fichiers mj: ajout" on storage.objects;
-drop policy if exists "fichiers mj: suppression MJ+" on storage.objects;
-create policy "fichiers mj: lecture" on storage.objects
-  for select using (bucket_id = 'mj' and public.is_staff(public.dossier_uuid(name, 1)));
-create policy "fichiers mj: ajout" on storage.objects
-  for insert with check (bucket_id = 'mj' and public.is_staff(public.dossier_uuid(name, 1)));
-create policy "fichiers mj: suppression MJ+" on storage.objects
-  for delete using (bucket_id = 'mj' and public.a_droit(public.dossier_uuid(name, 1), 'suppression'));
-
--- Photos de profil : <personne>/photo.jpg, visibles de ceux qui voient son profil
-drop policy if exists "photos: lecture" on storage.objects;
-drop policy if exists "photos: ajout" on storage.objects;
-drop policy if exists "photos: suppression" on storage.objects;
-create policy "photos: lecture" on storage.objects
-  for select using (bucket_id = 'photos' and public.voit_profil(public.dossier_uuid(name, 1)));
-create policy "photos: ajout" on storage.objects
-  for insert with check (bucket_id = 'photos' and public.voit_coordonnees(public.dossier_uuid(name, 1)));
-create policy "photos: suppression" on storage.objects
-  for delete using (bucket_id = 'photos' and public.voit_coordonnees(public.dossier_uuid(name, 1)));
+do $$
+declare
+  ancien text;
+begin
+  foreach ancien in array array['fichiers bg: lecture', 'fichiers bg: ajout MJ', 'fichiers bg: suppression MJ+',
+    'fichiers documents: ajout MJ', 'fichiers documents: suppression MJ+', 'fichiers mj: lecture', 'fichiers mj: ajout',
+    'fichiers mj: suppression MJ+', 'photos: lecture', 'photos: ajout', 'photos: suppression'] loop
+    execute format('drop policy if exists %I on storage.objects', ancien);
+  end loop;
+end;
+$$;
+drop policy if exists "forge: lecture" on storage.objects;
+drop policy if exists "forge: ajout" on storage.objects;
+drop policy if exists "forge: remplacement" on storage.objects;
+drop policy if exists "forge: suppression" on storage.objects;
+create policy "forge: lecture" on storage.objects for select
+  using (bucket_id in ('bg', 'mj', 'photos') and public.droit_fichier(bucket_id, name, 'lire'));
+create policy "forge: ajout" on storage.objects for insert
+  with check (bucket_id in ('bg', 'documents', 'mj', 'photos') and public.droit_fichier(bucket_id, name, 'ecrire'));
+create policy "forge: remplacement" on storage.objects for update
+  using (bucket_id in ('bg', 'documents', 'mj', 'photos') and public.droit_fichier(bucket_id, name, 'ecrire'));
+create policy "forge: suppression" on storage.objects for delete
+  using (bucket_id in ('bg', 'documents', 'mj', 'photos') and public.droit_fichier(bucket_id, name, 'supprimer'));
 
 -- ---------- Outils du super admin ----------
 -- Liste de tous les comptes, avec leur rôle dans un GN donné
@@ -1330,11 +1382,11 @@ begin
   loop
     quand := greatest((r.activite + interval '2 years')::date, current_date + 30);
     insert into public.relances_inactivite (user_id, relance1_le, suppression_prevue) values (r.id, now(), quand);
-    insert into public.courriels (user_id, destinataire, sujet, corps, motif) values (r.id, r.email,
-      'Votre compte La Forge sera supprimé le ' || to_char(quand, 'DD/MM/YYYY'),
-      'Bonjour,' || chr(10) || chr(10) || 'Vous ne vous êtes pas connecté(e) à La Forge depuis près de 2 ans. Pour protéger vos données, votre compte et les informations qui y sont liées seront supprimés le '
-      || to_char(quand, 'DD/MM/YYYY') || '.' || chr(10) || chr(10) || 'Pour garder votre compte, il suffit de vous connecter une fois avant cette date.' || chr(10) || chr(10) || 'L''équipe de La Forge',
-      'inactivite_1');
+    insert into public.courriels (user_id, destinataire, sujet, corps, motif, lien, bouton) values (r.id, r.email,
+      'Votre compte ForgeRôle sera supprimé le ' || to_char(quand, 'DD/MM/YYYY'),
+      'Bonjour,' || chr(10) || chr(10) || 'Vous ne vous êtes pas connecté(e) à ForgeRôle depuis près de 2 ans. Pour protéger vos données, votre compte et les informations qui y sont liées seront supprimés le '
+      || to_char(quand, 'DD/MM/YYYY') || '.' || chr(10) || chr(10) || 'Pour garder votre compte, il suffit de vous connecter une fois avant cette date.' || chr(10) || chr(10) || 'L''équipe de ForgeRôle',
+      'inactivite_1', 'connexion.html', 'Me connecter');
     n_relances := n_relances + 1;
   end loop;
 
@@ -1344,11 +1396,11 @@ begin
     where ri.relance2_le is null and ri.suppression_prevue <= current_date + 7
   loop
     update public.relances_inactivite set relance2_le = now() where user_id = r.user_id;
-    insert into public.courriels (user_id, destinataire, sujet, corps, motif) values (r.user_id, r.email,
-      'Dernier rappel : votre compte La Forge sera supprimé le ' || to_char(r.suppression_prevue, 'DD/MM/YYYY'),
-      'Bonjour,' || chr(10) || chr(10) || 'Sans connexion de votre part, votre compte La Forge sera supprimé le ' || to_char(r.suppression_prevue, 'DD/MM/YYYY')
-      || '. Connectez-vous une fois pour le garder.' || chr(10) || chr(10) || 'L''équipe de La Forge',
-      'inactivite_2');
+    insert into public.courriels (user_id, destinataire, sujet, corps, motif, lien, bouton) values (r.user_id, r.email,
+      'Dernier rappel : votre compte ForgeRôle sera supprimé le ' || to_char(r.suppression_prevue, 'DD/MM/YYYY'),
+      'Bonjour,' || chr(10) || chr(10) || 'Sans connexion de votre part, votre compte ForgeRôle sera supprimé le ' || to_char(r.suppression_prevue, 'DD/MM/YYYY')
+      || '. Connectez-vous une fois pour le garder.' || chr(10) || chr(10) || 'L''équipe de ForgeRôle',
+      'inactivite_2', 'connexion.html', 'Me connecter');
     n_relances := n_relances + 1;
   end loop;
 
@@ -1384,7 +1436,7 @@ begin
     raise exception 'Réservé au super admin';
   end if;
   n := public.nettoyage_rgpd();
-  return public.nettoyage_comptes_inactifs() || jsonb_build_object('profils_nettoyes', n);
+  return public.nettoyage_comptes_inactifs() || jsonb_build_object('profils_nettoyes', n, 'rappels_taches', public.rappels_echeances());
 end;
 $$;
 revoke execute on function public.entretien_quotidien() from public, anon;
@@ -1581,7 +1633,7 @@ begin
 end $$;
 
 -- =====================================================================
---  Réglages de La Forge (une seule ligne) : lien de dons…
+--  Réglages de ForgeRôle (une seule ligne) : lien de dons…
 -- =====================================================================
 create table if not exists public.forge_reglages (
   id int primary key default 1 check (id = 1),
@@ -1615,14 +1667,14 @@ create table if not exists public.demandes (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
--- question posée aux ORGA+ d'un GN (vide = demande adressée au super admin de La Forge)
+-- question posée aux ORGA+ d'un GN (vide = demande adressée au super admin de ForgeRôle)
 alter table public.demandes add column if not exists gn_id uuid references public.gns(id) on delete cascade;
 create index if not exists demandes_statut on public.demandes(statut, created_at desc);
 create index if not exists demandes_gn on public.demandes(gn_id, created_at desc);
 create index if not exists demandes_user on public.demandes(user_id);
 create index if not exists demandes_email on public.demandes(lower(email), created_at desc);
 alter table public.demandes enable row level security;
--- Qui traite une demande : le super admin (demandes à La Forge), les ORGA+ et les ORGA chargés des questions (questions d'un GN)
+-- Qui traite une demande : le super admin (demandes à ForgeRôle), les ORGA+ et les ORGA chargés des questions (questions d'un GN)
 create or replace function public.traite_demande(g uuid)
 returns boolean
 language sql stable security definer set search_path = public
@@ -1660,7 +1712,7 @@ drop policy if exists "demande_messages: super admin" on public.demande_messages
 drop policy if exists "demande_messages: lecture" on public.demande_messages;
 drop policy if exists "demande_messages: écriture" on public.demande_messages;
 create policy "demande_messages: lecture" on public.demande_messages for select using (public.voit_demande(demande_id));
--- l'équipe répond « de la part de La Forge / des orgas » ; le demandeur répond en son nom
+-- l'équipe répond « de la part de ForgeRôle / des orgas » ; le demandeur répond en son nom
 create policy "demande_messages: écriture" on public.demande_messages for insert with check (
   auteur = auth.uid() and exists (
     select 1 from public.demandes x where x.id = demande_id
@@ -1728,6 +1780,410 @@ end;
 $$;
 revoke execute on function public.envoyer_demande(text, text, text, text, text, jsonb, uuid) from public;
 grant execute on function public.envoyer_demande(text, text, text, text, text, jsonb, uuid) to anon, authenticated;
+
+-- =====================================================================
+--  Mise en ligne réelle : e-mails automatiques, suivi des demandes sans compte,
+--  purge des fichiers, tâches planifiées
+-- =====================================================================
+
+-- ---------- Réglages publics de ForgeRôle (pages légales, e-mails) ----------
+alter table public.forge_reglages add column if not exists site_url text check (site_url ~ '^https?://');
+alter table public.forge_reglages add column if not exists email_expediteur text check (email_expediteur ~ '^[^@\s]+@[^@\s]+\.[^@\s]+$');
+alter table public.forge_reglages add column if not exists nom_expediteur text;
+alter table public.forge_reglages add column if not exists asso_nom text;
+alter table public.forge_reglages add column if not exists asso_adresse text;
+alter table public.forge_reglages add column if not exists asso_rna text;
+alter table public.forge_reglages add column if not exists asso_email text check (asso_email ~ '^[^@\s]+@[^@\s]+\.[^@\s]+$');
+alter table public.forge_reglages add column if not exists directeur_publication text;
+
+-- ---------- Secrets internes (jamais lisibles depuis le site) ----------
+create table if not exists public.forge_secrets (
+  cle text primary key,
+  valeur text not null
+);
+alter table public.forge_secrets enable row level security;
+revoke all on public.forge_secrets from anon, authenticated;
+-- jeton partagé entre la base et la fonction serveur qui envoie les e-mails
+insert into public.forge_secrets (cle, valeur)
+  values ('jeton_service', replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', ''))
+  on conflict (cle) do nothing;
+
+-- ---------- File d'e-mails ----------
+alter table public.courriels add column if not exists lien text;      -- adresse relative au site (ex. espace.html#mes-demandes/…)
+alter table public.courriels add column if not exists bouton text;    -- texte du bouton qui mène au lien
+alter table public.courriels add column if not exists essais int not null default 0;
+alter table public.courriels add column if not exists reserve_le timestamptz;
+alter table public.courriels add column if not exists erreur text;
+
+-- Ajoute un e-mail à la file (envoyé dans la minute par la fonction serveur forge-envoi)
+create or replace function public.ajouter_courriel(u uuid, dest text, sujet text, corps text, motif text, lien text default null, bouton text default null)
+returns void
+language plpgsql security definer set search_path = public
+as $$
+begin
+  if dest is null or dest !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then
+    return;
+  end if;
+  insert into public.courriels (user_id, destinataire, sujet, corps, motif, lien, bouton)
+    values (u, lower(dest), left(sujet, 200), corps, motif, lien, bouton);
+end;
+$$;
+revoke execute on function public.ajouter_courriel(uuid, text, text, text, text, text, text) from public, anon, authenticated;
+
+-- Appelle une fonction serveur Supabase (Edge Function) sans attendre la réponse.
+-- Ne fait rien tant que l'adresse du projet n'est pas connue ou que pg_net n'est pas activé.
+create or replace function public.appeler_fonction(nom text, corps jsonb default '{}'::jsonb)
+returns void
+language plpgsql security definer set search_path = public
+as $$
+declare
+  u text := (select valeur from public.forge_secrets where cle = 'url_projet');
+  j text := (select valeur from public.forge_secrets where cle = 'jeton_service');
+begin
+  if u is null or j is null or not exists (select 1 from pg_extension where extname = 'pg_net') then
+    return;
+  end if;
+  execute 'select net.http_post(url := $1, body := $2, headers := $3)'
+    using u || '/functions/v1/' || nom, corps, jsonb_build_object('Content-Type', 'application/json', 'x-forge-jeton', j);
+exception when others then
+  raise notice 'Appel de % impossible : %', nom, sqlerrm;
+end;
+$$;
+revoke execute on function public.appeler_fonction(text, jsonb) from public, anon, authenticated;
+
+create or replace function public.courriel_ajoute()
+returns trigger
+language plpgsql security definer set search_path = public
+as $$
+begin
+  perform public.appeler_fonction('forge-envoi');
+  return null;
+end;
+$$;
+drop trigger if exists courriel_ajoute on public.courriels;
+create trigger courriel_ajoute after insert on public.courriels for each statement execute function public.courriel_ajoute();
+
+-- La fonction serveur réserve les e-mails à envoyer (sans doublon si deux envois se croisent)
+create or replace function public.reserver_courriels(n int default 50)
+returns setof public.courriels
+language sql security definer set search_path = public
+as $$
+  update public.courriels set essais = essais + 1, reserve_le = now()
+  where id in (
+    select id from public.courriels
+    where envoye_le is null and essais < 5 and (reserve_le is null or reserve_le < now() - interval '10 minutes')
+    order by created_at limit n for update skip locked
+  )
+  returning *;
+$$;
+revoke execute on function public.reserver_courriels(int) from public, anon, authenticated;
+
+-- ---------- Adresses utiles ----------
+create or replace function public.email_de(u uuid)
+returns text
+language sql stable security definer set search_path = public
+as $$ select email::text from auth.users where id = u; $$;
+revoke execute on function public.email_de(uuid) from public, anon, authenticated;
+
+create or replace function public.lien_gn(g uuid, vue text)
+returns text
+language sql stable security definer set search_path = public
+as $$ select 'espace.html?gn=' || slug || '#' || vue from public.gns where id = g; $$;
+
+-- ---------- Demandes : suivi sans compte, avec un lien secret ----------
+alter table public.demandes add column if not exists jeton uuid not null default gen_random_uuid();
+create unique index if not exists demandes_jeton on public.demandes(jeton);
+
+create or replace function public.demande_par_jeton(j uuid)
+returns jsonb
+language sql stable security definer set search_path = public
+as $$
+  select jsonb_build_object('sujet', d.sujet, 'motif', d.motif, 'nom', d.nom, 'message', d.message, 'statut', d.statut,
+    'created_at', d.created_at, 'compte', d.user_id is not null,
+    'messages', coalesce((select jsonb_agg(jsonb_build_object('texte', m.texte, 'de_la_forge', m.de_la_forge, 'created_at', m.created_at) order by m.created_at)
+      from public.demande_messages m where m.demande_id = d.id), '[]'::jsonb))
+  from public.demandes d where d.jeton = j;
+$$;
+revoke execute on function public.demande_par_jeton(uuid) from public;
+grant execute on function public.demande_par_jeton(uuid) to anon, authenticated;
+
+create or replace function public.repondre_par_jeton(j uuid, texte text)
+returns void
+language plpgsql security definer set search_path = public
+as $$
+declare
+  d public.demandes;
+begin
+  select * into d from public.demandes where jeton = j;
+  if d.id is null then
+    raise exception 'Lien de suivi invalide';
+  end if;
+  if coalesce(trim(texte), '') = '' then
+    raise exception 'Écrivez votre message';
+  end if;
+  if (select count(*) from public.demande_messages m where m.demande_id = d.id and not m.de_la_forge and m.created_at > now() - interval '1 day') >= 10 then
+    raise exception 'Vous avez envoyé beaucoup de messages aujourd''hui : attendez notre réponse.';
+  end if;
+  insert into public.demande_messages (demande_id, auteur, de_la_forge, texte) values (d.id, null, false, trim(texte));
+end;
+$$;
+revoke execute on function public.repondre_par_jeton(uuid, text) from public;
+grant execute on function public.repondre_par_jeton(uuid, text) to anon, authenticated;
+
+-- Lien pour suivre une demande : l'espace si la personne a un compte, sinon le lien secret
+create or replace function public.lien_demande(d public.demandes, cote_equipe boolean)
+returns text
+language sql stable security definer set search_path = public
+as $$
+  select case
+    when cote_equipe and d.gn_id is null then 'espace.html#demandes/' || d.id
+    when cote_equipe then public.lien_gn(d.gn_id, 'questions-orga/' || d.id)
+    when d.user_id is null then 'contact.html?suivi=' || d.jeton
+    when d.gn_id is null then 'espace.html#mes-demandes/' || d.id
+    else public.lien_gn(d.gn_id, 'questions/' || d.id)
+  end;
+$$;
+
+-- Prévient l'équipe qui traite la demande (super admin, ou orgas du GN chargés des questions)
+create or replace function public.prevenir_equipe(d public.demandes, sujet text, corps text)
+returns void
+language plpgsql security definer set search_path = public
+as $$
+declare
+  r record;
+begin
+  for r in
+    select p.id from public.profiles p where d.gn_id is null and p.super_admin
+    union
+    select pa.user_id from public.participations pa
+      where d.gn_id is not null and pa.gn_id = d.gn_id
+        and (pa.role = 'mjplus' or (pa.role = 'mj' and coalesce((pa.droits ->> 'questions')::boolean, false)))
+  loop
+    perform public.ajouter_courriel(r.id, public.email_de(r.id), sujet, corps, 'equipe_demande', public.lien_demande(d, true), 'Voir sur ForgeRôle');
+  end loop;
+end;
+$$;
+
+create or replace function public.courriels_demande()
+returns trigger
+language plpgsql security definer set search_path = public
+as $$
+declare
+  equipe text := case when new.gn_id is null then 'L''équipe de ForgeRôle' else 'Les orgas de ' || (select nom from public.gns where id = new.gn_id) end;
+begin
+  -- accusé de réception, avec le lien de suivi, pour une demande envoyée sans compte
+  if new.user_id is null then
+    perform public.ajouter_courriel(null, new.email, 'Demande bien reçue : ' || coalesce(new.sujet, 'votre message'),
+      'Bonjour ' || new.nom || ',' || chr(10) || chr(10) || 'Nous avons bien reçu votre demande. Vous serez prévenu(e) par e-mail de notre réponse, et vous pourrez suivre l''échange et répondre depuis le lien ci-dessous.'
+      || chr(10) || chr(10) || 'Votre message :' || chr(10) || new.message,
+      'accuse_demande', public.lien_demande(new, false), 'Suivre ma demande');
+  end if;
+  perform public.prevenir_equipe(new, case when new.gn_id is null then 'Nouvelle demande : ' else 'Nouvelle question d''un joueur : ' end || coalesce(new.sujet, left(new.message, 60)),
+    new.nom || ' a écrit :' || chr(10) || chr(10) || new.message);
+  return null;
+end;
+$$;
+drop trigger if exists courriels_demande on public.demandes;
+create trigger courriels_demande after insert on public.demandes for each row execute function public.courriels_demande();
+
+create or replace function public.courriels_message()
+returns trigger
+language plpgsql security definer set search_path = public
+as $$
+declare
+  d public.demandes;
+  equipe text;
+begin
+  select * into d from public.demandes where id = new.demande_id;
+  equipe := case when d.gn_id is null then 'L''équipe de ForgeRôle' else 'Les orgas de ' || (select nom from public.gns where id = d.gn_id) end;
+  if new.de_la_forge then
+    perform public.ajouter_courriel(d.user_id, d.email, 'Réponse à votre demande : ' || coalesce(d.sujet, left(d.message, 60)),
+      'Bonjour ' || d.nom || ',' || chr(10) || chr(10) || equipe || ' vous a répondu :' || chr(10) || chr(10) || new.texte
+      || chr(10) || chr(10) || 'Pour répondre, utilisez le bouton ci-dessous : les réponses à cet e-mail ne sont pas lues.',
+      'reponse_demande', public.lien_demande(d, false), 'Répondre sur ForgeRôle');
+    update public.demande_messages set envoye_le = now() where id = new.id;
+  else
+    perform public.prevenir_equipe(d, 'Nouveau message : ' || coalesce(d.sujet, left(d.message, 60)), d.nom || ' a répondu :' || chr(10) || chr(10) || new.texte);
+  end if;
+  return null;
+end;
+$$;
+drop trigger if exists courriels_message on public.demande_messages;
+create trigger courriels_message after insert on public.demande_messages for each row execute function public.courriels_message();
+
+-- ---------- Bonnes nouvelles pour les joueurs ----------
+create or replace function public.courriel_inscription()
+returns trigger
+language plpgsql security definer set search_path = public
+as $$
+begin
+  if new.inscription_valide_le is not null and old.inscription_valide_le is null and new.role in ('joueur', 'pnj') then
+    perform public.ajouter_courriel(new.user_id, public.email_de(new.user_id),
+      'Votre inscription à ' || (select nom from public.gns where id = new.gn_id) || ' est validée',
+      'Bonne nouvelle : les orgas ont validé votre inscription à ' || (select nom from public.gns where id = new.gn_id) || '. Retrouvez la suite (fiche, documents, tâches) dans votre espace.',
+      'inscription_validee', public.lien_gn(new.gn_id, 'accueil'), 'Ouvrir mon espace');
+  end if;
+  return null;
+end;
+$$;
+drop trigger if exists courriel_inscription on public.participations;
+create trigger courriel_inscription after update of inscription_valide_le on public.participations for each row execute function public.courriel_inscription();
+
+create or replace function public.courriel_fiche()
+returns trigger
+language plpgsql security definer set search_path = public
+as $$
+begin
+  if new.statut = 'valide' and old.statut <> 'valide' then
+    perform public.ajouter_courriel(new.joueur_id, public.email_de(new.joueur_id),
+      'Votre fiche de personnage est validée',
+      'Les orgas de ' || (select nom from public.gns where id = new.gn_id) || ' ont validé la fiche de ' || coalesce(nullif(new.nom, ''), 'votre personnage') || '.',
+      'fiche_validee', public.lien_gn(new.gn_id, 'personnage'), 'Voir ma fiche');
+  end if;
+  return null;
+end;
+$$;
+drop trigger if exists courriel_fiche on public.personnages;
+create trigger courriel_fiche after update of statut on public.personnages for each row execute function public.courriel_fiche();
+
+create or replace function public.courriel_bg()
+returns trigger
+language plpgsql security definer set search_path = public
+as $$
+begin
+  if new.valide_referent_le is not null and new.valide_mjplus_le is not null
+     and (old.valide_referent_le is null or old.valide_mjplus_le is null) then
+    perform public.ajouter_courriel(new.joueur_id, public.email_de(new.joueur_id),
+      'Un nouveau document vous attend : ' || new.nom,
+      'Les orgas de ' || (select nom from public.gns where id = new.gn_id) || ' ont mis à votre disposition « ' || new.nom || ' ». Vous pouvez le lire directement sur le site.',
+      'bg_disponible', public.lien_gn(new.gn_id, 'bg'), 'Lire mon BG');
+  end if;
+  return null;
+end;
+$$;
+drop trigger if exists courriel_bg on public.bg_fichiers;
+create trigger courriel_bg after update of valide_referent_le, valide_mjplus_le on public.bg_fichiers for each row execute function public.courriel_bg();
+
+-- ---------- Rappel 3 jours avant l'échéance d'une tâche pas encore faite ----------
+create or replace function public.tache_faite(t public.taches, u uuid)
+returns boolean
+language sql stable security definer set search_path = public
+as $$
+  select case t.verification
+    when 'manuelle' then exists (select 1 from public.taches_faites f where f.tache_id = t.id and f.joueur_id = u)
+    when 'profil_complet' then exists (
+      select 1 from public.profiles p join public.coordonnees c on c.id = p.id
+      where p.id = u and coalesce(p.prenom, '') <> '' and coalesce(p.nom, '') <> '' and c.date_naissance is not null
+        and coalesce(c.telephone, '') <> '' and coalesce(c.urgence_nom, '') <> '' and coalesce(c.urgence_telephone, '') <> '')
+    when 'inscription_validee' then exists (select 1 from public.participations pa where pa.gn_id = t.gn_id and pa.user_id = u and pa.inscription_valide_le is not null)
+    when 'fiche_envoyee' then exists (select 1 from public.personnages x where x.gn_id = t.gn_id and x.joueur_id = u and x.statut <> 'brouillon')
+    when 'fiche_validee' then exists (select 1 from public.personnages x where x.gn_id = t.gn_id and x.joueur_id = u and x.statut = 'valide')
+    when 'bg_recu' then exists (select 1 from public.bg_fichiers b where b.gn_id = t.gn_id and b.joueur_id = u and b.valide_referent_le is not null and b.valide_mjplus_le is not null)
+    else false
+  end;
+$$;
+
+create or replace function public.rappels_echeances()
+returns int
+language plpgsql security definer set search_path = public
+as $$
+declare
+  r record;
+  n int := 0;
+begin
+  for r in
+    select t, pa.user_id, g.nom as gn_nom from public.taches t
+      join public.gns g on g.id = t.gn_id and g.statut = 'publie' and g.desactive_le is null
+      join public.participations pa on pa.gn_id = t.gn_id and pa.role = 'joueur' and not pa.liste_attente
+    where t.echeance = current_date + 3
+      and coalesce((g.modules ->> 'taches')::boolean, true)
+  loop
+    if not public.tache_faite(r.t, r.user_id) then
+      perform public.ajouter_courriel(r.user_id, public.email_de(r.user_id),
+        'Rappel : « ' || (r.t).titre || ' » avant le ' || to_char((r.t).echeance, 'DD/MM/YYYY'),
+        'Petit rappel pour ' || r.gn_nom || ' : la tâche « ' || (r.t).titre || ' » est à faire avant le ' || to_char((r.t).echeance, 'DD/MM/YYYY') || '.'
+        || coalesce(chr(10) || chr(10) || nullif((r.t).description, ''), ''),
+        'rappel_tache', public.lien_gn((r.t).gn_id, 'accueil'), 'Voir mes tâches');
+      n := n + 1;
+    end if;
+  end loop;
+  return n;
+end;
+$$;
+revoke execute on function public.rappels_echeances() from public, anon, authenticated;
+
+-- ---------- Fichiers à effacer du stockage (Supabase Storage ou Cloudflare R2) ----------
+-- Quand une ligne qui pointe vers un fichier disparaît (y compris quand un compte ou un GN
+-- est supprimé), le fichier est noté ici puis effacé par la fonction serveur forge-envoi.
+create table if not exists public.fichiers_a_supprimer (
+  id bigint generated always as identity primary key,
+  bucket text not null,
+  chemin text not null,
+  created_at timestamptz not null default now()
+);
+alter table public.fichiers_a_supprimer enable row level security;
+
+create or replace function public.noter_fichier_supprime()
+returns trigger
+language plpgsql security definer set search_path = public
+as $$
+declare
+  b text := tg_argv[0];
+  col text := tg_argv[1];
+  ancien text := to_jsonb(old) ->> col;
+  nouveau text := case when tg_op = 'UPDATE' then to_jsonb(new) ->> col end;
+begin
+  if ancien is not null and ancien is distinct from nouveau then
+    insert into public.fichiers_a_supprimer (bucket, chemin) values (b, ancien);
+  end if;
+  return null;
+end;
+$$;
+drop trigger if exists fichier_bg on public.bg_fichiers;
+create trigger fichier_bg after delete on public.bg_fichiers for each row execute function public.noter_fichier_supprime('bg', 'chemin');
+drop trigger if exists fichier_mj on public.mj_fichiers;
+create trigger fichier_mj after delete on public.mj_fichiers for each row execute function public.noter_fichier_supprime('mj', 'chemin');
+drop trigger if exists fichier_document on public.documents;
+create trigger fichier_document after delete on public.documents for each row execute function public.noter_fichier_supprime('documents', 'chemin');
+drop trigger if exists fichier_equipe on public.equipe;
+create trigger fichier_equipe after delete or update of photo_chemin on public.equipe for each row execute function public.noter_fichier_supprime('documents', 'photo_chemin');
+drop trigger if exists fichier_photo on public.profiles;
+create trigger fichier_photo after delete or update of photo_chemin on public.profiles for each row execute function public.noter_fichier_supprime('photos', 'photo_chemin');
+drop trigger if exists fichier_logo on public.gns;
+create trigger fichier_logo after delete or update of logo_chemin on public.gns for each row execute function public.noter_fichier_supprime('documents', 'logo_chemin');
+drop trigger if exists fichier_banniere on public.gns;
+create trigger fichier_banniere after delete or update of banniere_chemin on public.gns for each row execute function public.noter_fichier_supprime('documents', 'banniere_chemin');
+
+-- ---------- Tâches planifiées ----------
+-- Toutes les 15 minutes : renvoie les e-mails en échec et efface les fichiers notés
+create or replace function public.relancer_envois()
+returns void
+language plpgsql security definer set search_path = public
+as $$
+begin
+  if exists (select 1 from public.courriels where envoye_le is null and essais < 5)
+     or exists (select 1 from public.fichiers_a_supprimer) then
+    perform public.appeler_fonction('forge-envoi');
+  end if;
+end;
+$$;
+revoke execute on function public.relancer_envois() from public, anon, authenticated;
+
+-- Les tâches se planifient seules si pg_cron et pg_net sont disponibles (cas de Supabase)
+do $$
+begin
+  if exists (select 1 from pg_available_extensions where name = 'pg_net') then
+    create extension if not exists pg_net;
+  end if;
+  if exists (select 1 from pg_available_extensions where name = 'pg_cron') then
+    create extension if not exists pg_cron;
+    perform cron.schedule('forge-entretien', '0 3 * * *', 'select public.entretien_quotidien()');
+    perform cron.schedule('forge-envois', '*/15 * * * *', 'select public.relancer_envois()');
+  end if;
+exception when others then
+  raise notice 'Tâches planifiées non installées : %', sqlerrm;
+end;
+$$;
 
 -- =====================================================================
 --  Pour devenir super admin : inscrivez-vous sur le site, puis lancez

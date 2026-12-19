@@ -1,5 +1,5 @@
 // Accès aux données via Supabase (mode réel).
-import { erreurMotDePasse } from './motdepasse.js?v=36';
+import { erreurMotDePasse } from './motdepasse.js?v=37';
 
 const MESSAGES = {
   'Invalid login credentials': 'Email ou mot de passe incorrect.',
@@ -33,7 +33,9 @@ function nomDeFichierSur(nom) {
 
 const CHAMPS_PUBLICS = ['prenom', 'nom'];
 const CLE_GN = 'forge-gn';
-const CHAMPS_PERSO = ['date_naissance', 'telephone', 'discord', 'urgence_nom', 'urgence_telephone', 'regime', 'sante', 'remarques'];
+const CHAMPS_PERSO = ['date_naissance', 'telephone', 'discord', 'urgence_nom', 'urgence_telephone', 'regime', 'sante', 'remarques', 'consentement_sante_le', 'accord_parental_le'];
+// Réglages de ForgeRôle modifiables par le super admin
+const CHAMPS_REGLAGES = ['don_url', 'don_texte', 'site_url', 'email_expediteur', 'nom_expediteur', 'asso_nom', 'asso_adresse', 'asso_rna', 'asso_email', 'directeur_publication'];
 
 function choisir(d, cles) {
   const r = {};
@@ -66,14 +68,55 @@ function pageDuSite(page) {
   return location.origin + location.pathname.replace(/[^/]*$/, page);
 }
 
-export async function create(url, key) {
-  const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/+esm');
+// Fichiers sur Cloudflare R2 : mêmes méthodes que Supabase Storage (upload, remove,
+// createSignedUrl(s), getPublicUrl), mais les adresses sont signées par la fonction
+// serveur « forge-fichiers », qui vérifie d'abord les droits de la personne connectée.
+function stockageR2(sb, urlPublique) {
+  const appel = async (corps) => {
+    const { data, error } = await sb.functions.invoke('forge-fichiers', { body: corps });
+    if (error) {
+      let message = 'Le serveur de fichiers ne répond pas.';
+      try { message = (await error.context.json()).error || message; } catch { /* réponse illisible */ }
+      throw new Error(message);
+    }
+    return data;
+  };
+  const resultat = async (f) => {
+    try { return { data: await f(), error: null }; } catch (e) { return { data: null, error: e }; }
+  };
+  const encoder = (chemin) => chemin.split('/').map(encodeURIComponent).join('/');
+  return {
+    from: (bucket) => ({
+      upload: (chemin, fichier, options) => resultat(async () => {
+        const { urls } = await appel({ action: 'televerser', bucket, chemins: [chemin] });
+        const r = await fetch(urls[0], { method: 'PUT', body: fichier, headers: { 'Content-Type': options?.contentType || fichier.type || 'application/octet-stream' } });
+        if (!r.ok) throw new Error('Le fichier n\'a pas pu être envoyé.');
+        return { path: chemin };
+      }),
+      remove: (chemins) => resultat(async () => { if (chemins.length) await appel({ action: 'supprimer', bucket, chemins }); return []; }),
+      createSignedUrl: (chemin, duree, options) => resultat(async () => {
+        const { urls } = await appel({ action: 'lire', bucket, chemins: [chemin], nom: options?.download || undefined });
+        if (!urls[0]) throw new Error('Accès refusé à ce fichier.');
+        return { signedUrl: urls[0] };
+      }),
+      createSignedUrls: (chemins) => resultat(async () => {
+        const { urls } = await appel({ action: 'lire', bucket, chemins });
+        return urls.map((u, i) => ({ path: chemins[i], signedUrl: u, error: null }));
+      }),
+      getPublicUrl: (chemin) => ({ data: { publicUrl: `${urlPublique.replace(/\/$/, '')}/${encoder(chemin)}` } }),
+    }),
+  };
+}
+
+export async function create(url, key, { r2 = '' } = {}) {
+  const { createClient } = await import('./vendor/supabase.mjs');
   const sb = createClient(url, key);
+  const stockage = r2 ? stockageR2(sb, r2) : sb.storage;
   const uid = async () => (await sb.auth.getSession()).data.session?.user.id;
   // GN courant : choisi après la connexion, gardé dans le navigateur
   let gn = localStorage.getItem(CLE_GN);
   // adresses publiques du logo et de la bannière d'un GN
-  const urlPublique = (chemin) => (chemin ? sb.storage.from('documents').getPublicUrl(chemin).data.publicUrl : null);
+  const urlPublique = (chemin) => (chemin ? stockage.from('documents').getPublicUrl(chemin).data.publicUrl : null);
   const avecImages = (g) => (g ? { ...g, logo_url: urlPublique(g.logo_chemin), banniere_url: urlPublique(g.banniere_chemin) } : g);
   const G = () => {
     if (!gn) throw new Error('Aucun GN choisi.');
@@ -86,11 +129,11 @@ export async function create(url, key) {
   // Dépose un fichier puis enregistre sa ligne ; si l'enregistrement échoue, on retire le fichier
   const deposer = async (bucket, chemin, fichier, enregistrer, options) => {
     if (fichier.size > TAILLE_MAX) throw new Error('Fichier trop lourd : 50 Mo maximum.');
-    check(await sb.storage.from(bucket).upload(chemin, fichier, options));
+    check(await stockage.from(bucket).upload(chemin, fichier, options));
     try {
       await enregistrer();
     } catch (e) {
-      await sb.storage.from(bucket).remove([chemin]);
+      await stockage.from(bucket).remove([chemin]);
       throw e;
     }
   };
@@ -122,7 +165,7 @@ export async function create(url, key) {
       const faible = erreurMotDePasse(password);
       if (faible) throw new Error(faible);
       const data = check(await sb.auth.signUp({
-        email, password, options: { emailRedirectTo: pageDuSite('espace.html') },
+        email, password, options: { emailRedirectTo: pageDuSite('espace.html'), data: { cgu_acceptees_le: new Date().toISOString() } },
       }));
       return { needsConfirmation: !data.session };
     },
@@ -145,7 +188,7 @@ export async function create(url, key) {
       const { data: { session } } = await sb.auth.getSession();
       const photo = check(await sb.from('profiles').select('photo_chemin').eq('id', session.user.id).maybeSingle())?.photo_chemin;
       check(await sb.rpc('supprimer_mon_compte'));
-      if (photo) await sb.storage.from('photos').remove([photo]);
+      if (photo) await stockage.from('photos').remove([photo]);
       await sb.auth.signOut();
       this.choisirGn(null);
     },
@@ -237,12 +280,12 @@ export async function create(url, key) {
         if (images[cle]) {
           const ext = images[cle].type === 'image/png' ? 'png' : 'jpg';
           const chemin = `${G()}/apparence/${cle}-${Date.now()}.${ext}`;
-          check(await sb.storage.from('documents').upload(chemin, images[cle], { contentType: images[cle].type || 'image/jpeg' }));
+          check(await stockage.from('documents').upload(chemin, images[cle], { contentType: images[cle].type || 'image/jpeg' }));
           maj[`${cle}_chemin`] = chemin;
         }
       }
       check(await sb.from('gns').update(maj).eq('id', G()));
-      if (aRetirer.length) await sb.storage.from('documents').remove(aRetirer);
+      if (aRetirer.length) await stockage.from('documents').remove(aRetirer);
     },
 
     // ----- Annonces -----
@@ -295,18 +338,18 @@ export async function create(url, key) {
       const ancien = check(await sb.from('profiles').select('photo_chemin').eq('id', joueurId).single()).photo_chemin;
       const chemin = `${joueurId}/${Date.now()}.jpg`;
       await deposer('photos', chemin, blob, async () => check(await sb.from('profiles').update({ photo_chemin: chemin }).eq('id', joueurId)), { contentType: 'image/jpeg' });
-      if (ancien) await sb.storage.from('photos').remove([ancien]);
+      if (ancien) await stockage.from('photos').remove([ancien]);
     },
     async deletePhoto(joueurId) {
       const ancien = check(await sb.from('profiles').select('photo_chemin').eq('id', joueurId).single()).photo_chemin;
       check(await sb.from('profiles').update({ photo_chemin: null }).eq('id', joueurId));
-      if (ancien) await sb.storage.from('photos').remove([ancien]);
+      if (ancien) await stockage.from('photos').remove([ancien]);
     },
     // Renvoie { id du profil: adresse de la photo } pour une liste de profils
     async photoUrls(profils) {
       const avec = profils.filter((p) => p.photo_chemin);
       if (!avec.length) return {};
-      const liens = check(await sb.storage.from('photos').createSignedUrls(avec.map((p) => p.photo_chemin), 3600));
+      const liens = check(await stockage.from('photos').createSignedUrls(avec.map((p) => p.photo_chemin), 3600));
       const r = {};
       avec.forEach((p, i) => { if (liens[i]?.signedUrl) r[p.id] = liens[i].signedUrl; });
       return r;
@@ -354,7 +397,7 @@ export async function create(url, key) {
     async supprimerGn(id) {
       for (const [table, bucket, col] of [['bg_fichiers', 'bg', 'chemin'], ['documents', 'documents', 'chemin'], ['mj_fichiers', 'mj', 'chemin'], ['equipe', 'documents', 'photo_chemin']]) {
         const chemins = check(await sb.from(table).select(col).eq('gn_id', id)).map((x) => x[col]).filter(Boolean);
-        if (chemins.length) check(await sb.storage.from(bucket).remove(chemins));
+        if (chemins.length) check(await stockage.from(bucket).remove(chemins));
       }
       check(await sb.from('gns').delete().eq('id', id));
       oublierEvent();
@@ -389,19 +432,31 @@ export async function create(url, key) {
     async listJournal() {
       return check(await sb.from('journal').select('*').eq('gn_id', G()).order('created_at', { ascending: false }).limit(500));
     },
-    // ----- Réglages de La Forge -----
+    // ----- Réglages de ForgeRôle -----
     async getReglages() {
       return check(await sb.from('forge_reglages').select('*').eq('id', 1).maybeSingle()) || {};
     },
     async saveReglages(d) {
-      check(await sb.from('forge_reglages').update({ don_url: d.don_url || null, don_texte: d.don_texte || null, updated_at: new Date().toISOString() }).eq('id', 1));
+      const maj = Object.fromEntries(CHAMPS_REGLAGES.filter((k) => k in d).map((k) => [k, d[k] || null]));
+      check(await sb.from('forge_reglages').update({ ...maj, updated_at: new Date().toISOString() }).eq('id', 1));
     },
 
     // ----- Demandes de contact -----
+    // Suivi d'une demande envoyée sans compte, grâce au lien secret reçu par e-mail
+    async demandeParJeton(jeton) {
+      return check(await sb.rpc('demande_par_jeton', { j: jeton }));
+    },
+    async repondreParJeton(jeton, texte) {
+      check(await sb.rpc('repondre_par_jeton', { j: jeton, texte }));
+    },
+    // Derniers e-mails automatiques (super admin)
+    async listCourriels() {
+      return check(await sb.from('courriels').select('id, destinataire, sujet, motif, created_at, envoye_le, essais, erreur').order('created_at', { ascending: false }).limit(50));
+    },
     async envoyerDemande({ motif, nom, email, sujet, message, details = {}, gn = null }) {
       return check(await sb.rpc('envoyer_demande', { motif, nom, email, sujet: sujet || null, message, details, gn }));
     },
-    // Demandes à traiter : celles de La Forge (super admin) ou les questions d'un GN (gn)
+    // Demandes à traiter : celles de ForgeRôle (super admin) ou les questions d'un GN (gn)
     async listDemandes({ gn = null } = {}) {
       let q = sb.from('demandes').select('*, demande_messages(count)').order('created_at', { ascending: false });
       q = gn ? q.eq('gn_id', gn) : q.is('gn_id', null);
@@ -492,11 +547,11 @@ export async function create(url, key) {
       check(await sb.from('bg_fichiers').update(await validation(type, oui)).eq('id', item.id));
     },
     async deleteBg(item) {
-      check(await sb.storage.from('bg').remove([item.chemin]));
+      check(await stockage.from('bg').remove([item.chemin]));
       check(await sb.from('bg_fichiers').delete().eq('id', item.id));
     },
     async bgUrl(item, telecharger = true) {
-      const data = check(await sb.storage.from('bg').createSignedUrl(item.chemin, 3600, telecharger ? { download: item.nom } : undefined));
+      const data = check(await stockage.from('bg').createSignedUrl(item.chemin, 3600, telecharger ? { download: item.nom } : undefined));
       return data.signedUrl;
     },
 
@@ -541,9 +596,9 @@ export async function create(url, key) {
         sb.from('profiles').select('photo_chemin').eq('id', joueurId).maybeSingle(),
       ]);
       const chemins = check(bgs).map((b) => b.chemin);
-      if (chemins.length) check(await sb.storage.from('bg').remove(chemins));
+      if (chemins.length) check(await stockage.from('bg').remove(chemins));
       const photo = check(profil)?.photo_chemin;
-      if (photo) await sb.storage.from('photos').remove([photo]);
+      if (photo) await stockage.from('photos').remove([photo]);
       check(await sb.rpc('supprimer_compte', { cible: joueurId }));
     },
 
@@ -556,11 +611,11 @@ export async function create(url, key) {
       await deposer('mj', chemin, file, async () => check(await sb.from('mj_fichiers').insert({ gn_id: G(), categorie, titre, description, auteur, nom: file.name, chemin })));
     },
     async deleteMjFichier(item) {
-      check(await sb.storage.from('mj').remove([item.chemin]));
+      check(await stockage.from('mj').remove([item.chemin]));
       check(await sb.from('mj_fichiers').delete().eq('id', item.id));
     },
     async mjFichierUrl(item, telecharger = true) {
-      const data = check(await sb.storage.from('mj').createSignedUrl(item.chemin, 3600, telecharger ? { download: item.nom } : undefined));
+      const data = check(await stockage.from('mj').createSignedUrl(item.chemin, 3600, telecharger ? { download: item.nom } : undefined));
       return data.signedUrl;
     },
 
@@ -590,7 +645,7 @@ export async function create(url, key) {
       if (!ev.id) return [];
       const membres = check(await sb.from('equipe').select('*').eq('gn_id', ev.id).order('ordre').order('nom'));
       return membres.map((m) => ({
-        ...m, photo_url: m.photo_chemin ? sb.storage.from('documents').getPublicUrl(m.photo_chemin).data.publicUrl : null,
+        ...m, photo_url: m.photo_chemin ? stockage.from('documents').getPublicUrl(m.photo_chemin).data.publicUrl : null,
       }));
     },
     async saveEquipe(d, photo) {
@@ -603,10 +658,10 @@ export async function create(url, key) {
       if (!photo) return enregistrer();
       champs.photo_chemin = `${G()}/equipe/${Date.now()}-${nomDeFichierSur(photo.name)}`;
       await deposer('documents', champs.photo_chemin, photo, enregistrer);
-      if (ancienne) await sb.storage.from('documents').remove([ancienne]);
+      if (ancienne) await stockage.from('documents').remove([ancienne]);
     },
     async deleteEquipe(item) {
-      if (item.photo_chemin) await sb.storage.from('documents').remove([item.photo_chemin]);
+      if (item.photo_chemin) await stockage.from('documents').remove([item.photo_chemin]);
       check(await sb.from('equipe').delete().eq('id', item.id));
     },
 
@@ -621,11 +676,11 @@ export async function create(url, key) {
       await deposer('documents', chemin, file, async () => check(await sb.from('documents').insert({ gn_id: G(), titre, description, nom: file.name, chemin })));
     },
     async deleteDocument(item) {
-      check(await sb.storage.from('documents').remove([item.chemin]));
+      check(await stockage.from('documents').remove([item.chemin]));
       check(await sb.from('documents').delete().eq('id', item.id));
     },
     async documentUrl(item, telecharger = true) {
-      return sb.storage.from('documents').getPublicUrl(item.chemin, telecharger ? { download: item.nom } : undefined).data.publicUrl;
+      return stockage.from('documents').getPublicUrl(item.chemin, telecharger ? { download: item.nom } : undefined).data.publicUrl;
     },
   };
 }

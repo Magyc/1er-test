@@ -1,6 +1,6 @@
-// Page d'accueil de La Forge : présentation de l'outil et liste des GN.
-import { getApi } from './api.js?v=36';
-import { esc, datesEvenement, compteARebours, joursAvant, bandeauDemo, toast, ROLES, recrutePnj, lienDonHtml } from './ui.js?v=36';
+// Page d'accueil de ForgeRôle : présentation de l'outil et liste des GN.
+import { getApi } from './api.js?v=37';
+import { esc, datesEvenement, compteARebours, joursAvant, bandeauDemo, toast, ROLES, recrutePnj, lienDonHtml } from './ui.js?v=37';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -48,7 +48,7 @@ try {
   if (don) {
     document.getElementById('soutien').hidden = false;
     document.getElementById('don-bouton').innerHTML = don;
-    document.getElementById('don-texte').textContent = reglages.don_texte || 'La Forge est gratuite et sans publicité. Si elle vous rend service, vous pouvez aider à la faire vivre.';
+    document.getElementById('don-texte').textContent = reglages.don_texte || 'ForgeRôle est gratuit et sans publicité. S\'il vous rend service, vous pouvez aider à le faire vivre.';
   }
   if (session) {
     for (const id of ['lien-espace', 'hero-connexion']) {

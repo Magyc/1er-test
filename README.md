@@ -1,19 +1,19 @@
-# La Forge
+# ForgeRôle
 
 Outil de gestion de GN : présentation publique, espace joueurs et espace ORGA, pour **plusieurs GN à la fois**. Chronophages est le premier GN de la plateforme.
 
-## Plusieurs GN (La Forge)
+## Plusieurs GN (ForgeRôle)
 
 - Chaque GN a ses propres réglages (dates, lieu, textes, budget de points), archétypes, compétences, tâches, annonces, documents, espace ORGA et page équipe. Rien ne passe d'un GN à l'autre : c'est la base de données qui le garantit.
 - Chaque personne a **un seul compte** : un profil général (nom, contacts, infos personnelles, photo) et, dans chaque GN où elle participe, son rôle, sa fiche de perso, ses BG, ses tâches et la validation de son inscription.
 - Les rôles **joueur, ORGA et ORGA+ sont donnés GN par GN** : on peut être ORGA+ sur un jeu et joueur sur un autre.
 - Le **super admin** (global) gère tous les comptes, nomme l'équipe orga de chaque GN et a les droits ORGA+ partout.
-- **Profil général** (menu La Forge > Mon profil) : identité, contacts, urgence, santé, Discord et photo, saisis une seule fois pour tous les GN. **Mon inscription** (menu du GN) : statut de l'inscription dans ce GN, ORGA référents, remarques pour l'orga, quitter le GN.
+- **Profil général** (menu ForgeRôle > Mon profil) : identité, contacts, urgence, santé, Discord et photo, saisis une seule fois pour tous les GN. **Mon inscription** (menu du GN) : statut de l'inscription dans ce GN, ORGA référents, remarques pour l'orga, quitter le GN.
 - Bouton **« S'inscrire à ce GN »** sur la page de chaque jeu (même sans compte : l'inscription se termine après la création du compte). Un **nombre de places** peut être fixé ; au-delà, les inscriptions passent en **liste d'attente**, et un ORGA+ donne une place en validant l'inscription.
 - Après connexion, si l'on participe à plusieurs GN, on choisit son jeu ; le bouton « Changer de jeu » permet aussi de s'inscrire à un autre GN publié.
-- **Page d'accueil** (`index.html`) : les prochains GN (places restantes, PNJ recherchés, invitation, âge minimum), « Comment ça marche » en 3 étapes, ce que La Forge apporte aux orgas, et les GN passés.
+- **Page d'accueil** (`index.html`) : les prochains GN (places restantes, PNJ recherchés, invitation, âge minimum), « Comment ça marche » en 3 étapes, ce que ForgeRôle apporte aux orgas, et les GN passés.
 - **Page publique d'un GN** : `gn.html?g=<adresse du GN>` (par exemple `?g=chronophages`).
-- Menu **La Forge** (super admin, accessible sans entrer dans un GN) : Mes jeux, **Gestion des GN**, **Comptes** (tous les comptes, leurs GN et rôles, super admin, suppression).
+- Menu **ForgeRôle** (super admin, accessible sans entrer dans un GN) : Mes jeux, **Gestion des GN**, **Comptes** (tous les comptes, leurs GN et rôles, super admin, suppression).
 - Page Gestion des GN : créer un GN (en partant de zéro ou en reprenant les règles d'un autre : budget, archétypes, compétences avec prérequis, tâches), le publier, l'archiver, le dupliquer, le supprimer, et nommer son équipe orga.
 - **Apparence et modules** (ORGA+, dans « Événement & site ») : couleur principale, ambiance (Sombre, Nuit bleue, Forêt, Braise, Brume), logo et bannière de chaque GN ; modules activables par GN (Compétences, BG, Tâches, Page équipe, Documents publics). Un module désactivé disparaît des menus et des pages, ses données sont gardées. Logo et bannière sont rangés dans le bucket `documents` sous `<gn>/apparence/`.
 - **Inscriptions** (ORGA+, dans « Événement & site ») : places joueurs et PNJ (liste d'attente séparée), prix joueur et PNJ, lien de billetterie, inscription directe ou sur invitation (code d'invitation dans la table `gn_codes`, vérifié par la fonction `rejoindre_gn`). Pas de fiche perso en liste d'attente ni pour les PNJ. Page « Liste d'attente » par ordre d'arrivée. Dans « Équipe orga », l'ORGA+ nomme ses ORGA parmi les inscrits (seul le super admin nomme les ORGA+).
@@ -24,7 +24,7 @@ Outil de gestion de GN : présentation publique, espace joueurs et espace ORGA, 
 - **Contact et demandes** : page `contact.html` (motifs : ouvrir un GN, question, partenariat, problème, autre ; champs adaptés ; anti-spam par champ piège, délai minimum et limite de 3 demandes par e-mail et par jour dans `envoyer_demande`). Le super admin suit les demandes dans « Demandes » (statuts, filtres, réponses gardées dans l'historique, notes internes, bouton « Créer ce GN » qui préremplit la création). L'envoi des réponses par e-mail viendra avec le mode réel.
 - **Dons** : lien réglable par le super admin (table `forge_reglages`, dans « Gestion des GN »), affiché sur l'accueil et le contact. « Suite de » et « années écoulées » sont réservés au super admin.
 - **GN passés** : page « Fin du GN » de l'ORGA+ (statut final vivant/mort de chaque perso, export complet en ZIP : tableur, JSON, BG et documents, puis clôture via `cloturer_gn`). Un GN terminé est en lecture seule pour tous sauf ses ORGA+ (déclencheur `bloquer_si_clos`) et apparaît dans les GN passés. Chaque joueur retrouve ses GN passés (perso, BG, statut final) dans « Mes jeux ». Le super admin a un bouton « Créer la suite ».
-- **Tickets et responsabilités** : chaque personne connectée écrit à La Forge et suit ses échanges dans « Mes demandes » ; dans un GN, joueurs et PNJ posent leurs « Questions aux orgas », traitées par les ORGA+ (page « Questions des joueurs »). Une réponse du demandeur rouvre la demande (déclencheur `suivi_demande`). L'ORGA+ confie à chaque ORGA, dans « Équipe orga », des responsabilités en plus (`participations.droits`, fonction `a_droit`) : voir tous les joueurs, gérer les inscriptions, annonces, archétypes et compétences, questions, suppressions.
+- **Tickets et responsabilités** : chaque personne connectée écrit à ForgeRôle et suit ses échanges dans « Mes demandes » ; dans un GN, joueurs et PNJ posent leurs « Questions aux orgas », traitées par les ORGA+ (page « Questions des joueurs »). Une réponse du demandeur rouvre la demande (déclencheur `suivi_demande`). L'ORGA+ confie à chaque ORGA, dans « Équipe orga », des responsabilités en plus (`participations.droits`, fonction `a_droit`) : voir tous les joueurs, gérer les inscriptions, annonces, archétypes et compétences, questions, suppressions.
 - **Durées de conservation** : `entretien_quotidien()` (à planifier chaque nuit avec pg_cron) efface santé, régime et contact d'urgence 3 mois après le dernier GN, et gère les comptes sans connexion depuis 2 ans : rappel par e-mail un mois avant, dernier rappel 7 jours avant, puis suppression (jamais pour un super admin ni un compte inscrit à un GN en cours ou à venir). Les e-mails attendent dans la table `courriels` ; leur envoi sera branché avec le mode réel. Les règles sont expliquées aux joueurs sur « Mon profil ».
 - **Nettoyage RGPD** (`nettoyage_rgpd`) : santé, régime et contacts d'urgence effacés 3 mois après le dernier GN de la personne, sauf inscription à un GN en cours ou à venir. À programmer chaque nuit avec pg_cron : `select cron.schedule('nettoyage-rgpd', '0 3 * * *', 'select public.nettoyage_rgpd()');`
 - **PNJ** (module activable) : page « PNJ » pour les ORGA, fiche PNJ réglable par l'ORGA+ (menu « Fiche PNJ », `gns.champs_pnj`, table `fiches_pnj`) remplie par le PNJ (« Ma fiche PNJ ») et ses ORGA. Les PNJ n'ont ni fiche perso ni BG. Tri par colonne sur les pages Joueurs et PNJ, filtre « Mineurs le jour du jeu », menu « Changer de GN » dans l'en-tête.
@@ -119,7 +119,7 @@ Dans le dépôt GitHub : **Settings > Pages > Source : Deploy from a branch**, b
 
 | Fichier | Rôle |
 |---|---|
-| `index.html`, `js/accueil.js` | Accueil de La Forge (liste des GN) |
+| `index.html`, `js/accueil.js` | Accueil de ForgeRôle (liste des GN) |
 | `gn.html`, `js/site.js` | Page publique d'un GN |
 | `equipe.html` | Ancienne page équipe : renvoie vers `gn.html#equipe` |
 | `connexion.html`, `js/connexion.js` | Connexion, inscription, mot de passe oublié |

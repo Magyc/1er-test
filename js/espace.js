@@ -1,5 +1,5 @@
 // Espace connecté : joueurs et ORGA.
-import { getApi } from './api.js?v=36';
+import { getApi } from './api.js?v=37';
 import {
   esc, fmtDateCourte, datesEvenement, compteARebours, joursAvant, texteEnParagraphes, toast, action,
   lireFormulaire, bandeauDemo, champsProfilHtml, profilComplet, nomComplet,
@@ -7,9 +7,9 @@ import {
   AMBIANCES, MODULES, modulesActifs, appliquerApparence, marqueHtml, estOrgaRole, demanderInscription, textePlaces, tarifsHtml,
   champsPersoHtml, donneesPerso, champsFiche, TYPES_CHAMP, champsFichePnj, champsHtml, lireChamps, recrutePnj, CHAMPS_DEFAUT, CHAMPS_PNJ_DEFAUT,
   demanderMotDePasse, SEXES,
-} from './ui.js?v=36';
-import { brancherIndicateurMdp, erreurMotDePasse } from './motdepasse.js?v=36';
-import { creerZip } from './zip.js?v=36';
+} from './ui.js?v=37';
+import { brancherIndicateurMdp, erreurMotDePasse } from './motdepasse.js?v=37';
+import { creerZip } from './zip.js?v=37';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -1330,7 +1330,7 @@ async function vueEvenement() {
 
     <section class="carte zone-danger">
       <h2>Désactiver ce GN</h2>
-      <p>Le GN disparaît de La Forge pour tout le monde (joueurs, PNJ et ORGA). <strong>Rien n'est effacé</strong> : seul le super admin peut le réactiver ou le supprimer définitivement.</p>
+      <p>Le GN disparaît de ForgeRôle pour tout le monde (joueurs, PNJ et ORGA). <strong>Rien n'est effacé</strong> : seul le super admin peut le réactiver ou le supprimer définitivement.</p>
       <button type="button" class="bouton bouton-danger" id="desactiver-gn">Désactiver ce GN</button>
     </section>`;
   document.getElementById('desactiver-gn').onclick = (e) => {
@@ -1822,7 +1822,7 @@ async function vueCloture() {
     <section class="carte${clos ? '' : ' zone-danger'}">
       <h2>3. Clôturer le GN</h2>
       ${clos ? '<p>Le GN est clôturé. Seul le super admin peut le rouvrir.</p>'
-        : `<p>Le GN passe dans les « GN passés » de La Forge. Joueurs, PNJ et ORGA peuvent tout relire mais plus rien modifier ; les ORGA+ gardent la main. Seul le super admin peut le rouvrir.</p>
+        : `<p>Le GN passe dans les « GN passés » de ForgeRôle. Joueurs, PNJ et ORGA peuvent tout relire mais plus rien modifier ; les ORGA+ gardent la main. Seul le super admin peut le rouvrir.</p>
       ${fini ? '' : '<p class="encart encart-attention">Attention : la date de fin du jeu n\'est pas encore passée.</p>'}
       <button type="button" class="bouton bouton-danger" id="cloturer">Clôturer ${esc(ev.nom)}</button>`}
     </section>`;
@@ -2102,7 +2102,7 @@ async function vueInscription() {
       ${p.inscrit_le ? `<p class="aide">Inscrit le ${esc(fmtDateCourte(p.inscrit_le))}.</p>` : ''}
       ${tarifsHtml(gnCourant)}
       <p>Vos ORGA référents : ${nomsReferents(refs)}</p>
-      <p class="aide">Vos infos personnelles (contacts, urgence, santé…) sont dans votre <a href="#profil">profil global</a> (La Forge), commun à tous vos GN.</p>
+      <p class="aide">Vos infos personnelles (contacts, urgence, santé…) sont dans votre <a href="#profil">profil global</a> (ForgeRôle), commun à tous vos GN.</p>
     </section>
     <form id="form-inscription" class="formulaire carte">
       <h2>Remarques pour l'orga de ce GN</h2>
@@ -2140,7 +2140,7 @@ async function vueGns(ouvert) {
 
   vue.innerHTML = `
     <h1>Gestion des GN <span class="compteur">${tous.length}</span></h1>
-    <p class="aide">Un GN <strong>désactivé</strong> par son ORGA+ n'est plus visible que de vous : réactivez-le ou supprimez-le. Un GN en <strong>brouillon</strong> n'est visible que de son équipe. <strong>Publié</strong>, il apparaît sur l'accueil de La Forge et accepte les inscriptions. <strong>Terminé</strong> (clos par son ORGA+), il passe dans les GN passés et devient en lecture seule, sauf pour ses ORGA+.</p>
+    <p class="aide">Un GN <strong>désactivé</strong> par son ORGA+ n'est plus visible que de vous : réactivez-le ou supprimez-le. Un GN en <strong>brouillon</strong> n'est visible que de son équipe. <strong>Publié</strong>, il apparaît sur l'accueil de ForgeRôle et accepte les inscriptions. <strong>Terminé</strong> (clos par son ORGA+), il passe dans les GN passés et devient en lecture seule, sauf pour ses ORGA+.</p>
     <div class="tableau-conteneur">
       <table class="tableau">
         <thead><tr><th>GN</th><th>Adresse</th><th>Dates</th><th>Statut</th><th>Joueurs</th><th>Équipe orga</th><th>Actions</th></tr></thead>
@@ -2194,10 +2194,10 @@ async function vueGns(ouvert) {
     </section>
 
     <section class="carte">
-      <h2>Réglages de La Forge</h2>
+      <h2>Réglages de ForgeRôle</h2>
       <form id="form-reglages" class="formulaire grille">
-        <div class="champ"><label for="r-don">Lien de dons</label><input id="r-don" name="don_url" type="url" value="${esc(reglages.don_url || '')}" placeholder="https://www.helloasso.com/…"><small class="aide">Vide : pas de bouton « Soutenir La Forge ». Affiché sur l'accueil et en pied de page du contact.</small></div>
-        <div class="champ"><label for="r-don-texte">Texte d'appel aux dons</label><input id="r-don-texte" name="don_texte" value="${esc(reglages.don_texte || '')}" placeholder="La Forge est gratuite et sans publicité…"></div>
+        <div class="champ"><label for="r-don">Lien de dons</label><input id="r-don" name="don_url" type="url" value="${esc(reglages.don_url || '')}" placeholder="https://www.helloasso.com/…"><small class="aide">Vide : pas de bouton « Soutenir ForgeRôle ». Affiché sur l'accueil et en pied de page du contact.</small></div>
+        <div class="champ"><label for="r-don-texte">Texte d'appel aux dons</label><input id="r-don-texte" name="don_texte" value="${esc(reglages.don_texte || '')}" placeholder="ForgeRôle est gratuit et sans publicité…"></div>
         <div class="actions pleine"><button class="bouton" type="submit">Enregistrer</button></div>
       </form>
       <h3>Entretien RGPD</h3>
@@ -2382,7 +2382,7 @@ const DETAILS_DEMANDE = {
   structure: 'Structure', activite: 'Activité', site: 'Site web', page: 'Page', appareil: 'Appareil',
 };
 
-// Demandes adressées à La Forge (super admin) ou, avec gn, questions des joueurs aux orgas de ce GN
+// Demandes adressées à ForgeRôle (super admin) ou, avec gn, questions des joueurs aux orgas de ce GN
 async function vueDemandes(ouverte, { gn: g = null } = {}) {
   const cleMenu = g ? 'questions-orga' : 'demandes';
   const demandes = await api.listDemandes(g ? { gn: g } : undefined);
@@ -2390,7 +2390,7 @@ async function vueDemandes(ouverte, { gn: g = null } = {}) {
   if (g) nbQuestionsNouvelles = nouvelles; else nbDemandesNouvelles = nouvelles;
   dessinerMenu(cleMenu);
   const recharger = (id) => vueDemandes(id, { gn: g });
-  const equipe = g ? 'Les orgas' : 'La Forge';
+  const equipe = g ? 'Les orgas' : 'ForgeRôle';
   const filtres = { statut: 'actives', motif: '' };
   vue.innerHTML = `
     <h1>${g ? 'Questions des joueurs' : 'Demandes'} <span class="compteur">${demandes.length}</span></h1>
@@ -2490,18 +2490,18 @@ async function vueDemandes(ouverte, { gn: g = null } = {}) {
   if (ouverte) await ouvrir(ouverte);
 }
 
-// Côté demandeur : mes demandes à La Forge, ou (gn) mes questions aux orgas d'un GN
+// Côté demandeur : mes demandes à ForgeRôle, ou (gn) mes questions aux orgas d'un GN
 const MOTIFS_TICKET = ['question', 'technique', 'creer_gn', 'partenariat', 'autre'];
 const STATUTS_TICKET = { nouvelle: 'Envoyée', en_cours: 'Réponse reçue', traitee: 'Traitée', archivee: 'Close' };
 async function vueMesDemandes(ouverte, { gn: g = null } = {}) {
   const demandes = await api.listMesDemandes(g ? { gn: g } : undefined);
-  const equipe = g ? 'Les orgas' : 'La Forge';
+  const equipe = g ? 'Les orgas' : 'ForgeRôle';
   const recharger = (id) => vueMesDemandes(id, { gn: g });
   vue.innerHTML = `
     <h1>${g ? 'Questions aux orgas' : 'Mes demandes'}</h1>
     <p class="aide">${g
     ? `Une question sur ce GN (règles, personnage, logistique…) ? Posez-la ici : les ORGA+ de ${esc(gnCourant.nom)} vous répondent dans cet espace.`
-    : 'Écrivez à l\'équipe de La Forge (question, souci technique, ouverture d\'un GN, partenariat…) et suivez ici ses réponses. Pour une question sur un GN, passez plutôt par « Questions aux orgas » dans l\'espace de ce GN.'}</p>
+    : 'Écrivez à l\'équipe de ForgeRôle (question, souci technique, ouverture d\'un GN, partenariat…) et suivez ici ses réponses. Pour une question sur un GN, passez plutôt par « Questions aux orgas » dans l\'espace de ce GN.'}</p>
     <details class="carte" id="dm-nouvelle"${demandes.length ? '' : ' open'}>
       <summary><strong>${g ? 'Poser une question' : 'Nouvelle demande'}</strong></summary>
       <form id="form-ticket" class="formulaire">
@@ -2530,7 +2530,7 @@ async function vueMesDemandes(ouverte, { gn: g = null } = {}) {
         nom: nomComplet(moi()) || moi().email, email: moi().email,
       });
       await recharger(id);
-    }, g ? 'Question envoyée aux orgas.' : 'Demande envoyée à La Forge.');
+    }, g ? 'Question envoyée aux orgas.' : 'Demande envoyée à ForgeRôle.');
   };
   vue.querySelectorAll('[data-dm]').forEach((b) => { b.onclick = () => ouvrir(b.dataset.dm); });
 
@@ -2600,7 +2600,7 @@ async function vueAdmin(recherche) {
 
   vue.innerHTML = `
     <h1>Comptes</h1>
-    <p class="aide">Tous les comptes de La Forge. Les rôles ORGA et ORGA+ se donnent GN par GN, dans <a href="#gns">Gestion des GN</a> (bouton « Équipe orga »).</p>
+    <p class="aide">Tous les comptes de ForgeRôle. Les rôles ORGA et ORGA+ se donnent GN par GN, dans <a href="#gns">Gestion des GN</a> (bouton « Équipe orga »).</p>
     <div class="tuiles">
       <div class="tuile"><span class="tuile-valeur">${comptes.length}</span><span class="tuile-libelle">comptes</span></div>
       <div class="tuile"><span class="tuile-valeur">${orgas}</span><span class="tuile-libelle">organisateurs (ORGA ou ORGA+ d'au moins un GN)</span></div>
@@ -2822,16 +2822,16 @@ if (!gnCourant && miens.length === 1 && !gns.some((g) => !g.mon_role && g.id ===
   api.choisirGn(gnCourant.id);
 }
 await rafraichirSession();
-// En-tête : dans un GN, bouton pour revenir à La Forge (tous mes jeux, mon profil)
+// En-tête : dans un GN, bouton pour revenir à ForgeRôle (tous mes jeux, mon profil)
 function dessinerEntete() {
   const marque = document.getElementById('marque');
   document.getElementById('changer-gn')?.remove();
   document.getElementById('choix-gn')?.remove();
   appliquerApparence(gnCourant);
   if (!gnCourant) {
-    marque.textContent = 'La Forge';
+    marque.textContent = 'ForgeRôle';
     marque.href = 'index.html';
-    document.title = 'Mon espace · La Forge';
+    document.title = 'Mon espace · ForgeRôle';
     return;
   }
   marque.innerHTML = marqueHtml(gnCourant);
@@ -2853,7 +2853,7 @@ function dessinerEntete() {
   b.className = 'bouton bouton-petit bouton-secondaire';
   b.id = 'changer-gn';
   b.href = '#jeux';
-  b.textContent = '← La Forge';
+  b.textContent = '← ForgeRôle';
   b.title = 'Tous mes jeux et mon profil';
   document.querySelector('.utilisateur').prepend(b);
 }

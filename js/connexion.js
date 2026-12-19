@@ -1,7 +1,7 @@
 // Page de connexion / inscription.
-import { getApi } from './api.js?v=36';
-import { esc, action, toast, bandeauDemo } from './ui.js?v=36';
-import { erreurMotDePasse, brancherIndicateurMdp } from './motdepasse.js?v=36';
+import { getApi } from './api.js?v=37';
+import { esc, action, toast, bandeauDemo } from './ui.js?v=37';
+import { erreurMotDePasse, brancherIndicateurMdp } from './motdepasse.js?v=37';
 
 const api = await getApi();
 bandeauDemo(api);

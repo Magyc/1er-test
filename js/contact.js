@@ -1,6 +1,6 @@
-// Formulaire de contact de La Forge : les demandes arrivent dans la page « Demandes » du super admin.
-import { getApi } from './api.js?v=36';
-import { esc, bandeauDemo, toast, action, lienDonHtml } from './ui.js?v=36';
+// Formulaire de contact de ForgeRôle : les demandes arrivent dans la page « Demandes » du super admin.
+import { getApi } from './api.js?v=37';
+import { esc, bandeauDemo, toast, action, lienDonHtml } from './ui.js?v=37';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -79,7 +79,7 @@ form.onsubmit = (e) => {
     else details[cle] = el.value.trim();
   }
   const motif = form.motif.value;
-  if (!sujet && motif === 'creer_gn') sujet = `Ouvrir « ${details.nom_gn} » sur La Forge`;
+  if (!sujet && motif === 'creer_gn') sujet = `Ouvrir « ${details.nom_gn} » sur ForgeRôle`;
   if (!sujet && motif === 'partenariat') sujet = `Partenariat : ${details.structure}`;
   action(form.querySelector('[type=submit]'), async () => {
     if (!robot) await api.envoyerDemande({ motif, nom: form.nom.value, email: form.email.value, sujet, message: form.message.value, details });
@@ -88,7 +88,7 @@ form.onsubmit = (e) => {
     ok.hidden = false;
     ok.innerHTML = `<h2>Merci, c'est envoyé !</h2>
       <p>Nous avons bien reçu votre demande et nous vous répondrons à <strong>${esc(form.email.value.trim())}</strong>.</p>
-      <p><a class="bouton bouton-secondaire" href="index.html">Retour à La Forge</a></p>`;
+      <p><a class="bouton bouton-secondaire" href="index.html">Retour à ForgeRôle</a></p>`;
     ok.scrollIntoView({ behavior: 'smooth', block: 'center' });
   });
 };

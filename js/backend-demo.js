@@ -1,7 +1,7 @@
 // MODE DÉMO : fausses données enregistrées dans le navigateur (localStorage).
 // Sert à essayer le site sans rien configurer. Rien n'est envoyé sur Internet.
 
-import { erreurMotDePasse } from './motdepasse.js?v=36';
+import { erreurMotDePasse } from './motdepasse.js?v=37';
 
 const CLE_DB = 'forge-demo-db-v12';
 const CLE_GN = 'forge-gn';
@@ -185,7 +185,7 @@ function autresGn(db) {
     {
       id: BRUMES, slug: 'brumes-arvel', statut: 'publie', nom: 'Les Brumes d\'Arvel', sous_titre: 'GN médiéval-fantastique',
       date_debut: dansNJours(200), date_fin: dansNJours(202), lieu: 'Forêt de Brocéliande', points_competences: 8, places_max: 6,
-      presentation: 'Le royaume d\'Arvel s\'endort sous une brume qui efface les souvenirs. Chevaliers et herboristes partent à la recherche de sa source.\n\n(GN fictif du mode démo, pour essayer La Forge avec plusieurs jeux.)',
+      presentation: 'Le royaume d\'Arvel s\'endort sous une brume qui efface les souvenirs. Chevaliers et herboristes partent à la recherche de sa source.\n\n(GN fictif du mode démo, pour essayer ForgeRôle avec plusieurs jeux.)',
       infos_pratiques: 'Camp médiéval, tentes fournies.',
       accent: '#7fb77e', ambiance: 'foret', modules: { taches: false },
       places_pnj: 3, prix_joueur: '45 €', prix_pnj: 'Gratuit', inscription_mode: 'invitation', age_min: 18,
@@ -314,14 +314,14 @@ function comptesInactifs(db) {
   db.courriels = [];
 }
 
-// Réglages de La Forge et deux demandes de contact d'exemple
+// Réglages de ForgeRôle et deux demandes de contact d'exemple
 function demandesDeDepart(db) {
-  db.reglages = { don_url: 'https://www.helloasso.com/', don_texte: 'La Forge est gratuite et sans publicité. Un don aide à payer l\'hébergement.' };
+  db.reglages = { don_url: 'https://www.helloasso.com/', don_texte: 'ForgeRôle est gratuit et sans publicité. Un don aide à payer l\'hébergement.' };
   const il_y_a = (h) => new Date(Date.now() - h * 3600e3).toISOString();
   db.demandes = [
     {
-      id: 'dem-1', motif: 'creer_gn', nom: 'Camille Roux', email: 'camille.roux@exemple.fr', sujet: 'Ouvrir notre GN sur La Forge',
-      message: 'Bonjour, nous préparons un GN post-apo pour l\'été prochain et aimerions gérer les inscriptions avec La Forge. Est-ce possible ?',
+      id: 'dem-1', motif: 'creer_gn', nom: 'Camille Roux', email: 'camille.roux@exemple.fr', sujet: 'Ouvrir notre GN sur ForgeRôle',
+      message: 'Bonjour, nous préparons un GN post-apo pour l\'été prochain et aimerions gérer les inscriptions avec ForgeRôle. Est-ce possible ?',
       details: { nom_gn: 'Cendres', asso: 'Les Veilleurs', dates: 'Août 2027', joueurs: '40', lieu: 'Ardèche' },
       statut: 'nouvelle', notes_internes: '', user_id: null, created_at: il_y_a(5), updated_at: il_y_a(5),
     },
@@ -577,7 +577,7 @@ export function create() {
   const exigerSuperAdmin = () => {
     if (!moiBrut()?.super_admin) throw new Error('Réservé au super admin.');
   };
-  // Demandes : le super admin traite celles de La Forge, les orgas chargés des questions celles de leur GN
+  // Demandes : le super admin traite celles de ForgeRôle, les orgas chargés des questions celles de leur GN
   const traiteDemande = (x) => (x?.gn_id ? (x.gn_id === gn && aDroit('questions')) || !!moiBrut()?.super_admin : !!moiBrut()?.super_admin);
   const exigerTraiterDemande = (demandeId) => {
     if (!traiteDemande(lireDb().demandes?.find((y) => y.id === demandeId))) throw new Error('Accès refusé.');
@@ -1060,13 +1060,13 @@ export function create() {
         if (a >= Date.now() - (730 - 30) * J || db.relances.some((ri) => ri.user_id === u.id) || !db.profiles.some((x) => x.id === u.id) || protege(u.id)) return;
         const quand = jour(Math.max(a + 730 * J, Date.now() + 30 * J));
         db.relances.push({ user_id: u.id, relance1_le: maintenant(), relance2_le: null, suppression_prevue: quand });
-        mail(u, 'inactivite_1', `Votre compte La Forge sera supprimé le ${fr(quand)}`, `Vous ne vous êtes pas connecté(e) depuis près de 2 ans. Connectez-vous une fois avant le ${fr(quand)} pour garder votre compte.`);
+        mail(u, 'inactivite_1', `Votre compte ForgeRôle sera supprimé le ${fr(quand)}`, `Vous ne vous êtes pas connecté(e) depuis près de 2 ans. Connectez-vous une fois avant le ${fr(quand)} pour garder votre compte.`);
         relances++;
       });
       db.relances.forEach((ri) => {
         if (ri.relance2_le || ri.suppression_prevue > jour(Date.now() + 7 * J)) return;
         ri.relance2_le = maintenant();
-        mail(db.users.find((x) => x.id === ri.user_id), 'inactivite_2', `Dernier rappel : votre compte La Forge sera supprimé le ${fr(ri.suppression_prevue)}`, 'Connectez-vous une fois pour le garder.');
+        mail(db.users.find((x) => x.id === ri.user_id), 'inactivite_2', `Dernier rappel : votre compte ForgeRôle sera supprimé le ${fr(ri.suppression_prevue)}`, 'Connectez-vous une fois pour le garder.');
         relances++;
       });
       db.relances.filter((ri) => ri.suppression_prevue <= auj && ri.relance2_le && ri.relance2_le <= new Date(Date.now() - 6 * J).toISOString())
@@ -1099,7 +1099,7 @@ export function create() {
       exigerMjPlus();
       return copie((lireDb().journal || []).filter(duGn)).sort((a, b) => b.created_at.localeCompare(a.created_at));
     },
-    // ----- Réglages de La Forge -----
+    // ----- Réglages de ForgeRôle -----
     async getReglages() {
       return copie(lireDb().reglages || {});
     },
@@ -1143,14 +1143,14 @@ export function create() {
       ecrireDb(db);
       return d.id;
     },
-    // Demandes à traiter : celles adressées à La Forge (super admin) ou les questions d'un GN (gn)
+    // Demandes à traiter : celles adressées à ForgeRôle (super admin) ou les questions d'un GN (gn)
     async listDemandes({ gn: g = null } = {}) {
       if (g) { if (gn !== g || !aDroit('questions')) throw new Error('Réservé aux orgas chargés des questions.'); } else exigerSuperAdmin();
       const db = lireDb();
       return copie((db.demandes || []).filter((d) => (d.gn_id || null) === g)).map((d) => ({ ...d, nb_reponses: (db.demande_messages || []).filter((m) => m.demande_id === d.id).length }))
         .sort((a, b) => b.created_at.localeCompare(a.created_at));
     },
-    // Mes demandes à La Forge (gn vide) ou mes questions aux orgas d'un GN
+    // Mes demandes à ForgeRôle (gn vide) ou mes questions aux orgas d'un GN
     async listMesDemandes({ gn: g = null } = {}) {
       const uid = moiBrut()?.id;
       const db = lireDb();

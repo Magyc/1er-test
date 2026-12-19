@@ -1,0 +1,37 @@
+// Accès à Cloudflare R2 (compatible S3), partagé par les fonctions serveur de ForgeRôle.
+// Les fichiers privés vont dans le bucket « forge-fichiers » sous <espace>/<chemin> ;
+// les documents publics (logos, bannières, documents de jeu) dans « forge-public » sous <chemin>.
+import { AwsClient } from 'npm:aws4fetch@1.0.20';
+
+export const BUCKET_PRIVE = 'forge-fichiers';
+export const BUCKET_PUBLIC = 'forge-public';
+
+const compte = Deno.env.get('R2_ACCOUNT_ID');
+const cle = Deno.env.get('R2_ACCESS_KEY_ID');
+const secret = Deno.env.get('R2_SECRET_ACCESS_KEY');
+
+export const r2Actif = !!(compte && cle && secret);
+const aws = r2Actif ? new AwsClient({ accessKeyId: cle!, secretAccessKey: secret!, service: 's3', region: 'auto' }) : null;
+
+// Où ranger un fichier du site sur R2
+export function objet(espace: string, chemin: string): string {
+  const bucket = espace === 'documents' ? BUCKET_PUBLIC : BUCKET_PRIVE;
+  const cleObjet = espace === 'documents' ? chemin : `${espace}/${chemin}`;
+  return `https://${compte}.r2.cloudflarestorage.com/${bucket}/${cleObjet.split('/').map(encodeURIComponent).join('/')}`;
+}
+
+// Adresse signée, valable `duree` secondes, pour lire (GET) ou déposer (PUT) un fichier
+export async function signer(url: string, methode: 'GET' | 'PUT', duree: number, telechargerSous?: string): Promise<string> {
+  const u = new URL(url);
+  u.searchParams.set('X-Amz-Expires', String(duree));
+  if (telechargerSous) {
+    u.searchParams.set('response-content-disposition', `attachment; filename*=UTF-8''${encodeURIComponent(telechargerSous)}`);
+  }
+  const signee = await aws!.sign(new Request(u, { method: methode }), { aws: { signQuery: true } });
+  return signee.url;
+}
+
+export async function supprimer(url: string): Promise<void> {
+  const r = await aws!.fetch(url, { method: 'DELETE' });
+  if (!r.ok && r.status !== 404) throw new Error(`R2 : suppression impossible (${r.status})`);
+}
