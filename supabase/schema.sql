@@ -1611,11 +1611,12 @@ grant execute on function public.importer_perso(uuid) to authenticated;
 revoke execute on function public.copier_regles(uuid, uuid) from public, anon;
 grant execute on function public.copier_regles(uuid, uuid) to authenticated;
 
--- ---------- Premier GN : Chronophages (seulement si aucun GN n'existe) ----------
+-- ---------- Premier GN : Chronophages (seulement sur une base toute neuve) ----------
+-- Une base qui a déjà un compte ou un GN n'est plus neuve : un GN supprimé ne revient jamais.
 do $$
 declare g uuid; guide uuid; genea uuid;
 begin
-  if exists (select 1 from public.gns) then
+  if exists (select 1 from public.gns) or exists (select 1 from public.profiles) then
     return;
   end if;
   insert into public.gns (slug, nom, sous_titre, statut, presentation)
