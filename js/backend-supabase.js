@@ -1,5 +1,5 @@
 // Accès aux données via Supabase (mode réel).
-import { erreurMotDePasse } from './motdepasse.js?v=45';
+import { erreurMotDePasse } from './motdepasse.js?v=46';
 
 const MESSAGES = {
   'Invalid login credentials': 'Email ou mot de passe incorrect.',
@@ -461,6 +461,10 @@ export async function create(url, key, { r2 = '' } = {}) {
       return { exporte_le: new Date().toISOString(), profil: profil[0], coordonnees: coordonnees[0], participations, personnages, fiches_pnj, bg, taches_faites, demandes };
     },
     // Place prise sur le stockage gratuit (super admin) ; null si les fichiers restent dans Supabase
+    // Chiffres clés de ForgeRôle (super admin)
+    async statsForge() {
+      return check(await sb.rpc('stats_forge'));
+    },
     async etatStockage() {
       return check(await sb.rpc('etat_stockage'));
     },

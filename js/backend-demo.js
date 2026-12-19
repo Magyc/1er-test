@@ -1,7 +1,7 @@
 // MODE DÉMO : fausses données enregistrées dans le navigateur (localStorage).
 // Sert à essayer le site sans rien configurer. Rien n'est envoyé sur Internet.
 
-import { erreurMotDePasse } from './motdepasse.js?v=45';
+import { erreurMotDePasse } from './motdepasse.js?v=46';
 
 const CLE_DB = 'forge-demo-db-v13';
 const CLE_GN = 'forge-gn';
@@ -1269,6 +1269,57 @@ export function create() {
         exporte_le: maintenant(), profil: p, participations: de('participations', 'user_id'), personnages: de('personnages', 'joueur_id'),
         fiches_pnj: de('fiches_pnj', 'user_id'), bg: de('bg_fichiers', 'joueur_id'), taches_faites: de('taches_faites', 'joueur_id'),
         demandes: de('demandes', 'user_id').map(({ notes_internes, ...d }) => ({ ...d, messages: (db.demande_messages || []).filter((m) => m.demande_id === d.id) })),
+      };
+    },
+    async statsForge() {
+      exigerSuperAdmin();
+      const db = lireDb();
+      const depuis = Date.now() - 30 * 864e5;
+      const recent = (d) => !!d && new Date(d).getTime() > depuis;
+      const n = (t, f) => (db[t] || []).filter(f).length;
+      const parts = db.participations || [];
+      const aujourdhui = new Date().toISOString().slice(0, 10);
+      return {
+        comptes: {
+          total: (db.profiles || []).length,
+          nouveaux_30j: n('profiles', (p) => recent(p.created_at)),
+          actifs_30j: n('users', (u) => recent(u.last_sign_in_at)),
+          non_confirmes: 0,
+          relances_inactivite: (db.relances || []).length,
+        },
+        gns: {
+          brouillon: n('gns', (g) => g.statut === 'brouillon' && !g.desactive_le),
+          publie: n('gns', (g) => g.statut === 'publie' && !g.desactive_le),
+          termine: n('gns', (g) => g.statut === 'archive'),
+          desactive: n('gns', (g) => !!g.desactive_le),
+        },
+        inscriptions: {
+          joueurs: parts.filter((p) => p.role === 'joueur').length,
+          pnj: parts.filter((p) => p.role === 'pnj').length,
+          orgas: parts.filter((p) => p.role === 'mj' || p.role === 'mjplus').length,
+          nouvelles_30j: parts.filter((p) => recent(p.created_at)).length,
+          a_valider: parts.filter((p) => (p.role === 'joueur' || p.role === 'pnj') && !p.inscription_valide_le && !p.liste_attente).length,
+          liste_attente: parts.filter((p) => p.liste_attente).length,
+        },
+        fiches_a_valider: n('personnages', (x) => x.statut === 'soumis'),
+        demandes: {
+          nouvelles: n('demandes', (d) => !d.gn_id && d.statut === 'nouvelle'),
+          en_cours: n('demandes', (d) => !d.gn_id && d.statut === 'en_cours'),
+          questions_gn: n('demandes', (d) => d.gn_id && (d.statut === 'nouvelle' || d.statut === 'en_cours')),
+        },
+        courriels: {
+          envoyes_30j: n('courriels', (c) => recent(c.envoye_le)),
+          en_attente: n('courriels', (c) => !c.envoye_le),
+          en_echec: 0,
+        },
+        prochains: (db.gns || []).filter((g) => g.statut === 'publie' && !g.desactive_le && (g.date_fin || g.date_debut || '') >= aujourdhui)
+          .sort((a, b) => (a.date_debut || '').localeCompare(b.date_debut || '')).slice(0, 5)
+          .map((g) => ({
+            id: g.id, nom: g.nom, slug: g.slug, date_debut: g.date_debut, places_max: g.places_max, places_pnj: g.places_pnj,
+            joueurs: parts.filter((p) => p.gn_id === g.id && p.role === 'joueur' && !p.liste_attente).length,
+            pnj: parts.filter((p) => p.gn_id === g.id && p.role === 'pnj').length,
+          })),
+        stockage: await this.etatStockage(),
       };
     },
     async etatStockage() {

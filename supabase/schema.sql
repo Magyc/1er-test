@@ -2342,6 +2342,60 @@ end;
 $$;
 revoke execute on function public.alerte_stockage() from public, anon, authenticated;
 
+-- ---------- Tableau de bord du super admin : les chiffres clés de ForgeRôle ----------
+create or replace function public.stats_forge()
+returns jsonb
+language plpgsql stable security definer set search_path = public
+as $$
+declare
+  il_y_a_30j timestamptz := now() - interval '30 days';
+begin
+  if not public.is_super_admin() then
+    raise exception 'Réservé au super admin';
+  end if;
+  return jsonb_build_object(
+    'comptes', jsonb_build_object(
+      'total', (select count(*) from public.profiles),
+      'nouveaux_30j', (select count(*) from auth.users where created_at > il_y_a_30j),
+      'actifs_30j', (select count(*) from auth.users where last_sign_in_at > il_y_a_30j),
+      'non_confirmes', (select count(*) from auth.users where email_confirmed_at is null),
+      'relances_inactivite', (select count(*) from public.relances_inactivite)),
+    'gns', jsonb_build_object(
+      'brouillon', (select count(*) from public.gns where statut = 'brouillon' and desactive_le is null),
+      'publie', (select count(*) from public.gns where statut = 'publie' and desactive_le is null),
+      'termine', (select count(*) from public.gns where statut = 'archive'),
+      'desactive', (select count(*) from public.gns where desactive_le is not null)),
+    'inscriptions', jsonb_build_object(
+      'joueurs', (select count(*) from public.participations where role = 'joueur'),
+      'pnj', (select count(*) from public.participations where role = 'pnj'),
+      'orgas', (select count(*) from public.participations where role in ('mj', 'mjplus')),
+      'nouvelles_30j', (select count(*) from public.participations where created_at > il_y_a_30j),
+      'a_valider', (select count(*) from public.participations
+                    where role in ('joueur', 'pnj') and inscription_valide_le is null and not liste_attente),
+      'liste_attente', (select count(*) from public.participations where liste_attente)),
+    'fiches_a_valider', (select count(*) from public.personnages where statut = 'soumis'),
+    'demandes', jsonb_build_object(
+      'nouvelles', (select count(*) from public.demandes where gn_id is null and statut = 'nouvelle'),
+      'en_cours', (select count(*) from public.demandes where gn_id is null and statut = 'en_cours'),
+      'questions_gn', (select count(*) from public.demandes where gn_id is not null and statut in ('nouvelle', 'en_cours'))),
+    'courriels', jsonb_build_object(
+      'envoyes_30j', (select count(*) from public.courriels where envoye_le > il_y_a_30j),
+      'en_attente', (select count(*) from public.courriels where envoye_le is null and essais < 5),
+      'en_echec', (select count(*) from public.courriels where envoye_le is null and essais >= 5)),
+    'prochains', coalesce((select jsonb_agg(x order by x->>'date_debut') from (
+      select jsonb_build_object('id', g.id, 'nom', g.nom, 'slug', g.slug, 'date_debut', g.date_debut,
+               'places_max', g.places_max, 'places_pnj', g.places_pnj,
+               'joueurs', (select count(*) from public.participations p where p.gn_id = g.id and p.role = 'joueur' and not p.liste_attente),
+               'pnj', (select count(*) from public.participations p where p.gn_id = g.id and p.role = 'pnj')) as x
+      from public.gns g
+      where g.statut = 'publie' and g.desactive_le is null and coalesce(g.date_fin, g.date_debut) >= current_date
+      order by g.date_debut limit 5) t), '[]'::jsonb),
+    'stockage', public.stockage_utilise() || public.stockage_limites());
+end;
+$$;
+revoke execute on function public.stats_forge() from public, anon;
+grant execute on function public.stats_forge() to authenticated;
+
 -- ---------- Tâches planifiées ----------
 -- Toutes les 15 minutes : renvoie les e-mails en échec et efface les fichiers notés
 create or replace function public.relancer_envois()

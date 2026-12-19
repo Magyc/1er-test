@@ -1,5 +1,5 @@
 // Espace connecté : joueurs et ORGA.
-import { getApi } from './api.js?v=45';
+import { getApi } from './api.js?v=46';
 import {
   esc, fmtDateCourte, datesEvenement, compteARebours, joursAvant, texteEnParagraphes, toast, action,
   lireFormulaire, bandeauDemo, champsProfilHtml, profilComplet, nomComplet,
@@ -7,9 +7,9 @@ import {
   AMBIANCES, MODULES, modulesActifs, appliquerApparence, marqueHtml, estOrgaRole, demanderInscription, textePlaces, tarifsHtml,
   champsPersoHtml, donneesPerso, champsFiche, TYPES_CHAMP, champsFichePnj, champsHtml, lireChamps, recrutePnj, CHAMPS_DEFAUT, CHAMPS_PNJ_DEFAUT,
   demanderMotDePasse, SEXES,
-} from './ui.js?v=45';
-import { brancherIndicateurMdp, erreurMotDePasse } from './motdepasse.js?v=45';
-import { creerZip } from './zip.js?v=45';
+} from './ui.js?v=46';
+import { brancherIndicateurMdp, erreurMotDePasse } from './motdepasse.js?v=46';
+import { creerZip } from './zip.js?v=46';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -123,12 +123,13 @@ const MENU_FORGE = [
   ['jeux', 'Mes jeux', false],
   ['profil', 'Mon profil', false],
   ['mes-demandes', 'Mes demandes', false],
+  ['tableau', 'Tableau de bord', true],
   ['gns', 'Gestion des GN', true],
   ['site', 'Réglages du site', true],
   ['demandes', 'Demandes', true],
   ['comptes', 'Comptes', true],
 ];
-const VUES_FORGE = { jeux: () => ecranChoixGn(gns), profil: vueProfil, 'mes-demandes': (id) => vueMesDemandes(id), gns: vueGns, site: vueSite, demandes: (id) => vueDemandes(id), comptes: vueAdmin };
+const VUES_FORGE = { jeux: () => ecranChoixGn(gns), profil: vueProfil, 'mes-demandes': (id) => vueMesDemandes(id), tableau: vueTableau, gns: vueGns, site: vueSite, demandes: (id) => vueDemandes(id), comptes: vueAdmin };
 let nbDemandesNouvelles = 0; // affiché à côté de « Demandes » dans le menu du super admin
 let nbQuestionsNouvelles = 0; // à côté de « Questions des joueurs » dans le menu d'un GN
 
@@ -2201,6 +2202,59 @@ function blocStockage(e) {
         </div>`).join('')}</div>
       <p class="aide">L'offre gratuite de Cloudflare R2 donne ${enGo(e.quota)}. ForgeRôle refuse tout nouvel envoi à ${enGo(e.plafond)}, pour ne jamais rien payer, et vous écrit à ${Math.round(e.alerte * 100)}\u00a0%. Sauvegardes limitées à 1 Go ; 50 Mo par fichier ; 200 envois par personne et par jour.${api.mode === 'demo' ? ' En démo, seuls les fichiers enregistrés dans ce navigateur sont comptés.' : ''}</p>
     </section>`;
+}
+
+// Tableau de bord du super admin : les chiffres clés de ForgeRôle et ce qui attend une action
+async function vueTableau() {
+  const s = await api.statsForge();
+  const nb = (v) => Number(v || 0).toLocaleString('fr-FR');
+  const tuile = (titre, valeur, detail, lien) => `
+    <${lien ? `a href="${lien}"` : 'div'} class="stat-tuile">
+      <span class="stat-titre">${esc(titre)}</span>
+      <strong class="stat-valeur">${nb(valeur)}</strong>
+      ${detail ? `<span class="stat-detail">${detail}</span>` : ''}
+    </${lien ? 'a' : 'div'}>`;
+  const st = s.stockage;
+  const tauxStockage = (Number(st.fichiers) + Number(st.sauvegardes)) / st.plafond;
+  const aFaire = [
+    s.demandes.nouvelles && `<a href="#demandes">${nb(s.demandes.nouvelles)} nouvelle(s) demande(s) de contact</a>`,
+    s.courriels.en_echec && `<a href="#site">${nb(s.courriels.en_echec)} e-mail(s) en échec</a>`,
+    tauxStockage >= st.alerte && `<a href="#site">stockage à ${Math.round(tauxStockage * 100)}\u00a0% de la limite gratuite</a>`,
+    s.comptes.relances_inactivite && `<a href="#comptes">${nb(s.comptes.relances_inactivite)} compte(s) inactif(s) relancé(s)</a>`,
+  ].filter(Boolean);
+  const remplissage = (n, max) => (max ? `${nb(n)} / ${nb(max)}` : nb(n));
+  vue.innerHTML = `
+    <h1>Tableau de bord</h1>
+    ${aFaire.length ? `<div class="encart encart-attention"><strong>À regarder :</strong> ${aFaire.join(' · ')}</div>` : '<p class="encart encart-ok">Rien ne demande votre attention pour l\'instant.</p>'}
+    <h2>Comptes</h2>
+    <div class="stats-forge">
+      ${tuile('Comptes', s.comptes.total, `${nb(s.comptes.nouveaux_30j)} nouveau(x) en 30 jours`, '#comptes')}
+      ${tuile('Actifs', s.comptes.actifs_30j, 'connectés ces 30 derniers jours', '#comptes')}
+      ${tuile('E-mail non confirmé', s.comptes.non_confirmes, 'inscriptions pas encore finalisées', '#comptes')}
+    </div>
+    <h2>GN et inscriptions</h2>
+    <div class="stats-forge">
+      ${tuile('GN publiés', s.gns.publie, `${nb(s.gns.brouillon)} brouillon(s), ${nb(s.gns.termine)} terminé(s)${s.gns.desactive ? `, ${nb(s.gns.desactive)} désactivé(s)` : ''}`, '#gns')}
+      ${tuile('Joueurs inscrits', s.inscriptions.joueurs, `${nb(s.inscriptions.pnj)} PNJ, ${nb(s.inscriptions.orgas)} orgas`)}
+      ${tuile('Inscriptions récentes', s.inscriptions.nouvelles_30j, 'ces 30 derniers jours')}
+      ${tuile('À valider par les orgas', s.inscriptions.a_valider, `${nb(s.inscriptions.liste_attente)} en liste d'attente, ${nb(s.fiches_a_valider)} fiche(s) perso soumise(s)`)}
+    </div>
+    <h2>Échanges</h2>
+    <div class="stats-forge">
+      ${tuile('Demandes à traiter', s.demandes.nouvelles + s.demandes.en_cours, `${nb(s.demandes.nouvelles)} nouvelle(s), ${nb(s.demandes.en_cours)} en cours`, '#demandes')}
+      ${tuile('Questions aux orgas', s.demandes.questions_gn, 'ouvertes, tous GN confondus')}
+      ${tuile('E-mails envoyés', s.courriels.envoyes_30j, `ces 30 derniers jours ; ${nb(s.courriels.en_attente)} en attente`, '#site')}
+    </div>
+    <h2>Prochains GN</h2>
+    ${s.prochains.length ? `<div class="tableau-conteneur"><table class="tableau">
+      <thead><tr><th>GN</th><th>Début</th><th>Joueurs</th><th>PNJ</th></tr></thead>
+      <tbody>${s.prochains.map((g) => `<tr>
+        <td><a href="gn.html?g=${encodeURIComponent(g.slug)}" target="_blank">${esc(g.nom)}</a></td>
+        <td>${esc(g.date_debut ? fmtDateCourte(g.date_debut) : '—')}</td>
+        <td>${remplissage(g.joueurs, g.places_max)}</td>
+        <td>${g.places_pnj ? remplissage(g.pnj, g.places_pnj) : '—'}</td></tr>`).join('')}</tbody>
+    </table></div>` : '<p class="vide">Aucun GN publié à venir.</p>'}
+    ${blocStockage(st)}`;
 }
 
 // Réglages du site (super admin) : stockage, dons, e-mails, association, entretien
