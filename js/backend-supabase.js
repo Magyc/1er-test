@@ -1,5 +1,5 @@
 // Accès aux données via Supabase (mode réel).
-import { erreurMotDePasse } from './motdepasse.js?v=33';
+import { erreurMotDePasse } from './motdepasse.js?v=34';
 
 const MESSAGES = {
   'Invalid login credentials': 'Email ou mot de passe incorrect.',
@@ -54,6 +54,7 @@ function fusion(profil, coord, part) {
     liste_attente: !!part?.liste_attente,
     remarques_gn: part?.remarques_gn || '',
     inscrit_le: part?.created_at || null,
+    droits: part?.droits || {},
     infos_visibles: !!coord,
   };
 }
@@ -333,6 +334,9 @@ export async function create(url, key) {
       if (!role) check(await sb.from('participations').delete().eq('gn_id', g).eq('user_id', userId));
       else check(await sb.from('participations').upsert({ gn_id: g, user_id: userId, role }, { onConflict: 'gn_id,user_id' }));
     },
+    async setDroits(userId, droits) {
+      check(await sb.from('participations').update({ droits }).eq('gn_id', G()).eq('user_id', userId));
+    },
     async listParticipationsToutes() {
       return check(await sb.from('participations').select('gn_id, user_id, role'));
     },
@@ -385,12 +389,21 @@ export async function create(url, key) {
     },
 
     // ----- Demandes de contact -----
-    async envoyerDemande({ motif, nom, email, sujet, message, details = {} }) {
-      return check(await sb.rpc('envoyer_demande', { motif, nom, email, sujet: sujet || null, message, details }));
+    async envoyerDemande({ motif, nom, email, sujet, message, details = {}, gn = null }) {
+      return check(await sb.rpc('envoyer_demande', { motif, nom, email, sujet: sujet || null, message, details, gn }));
     },
-    async listDemandes() {
-      const rows = check(await sb.from('demandes').select('*, demande_messages(count)').order('created_at', { ascending: false }));
+    // Demandes à traiter : celles de La Forge (super admin) ou les questions d'un GN (gn)
+    async listDemandes({ gn = null } = {}) {
+      let q = sb.from('demandes').select('*, demande_messages(count)').order('created_at', { ascending: false });
+      q = gn ? q.eq('gn_id', gn) : q.is('gn_id', null);
+      const rows = check(await q);
       return rows.map(({ demande_messages: m, ...d }) => ({ ...d, nb_reponses: m?.[0]?.count || 0 }));
+    },
+    async listMesDemandes({ gn = null } = {}) {
+      const { data: { session } } = await sb.auth.getSession();
+      let q = sb.from('demandes').select('id, motif, sujet, message, statut, gn_id, created_at, updated_at, demande_messages(count)').eq('user_id', session.user.id).order('updated_at', { ascending: false });
+      q = gn ? q.eq('gn_id', gn) : q.is('gn_id', null);
+      return check(await q).map(({ demande_messages: m, ...d }) => ({ ...d, nb_reponses: m?.[0]?.count || 0 }));
     },
     async listMessagesDemande(demandeId) {
       return check(await sb.from('demande_messages').select('*').eq('demande_id', demandeId).order('created_at'));
@@ -401,10 +414,9 @@ export async function create(url, key) {
       check(await sb.from('demandes').update({ ...maj, updated_at: new Date().toISOString() }).eq('id', demandeId));
     },
     // La réponse est gardée dans l'historique ; l'envoi par e-mail sera branché avec le passage en mode réel
-    async repondreDemande(demandeId, texte) {
+    async repondreDemande(demandeId, texte, { deLaForge = true } = {}) {
       const { data: { session } } = await sb.auth.getSession();
-      check(await sb.from('demande_messages').insert({ demande_id: demandeId, auteur: session.user.id, texte: texte.trim() }));
-      check(await sb.from('demandes').update({ statut: 'en_cours', updated_at: new Date().toISOString() }).eq('id', demandeId).eq('statut', 'nouvelle'));
+      check(await sb.from('demande_messages').insert({ demande_id: demandeId, auteur: session.user.id, texte: texte.trim(), de_la_forge: deLaForge }));
     },
     async supprimerDemande(demandeId) {
       check(await sb.from('demandes').delete().eq('id', demandeId));

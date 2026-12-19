@@ -1,5 +1,5 @@
 // Espace connecté : joueurs et ORGA.
-import { getApi } from './api.js?v=33';
+import { getApi } from './api.js?v=34';
 import {
   esc, fmtDateCourte, datesEvenement, compteARebours, joursAvant, texteEnParagraphes, toast, action,
   lireFormulaire, bandeauDemo, champsProfilHtml, profilComplet, nomComplet,
@@ -7,9 +7,9 @@ import {
   AMBIANCES, MODULES, modulesActifs, appliquerApparence, marqueHtml, estOrgaRole, demanderInscription, textePlaces, tarifsHtml,
   champsPersoHtml, donneesPerso, champsFiche, TYPES_CHAMP, champsFichePnj, champsHtml, lireChamps, recrutePnj, CHAMPS_DEFAUT, CHAMPS_PNJ_DEFAUT,
   demanderMotDePasse, SEXES,
-} from './ui.js?v=33';
-import { brancherIndicateurMdp, erreurMotDePasse } from './motdepasse.js?v=33';
-import { creerZip } from './zip.js?v=33';
+} from './ui.js?v=34';
+import { brancherIndicateurMdp, erreurMotDePasse } from './motdepasse.js?v=34';
+import { creerZip } from './zip.js?v=34';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -33,6 +33,16 @@ const niveau = () => niveauRole(session.profile.role);
 const estMj = () => niveau() >= 1; // tous les organisateurs : ORGA, ORGA+, admin
 const estMjPlus = () => niveau() >= 2;
 const estAdmin = () => niveau() >= 3;
+// Responsabilités qu'un ORGA+ peut confier à un ORGA (les ORGA+ les ont toutes)
+const DROITS_ORGA = [
+  ['tous_joueurs', 'Voir tous les joueurs et PNJ', 'pas seulement ceux dont il est référent'],
+  ['inscriptions', 'Gérer les inscriptions', 'coordonnées, infos perso, validation, liste d\'attente'],
+  ['annonces', 'Publier les annonces', ''],
+  ['regles', 'Gérer archétypes et compétences', ''],
+  ['questions', 'Répondre aux questions des joueurs', ''],
+  ['suppression', 'Supprimer des documents', 'BG, documents publics, fichiers de l\'espace ORGA'],
+];
+const aDroit = (d) => estMjPlus() || (estMj() && !!moi().droits?.[d]);
 const moi = () => session.profile;
 
 // ---------------------------------------------------------------------
@@ -44,6 +54,7 @@ const MENU_JOUEUR = [
   ['personnage', 'Ma fiche de perso'],
   ['bg', 'Mon BG'],
   ['envois', 'Envoyer un document'],
+  ['questions', 'Questions aux orgas'],
 ];
 // Un PNJ n'a ni fiche perso ni BG : il remplit une fiche PNJ
 const MENU_PNJ = [
@@ -51,6 +62,7 @@ const MENU_PNJ = [
   ['inscription', 'Mon inscription'],
   ['ma-fiche-pnj', 'Ma fiche PNJ'],
   ['envois', 'Envoyer un document'],
+  ['questions', 'Questions aux orgas'],
 ];
 // [vue, libellé, niveau minimum : 1 = ORGA, 2 = ORGA+, 3 = admin]
 const MENU_MJ = [
@@ -58,6 +70,7 @@ const MENU_MJ = [
   ['joueurs', 'Joueurs', 1],
   ['pnjs', 'PNJ', 1],
   ['annonces', 'Annonces', 1],
+  ['questions-orga', 'Questions des joueurs', 2],
   ['competences', 'Compétences', 1],
   ['fiche', 'Fiche perso', 2],
   ['config-pnj', 'Fiche PNJ', 2],
@@ -94,21 +107,28 @@ const VUES = {
   'ma-fiche-pnj': vueMaFichePnj,
   journal: vueJournal,
   cloture: vueCloture,
+  questions: (id) => vueMesDemandes(id, { gn: gnCourant.id }),
+  'questions-orga': (id) => vueDemandes(id, { gn: gnCourant.id }),
 };
 // Vues qui dépendent d'un module du GN (désactivable dans « Événement & site »)
 const MODULE_VUE = { competences: 'competences', taches: 'taches', equipe: 'equipe', documents: 'documents', bg: 'bg', pnjs: 'pnj', 'config-pnj': 'pnj', 'ma-fiche-pnj': 'pnj' };
 const mod = (m) => modulesActifs(gnCourant)[m];
-const NIVEAU_VUE = { cloture: 2, journal: 2, pnjs: 1, 'config-pnj': 2, fiche: 2, attente: 2, taches: 2, equipe: 2, competences: 1, joueurs: 1, joueur: 1, annonces: 1, 'fichiers-mj': 1, documents: 1, evenement: 2 };
+// Vues ORGA+ qu'un ORGA peut ouvrir si on lui a confié la responsabilité correspondante
+const DROIT_VUE = { attente: 'inscriptions', 'questions-orga': 'questions' };
+const accesVue = (cle, n = NIVEAU_VUE[cle] || 0) => niveau() >= n || (estMj() && DROIT_VUE[cle] && aDroit(DROIT_VUE[cle]));
+const NIVEAU_VUE = { 'questions-orga': 2, cloture: 2, journal: 2, pnjs: 1, 'config-pnj': 2, fiche: 2, attente: 2, taches: 2, equipe: 2, competences: 1, joueurs: 1, joueur: 1, annonces: 1, 'fichiers-mj': 1, documents: 1, evenement: 2 };
 // Pages de la plateforme, hors de tout GN : [vue, libellé, réservé au super admin]
 const MENU_FORGE = [
   ['jeux', 'Mes jeux', false],
   ['profil', 'Mon profil', false],
+  ['mes-demandes', 'Mes demandes', false],
   ['gns', 'Gestion des GN', true],
   ['demandes', 'Demandes', true],
   ['comptes', 'Comptes', true],
 ];
-const VUES_FORGE = { jeux: () => ecranChoixGn(gns), profil: vueProfil, gns: vueGns, demandes: vueDemandes, comptes: vueAdmin };
+const VUES_FORGE = { jeux: () => ecranChoixGn(gns), profil: vueProfil, 'mes-demandes': (id) => vueMesDemandes(id), gns: vueGns, demandes: (id) => vueDemandes(id), comptes: vueAdmin };
 let nbDemandesNouvelles = 0; // affiché à côté de « Demandes » dans le menu du super admin
+let nbQuestionsNouvelles = 0; // à côté de « Questions des joueurs » dans le menu d'un GN
 
 const estSuperAdmin = () => !!session.profile.super_admin;
 
@@ -116,14 +136,15 @@ let ficheDePnj = false; // la fiche ouverte (#joueur/…) est celle d'un PNJ
 function dessinerMenu(courante) {
   const lien = ([id, libelle]) => {
     const actif = id === courante || (courante === 'joueur' && id === (ficheDePnj ? 'pnjs' : 'joueurs'));
-    const compteur = id === 'demandes' && nbDemandesNouvelles ? ` <span class="compteur" title="Nouvelles demandes">${nbDemandesNouvelles}</span>` : '';
+    const nb = { demandes: nbDemandesNouvelles, 'questions-orga': nbQuestionsNouvelles }[id];
+    const compteur = nb ? ` <span class="compteur" title="Nouvelles demandes">${nb}</span>` : '';
     return `<a href="#${id}"${actif ? ' class="actif" aria-current="page"' : ''}>${esc(libelle)}${compteur}</a>`;
   };
   let html = '';
   // Deux espaces séparés : la plateforme (hors GN) ou le GN ouvert, jamais les deux
   if (gnCourant) {
     // un PNJ n'a pas de fiche de personnage à remplir
-    const items = (estMj() ? MENU_MJ.filter(([, , n]) => niveau() >= n) : moi().role === 'pnj' ? MENU_PNJ : MENU_JOUEUR)
+    const items = (estMj() ? MENU_MJ.filter(([id, , n]) => accesVue(id, n)) : moi().role === 'pnj' ? MENU_PNJ : MENU_JOUEUR)
       .filter(([id]) => !MODULE_VUE[id] || mod(MODULE_VUE[id]));
     html = items.map(lien).join('');
   } else {
@@ -158,7 +179,11 @@ async function router() {
   }
   let cle = VUES[nom] ? nom : 'accueil';
   if (cle !== 'joueur') ficheDePnj = false;
-  if (niveau() < (NIVEAU_VUE[cle] || 0)) cle = 'accueil';
+  if (estMj() && cle === 'questions') cle = 'questions-orga';
+  if (!accesVue(cle)) cle = 'accueil';
+  if (estMj() && aDroit('questions')) {
+    nbQuestionsNouvelles = await api.listDemandes({ gn: gnCourant.id }).then((l) => l.filter((d) => d.statut === 'nouvelle').length).catch(() => 0);
+  }
   if (MODULE_VUE[cle] && !mod(MODULE_VUE[cle])) cle = 'accueil';
   // un PNJ n'a ni fiche perso ni BG ; un joueur n'a pas de fiche PNJ
   if (!estMj() && moi().role === 'pnj' && (cle === 'personnage' || cle === 'bg')) cle = 'ma-fiche-pnj';
@@ -616,7 +641,7 @@ async function vueTableauDeBord() {
   const pnjActif = recrutePnj(gnCourant);
   const [{ joueurs, budget }, ev, nbJ, nbP] = await Promise.all([chargerTout(), api.getEvent(),
     api.nbJoueurs(gnCourant.id, 'joueur'), pnjActif ? api.nbJoueurs(gnCourant.id, 'pnj') : 0]);
-  const attenteDe = (role) => (estMjPlus() ? joueurs.filter((j) => j.role === role && j.liste_attente).length : null);
+  const attenteDe = (role) => (aDroit('inscriptions') ? joueurs.filter((j) => j.role === role && j.liste_attente).length : null);
   const jauges = `<div class="jauges-remplissage">
     ${jaugeHtml('Joueurs inscrits', nbJ, ev.places_max, attenteDe('joueur'))}
     ${pnjActif ? jaugeHtml('PNJ inscrits', nbP, ev.places_pnj, attenteDe('pnj')) : ''}
@@ -625,7 +650,7 @@ async function vueTableauDeBord() {
   const plus = estMjPlus();
   const envoyee = (j) => j.perso && j.perso.statut !== 'brouillon';
   const aFaire = [
-    plus && [joueurs.filter((j) => !j.inscription_valide_le && profilComplet(j)), 'inscription(s) à valider', 'inscription'],
+    aDroit('inscriptions') && [joueurs.filter((j) => !j.inscription_valide_le && profilComplet(j)), 'inscription(s) à valider', 'inscription'],
     [joueurs.filter((j) => envoyee(j) && j.jeSuisReferent && !j.perso.valide_referent_le), 'fiche(s) à valider en tant que référent', 'perso'],
     plus && [joueurs.filter((j) => envoyee(j) && !j.perso.valide_mjplus_le), 'fiche(s) à valider en tant que ORGA+', 'perso'],
     [joueurs.filter((j) => j.bgAValider > 0), 'joueur(s) avec un BG à valider', 'bg'],
@@ -646,7 +671,7 @@ async function vueTableauDeBord() {
   const archetypes = {};
   joueurs.forEach((j) => { if (j.perso) { const a = j.perso.archetype || 'Sans archétype'; archetypes[a] = (archetypes[a] || 0) + 1; } });
 
-  const perso = estMjPlus(); // infos personnelles visibles
+  const perso = aDroit('inscriptions'); // infos personnelles visibles
   const pct = (x) => (n ? Math.round((x / n) * 100) : 0);
   const barres = (entrees) => {
     const max = Math.max(1, ...entrees.map(([, v]) => v));
@@ -658,7 +683,7 @@ async function vueTableauDeBord() {
 
   vue.innerHTML = `
     <h1>Tableau de bord</h1>
-    <p class="aide">${esc(ev.nom || 'Le GN')} · ${esc(datesEvenement(ev))} · ${esc(compteARebours(ev))}${plus ? '' : ' · statistiques de vos joueurs'}</p>
+    <p class="aide">${esc(ev.nom || 'Le GN')} · ${esc(datesEvenement(ev))} · ${esc(compteARebours(ev))}${aDroit('tous_joueurs') ? '' : ' · statistiques de vos joueurs'}</p>
     ${jauges}
     <section class="carte">
       <h2>À faire</h2>
@@ -667,7 +692,7 @@ async function vueTableauDeBord() {
       </li>`).join('')}</ul>
     </section>
     <div class="tuiles">
-      <div class="tuile"><span class="tuile-valeur">${n}</span><span class="tuile-libelle">${plus ? 'joueurs inscrits' : 'joueurs suivis'}</span></div>
+      <div class="tuile"><span class="tuile-valeur">${n}</span><span class="tuile-libelle">${aDroit('tous_joueurs') ? 'joueurs inscrits' : 'joueurs suivis'}</span></div>
       ${perso ? `<div class="tuile"><span class="tuile-valeur">${pct(complets)} %</span><span class="tuile-libelle">profils complets (${complets}/${n})</span></div>` : ''}
       <div class="tuile"><span class="tuile-valeur">${parStatut.valide}</span><span class="tuile-libelle">persos validés</span></div>
       <div class="tuile"><span class="tuile-valeur">${parStatut.soumis}</span><span class="tuile-libelle">persos à relire</span></div>
@@ -695,7 +720,7 @@ async function vueTableauDeBord() {
       <section class="carte">
         <h2>Raccourcis</h2>
         <p><a href="#joueurs">Voir la liste des joueurs</a></p>
-        <p><a href="#annonces">${estMjPlus() ? 'Publier une annonce' : 'Lire les annonces'}</a></p>
+        <p><a href="#annonces">${aDroit('annonces') ? 'Publier une annonce' : 'Lire les annonces'}</a></p>
         <p><a href="#fichiers-mj">Ouvrir l'espace ORGA</a></p>
         ${estAdmin() ? '<p><a href="#admin">Gérer les comptes</a></p>' : ''}
       </section>
@@ -750,7 +775,8 @@ async function vueJoueurs(filtreInitial) {
   const [{ profils, joueurs, pnjs, budget }, taches, faites] = await Promise.all([chargerTout(), api.listTaches(), api.listTachesFaites()]);
   const mjs = profils.filter((p) => estOrgaRole(p.role));
   const tous = joueurs;
-  const plus = estMjPlus();
+  const plus = aDroit('inscriptions'); // coordonnées, inscriptions, liste d'attente
+  const vueComplete = aDroit('tous_joueurs');
   const photos = await api.photoUrls(tous).catch(() => ({}));
   // part des tâches faites par chaque joueur (0 à 1)
   joueurs.forEach((j) => {
@@ -784,8 +810,9 @@ async function vueJoueurs(filtreInitial) {
   }).join('')}</div>`;
   const moyenneTaches = n && taches.length ? Math.round((joueurs.reduce((t, j) => t + j.tachesFaites, 0) / (n * taches.length)) * 100) : null;
   vue.innerHTML = `
-    <h1>${plus ? 'Joueurs' : 'Mes joueurs'} <span class="compteur">${joueurs.length}</span>${pnjs.length && mod('pnj') ? ` <a class="aide" href="#pnjs">+ ${pnjs.length} PNJ</a>` : ''}</h1>
-    ${plus ? '' : '<p class="aide">Vous voyez les joueurs dont vous êtes ORGA référent. Les ORGA+ attribuent les joueurs aux ORGA. Les coordonnées et infos personnelles sont réservées aux ORGA+.</p>'}
+    <h1>${vueComplete ? 'Joueurs' : 'Mes joueurs'} <span class="compteur">${joueurs.length}</span>${pnjs.length && mod('pnj') ? ` <a class="aide" href="#pnjs">+ ${pnjs.length} PNJ</a>` : ''}</h1>
+    ${vueComplete ? '' : '<p class="aide">Vous voyez les joueurs dont vous êtes ORGA référent. Les ORGA+ attribuent les joueurs aux ORGA.</p>'}
+    ${plus ? '' : '<p class="aide">Les coordonnées et infos personnelles sont réservées aux ORGA+ et aux ORGA chargés des inscriptions.</p>'}
     <h2 class="titre-jauges">Avancement ${moyenneTaches != null ? `<small class="aide">· tâches accomplies en moyenne : ${moyenneTaches} %</small>` : ''}</h2>
     ${jaugesHtml}
     <p class="aide">Cliquez sur une jauge pour afficher les joueurs qui n'y sont pas encore.</p>
@@ -917,7 +944,7 @@ async function vueFicheJoueur(id) {
     return;
   }
   const plus = estMjPlus();
-  const voirInfos = plus && p.infos_visibles;
+  const voirInfos = aDroit('inscriptions') && p.infos_visibles;
   const photo = (await api.photoUrls([p]))[p.id];
   const refIds = referents.filter((r) => r.joueur_id === id).map((r) => r.mj_id);
   const refs = refIds.map((rid) => orgas.find((o) => o.id === rid)).filter(Boolean);
@@ -929,7 +956,7 @@ async function vueFicheJoueur(id) {
   if (ficheDePnj !== estPnj) { ficheDePnj = estPnj; dessinerMenu('joueur'); }
 
   vue.innerHTML = `
-    <p>${estPnj ? '<a href="#pnjs">← Tous les PNJ</a>' : `<a href="#joueurs">← ${plus ? 'Tous les joueurs' : 'Mes joueurs'}</a>`}</p>
+    <p>${estPnj ? '<a href="#pnjs">← Tous les PNJ</a>' : `<a href="#joueurs">← ${aDroit('tous_joueurs') ? 'Tous les joueurs' : 'Mes joueurs'}</a>`}</p>
     <h1 class="titre-avatar">${avatarHtml(photo, nomComplet(p), 'moyen')} ${esc(nomComplet(p))} ${badgeRole(p.role)}</h1>
     <p class="aide">${voirInfos ? esc(p.email) + ' · ' : ''}inscrit le ${esc(fmtDateCourte(p.created_at))}</p>
 
@@ -957,7 +984,7 @@ async function vueFicheJoueur(id) {
           <button class="bouton" type="submit">Enregistrer le profil</button>
         </div>
       </form>
-    </section>` : '<p class="encart encart-discret">Les coordonnées et infos personnelles de ce joueur sont réservées aux ORGA+.</p>'}
+    </section>` : '<p class="encart encart-discret">Les coordonnées et infos personnelles de ce joueur sont réservées aux ORGA+ et aux ORGA chargés des inscriptions.</p>'}
 
     ${estPnj ? `
     <section class="carte">
@@ -1020,7 +1047,7 @@ async function vueFicheJoueur(id) {
         <li><div><strong>${esc(b.nom)}</strong><p>${esc(fmtDateCourte(b.created_at))} · ${etatValidations(b)}
           ${b.valide_referent_le && b.valide_mjplus_le ? '<span class="badge badge-valide">visible par le joueur</span>' : ''}</p>
           <p class="boutons-validation" data-bg="${i}">${boutonsValidationHtml(b, jeSuisReferent, 'data-valider-bg')}</p></div>
-        ${boutonsFichierHtml(i, b.nom, { supprimer: plus })}</li>`).join('') : '<li class="vide">Aucun BG déposé.</li>'}</ul>
+        ${boutonsFichierHtml(i, b.nom, { supprimer: aDroit('suppression') })}</li>`).join('') : '<li class="vide">Aucun BG déposé.</li>'}</ul>
       <form id="form-bg" class="formulaire en-ligne">
         <label for="bg-fichier">Déposer un BG (PDF, Word…)</label>
         <input id="bg-fichier" name="fichier" type="file" required>
@@ -1146,14 +1173,14 @@ async function vueAnnonces() {
   const annonces = await api.listAnnonces();
   vue.innerHTML = `
     <h1>Annonces aux joueurs</h1>
-    ${estMjPlus() ? '' : '<p class="aide">Seuls les ORGA+ peuvent publier ou supprimer une annonce.</p>'}
-    <form id="form-annonce" class="formulaire carte"${estMjPlus() ? '' : ' hidden'}>
+    ${aDroit('annonces') ? '' : '<p class="aide">Seuls les ORGA+ (et les ORGA à qui ils l\'ont confié) peuvent publier ou supprimer une annonce.</p>'}
+    <form id="form-annonce" class="formulaire carte"${aDroit('annonces') ? '' : ' hidden'}>
       <div class="champ"><label for="a-titre">Titre</label><input id="a-titre" name="titre" required></div>
       <div class="champ"><label for="a-contenu">Message</label><textarea id="a-contenu" name="contenu" rows="5" required></textarea></div>
       <div class="actions"><button class="bouton" type="submit">Publier</button></div>
     </form>
     <h2>Annonces publiées</h2>
-    ${listeAnnoncesHtml(annonces, estMjPlus())}`;
+    ${listeAnnoncesHtml(annonces, aDroit('annonces'))}`;
   const form = document.getElementById('form-annonce');
   form.onsubmit = (e) => {
     e.preventDefault();
@@ -1182,7 +1209,7 @@ async function vueFichiersMj(categorieChoisie) {
       <li><div><strong>${esc(f.titre)}</strong> <span class="badge">${esc(f.categorie)}</span>
         ${f.description ? `<p>${esc(f.description)}</p>` : ''}
         <p class="aide">${esc(f.nom)} · ${esc(fmtDateCourte(f.created_at))}${f.auteur ? ' · ' + esc(f.auteur) : ''}</p></div>
-      ${boutonsFichierHtml(i, f.nom, { supprimer: estMjPlus() })}</li>`).join('') : '<li class="vide">Aucun document ici.</li>'}</ul>
+      ${boutonsFichierHtml(i, f.nom, { supprimer: aDroit('suppression') })}</li>`).join('') : '<li class="vide">Aucun document ici.</li>'}</ul>
     <form id="form-mj" class="formulaire grille carte">
       <h2 class="pleine">Ajouter un document</h2>
       <div class="champ"><label for="m-titre">Titre</label><input id="m-titre" name="titre" required></div>
@@ -1213,7 +1240,7 @@ async function vueDocuments() {
     <p class="aide">Ces documents sont visibles par tout le monde sur la page publique du GN (règles, guide du joueur…).</p>
     <ul class="liste-fichiers">${docs.length ? docs.map((d, i) => `
       <li><div><strong>${esc(d.titre)}</strong>${d.description ? `<p>${esc(d.description)}</p>` : ''}<p class="aide">${esc(d.nom)}</p></div>
-      ${boutonsFichierHtml(i, d.nom, { supprimer: estMjPlus() })}</li>`).join('') : '<li class="vide">Aucun document.</li>'}</ul>
+      ${boutonsFichierHtml(i, d.nom, { supprimer: aDroit('suppression') })}</li>`).join('') : '<li class="vide">Aucun document.</li>'}</ul>
     <form id="form-doc" class="formulaire grille carte">
       <h2 class="pleine">Publier un document</h2>
       <div class="champ"><label for="d-titre">Titre</label><input id="d-titre" name="titre" required></div>
@@ -1369,21 +1396,22 @@ async function vueEvenement() {
 async function vueCompetences() {
   const regles = await chargerReglesCompetences();
   const { comps, archetypes, budget } = regles;
-  const gere = estMjPlus();
+  const gere = aDroit('regles');
+  const reglePoints = estMjPlus(); // le budget de points est un réglage du GN
   const groupes = [[null, 'Compétences générales'], ...archetypes.map((a) => [a.id, a.nom])];
   const optionsArch = (sel) => `<option value="">Générale (tous les archétypes)</option>${archetypes.map((a) => `<option value="${esc(a.id)}"${sel === a.id ? ' selected' : ''}>${esc(a.nom)}</option>`).join('')}`;
 
   vue.innerHTML = `
     <h1>Compétences</h1>
-    ${gere ? '' : '<p class="aide">Seuls les ORGA+ peuvent modifier les archétypes et les compétences.</p>'}
+    ${gere ? '' : '<p class="aide">Seuls les ORGA+ (et les ORGA à qui ils l\'ont confié) peuvent modifier les archétypes et les compétences.</p>'}
 
     <section class="carte">
       <h2>Points de départ</h2>
       <form id="form-points" class="formulaire en-ligne">
         <label for="pts">Chaque joueur dispose de</label>
-        <input id="pts" name="points_competences" type="number" min="0" max="999" value="${budget}" style="width:6rem"${gere ? '' : ' disabled'}>
+        <input id="pts" name="points_competences" type="number" min="0" max="999" value="${budget}" style="width:6rem"${reglePoints ? '' : ' disabled'}>
         <span>points pour choisir ses compétences.</span>
-        ${gere ? '<button class="bouton bouton-secondaire" type="submit">Enregistrer</button>' : ''}
+        ${reglePoints ? '<button class="bouton bouton-secondaire" type="submit">Enregistrer</button>' : ''}
       </form>
     </section>
 
@@ -1437,13 +1465,14 @@ async function vueCompetences() {
     </section>`;
   }).join('')}`;
 
-  if (!gere) return;
-
   const formPts = document.getElementById('form-points');
-  formPts.onsubmit = (e) => {
-    e.preventDefault();
-    action(e.submitter, () => api.saveEvent({ points_competences: Number(formPts.points_competences.value) }), 'Points de départ enregistrés.');
-  };
+  if (reglePoints) {
+    formPts.onsubmit = (e) => {
+      e.preventDefault();
+      action(e.submitter, () => api.saveEvent({ points_competences: Number(formPts.points_competences.value) }), 'Points de départ enregistrés.');
+    };
+  }
+  if (!gere) return;
 
   vue.querySelectorAll('[data-arch]').forEach((f) => {
     f.onsubmit = (e) => {
@@ -1953,8 +1982,16 @@ async function vueEquipe() {
     <section class="carte">
       <h2>Les ORGA de ce GN</h2>
       <p class="aide">Choisissez vos ORGA parmi les personnes déjà inscrites à ce GN (joueurs ou PNJ). Seul le super admin nomme les ORGA+.</p>
-      <ul class="liste-equipe">${orgas.map((o) => `<li>${esc(nomComplet(o))} ${badgeRole(o.role)}
-        ${o.role === 'mj' ? `<button type="button" class="lien lien-danger" data-retirer-orga="${esc(o.id)}">Retirer de l'équipe</button>` : ''}</li>`).join('')}</ul>
+      <p class="aide">Par défaut, un ORGA suit les joueurs dont il est référent, valide leurs fiches et BG et dépose des documents. Cochez ce que vous voulez lui confier en plus ; les ORGA+ ont toujours tout.</p>
+      <ul class="liste-equipe">${orgas.map((o) => `<li>
+        <div>${esc(nomComplet(o))} ${badgeRole(o.role)}
+        ${o.role === 'mj' ? `<button type="button" class="lien lien-danger" data-retirer-orga="${esc(o.id)}">Retirer de l'équipe</button>` : '<small class="aide">toutes les responsabilités</small>'}</div>
+        ${o.role === 'mj' ? `<form class="droits-orga" data-droits="${esc(o.id)}">
+          <fieldset><legend>Responsabilités confiées</legend>
+          <div class="cases">${DROITS_ORGA.map(([k, libelle, aide]) => `<label class="case"><input type="checkbox" name="${k}"${o.droits?.[k] ? ' checked' : ''}> ${esc(libelle)}${aide ? ` <small class="aide">(${esc(aide)})</small>` : ''}</label>`).join('')}</div>
+          <button class="bouton bouton-petit bouton-secondaire" type="submit">Enregistrer</button></fieldset>
+        </form>` : ''}
+      </li>`).join('')}</ul>
       <form id="form-nommer" class="formulaire en-ligne">
         <select name="user" aria-label="Personne inscrite" required><option value="">Choisir une personne inscrite…</option>
           ${inscrits.map((p) => `<option value="${esc(p.id)}">${esc(nomComplet(p))}${p.role === 'pnj' ? ' (PNJ)' : ''}</option>`).join('')}</select>
@@ -1980,6 +2017,13 @@ async function vueEquipe() {
         <div class="actions pleine"><button type="button" class="bouton bouton-secondaire" id="annuler-membre" hidden>Annuler</button><button class="bouton" type="submit">Enregistrer</button></div>
       </form>
     </section>`;
+  vue.querySelectorAll('[data-droits]').forEach((f) => {
+    f.onsubmit = (e) => {
+      e.preventDefault();
+      const droits = Object.fromEntries(DROITS_ORGA.filter(([k]) => f.elements[k].checked).map(([k]) => [k, true]));
+      action(e.submitter, () => api.setDroits(f.dataset.droits, droits), 'Responsabilités enregistrées.');
+    };
+  });
   const formNommer = document.getElementById('form-nommer');
   formNommer.onsubmit = (e) => {
     e.preventDefault();
@@ -2325,17 +2369,24 @@ const DETAILS_DEMANDE = {
   structure: 'Structure', activite: 'Activité', site: 'Site web', page: 'Page', appareil: 'Appareil',
 };
 
-async function vueDemandes(ouverte) {
-  const demandes = await api.listDemandes();
-  nbDemandesNouvelles = demandes.filter((d) => d.statut === 'nouvelle').length;
-  dessinerMenu('demandes');
+// Demandes adressées à La Forge (super admin) ou, avec gn, questions des joueurs aux orgas de ce GN
+async function vueDemandes(ouverte, { gn: g = null } = {}) {
+  const cleMenu = g ? 'questions-orga' : 'demandes';
+  const demandes = await api.listDemandes(g ? { gn: g } : undefined);
+  const nouvelles = demandes.filter((d) => d.statut === 'nouvelle').length;
+  if (g) nbQuestionsNouvelles = nouvelles; else nbDemandesNouvelles = nouvelles;
+  dessinerMenu(cleMenu);
+  const recharger = (id) => vueDemandes(id, { gn: g });
+  const equipe = g ? 'Les orgas' : 'La Forge';
   const filtres = { statut: 'actives', motif: '' };
   vue.innerHTML = `
-    <h1>Demandes <span class="compteur">${demandes.length}</span></h1>
-    <p class="aide">Les messages envoyés depuis la page <a href="contact.html" target="_blank">Contact</a>. Répondez ici : la réponse est gardée dans l'historique${api.mode === 'demo' ? ' (en mode réel, elle partira aussi par e-mail)' : ' et sera envoyée par e-mail dès que l\'envoi sera branché'}.</p>
+    <h1>${g ? 'Questions des joueurs' : 'Demandes'} <span class="compteur">${demandes.length}</span></h1>
+    <p class="aide">${g
+    ? 'Les questions posées par les joueurs et PNJ de ce GN depuis leur espace (« Questions aux orgas »). Votre réponse s\'affiche dans leur espace ; s\'ils répondent, la question repasse en « Nouvelle ».'
+    : `Les messages envoyés depuis la page <a href="contact.html" target="_blank">Contact</a> et les demandes des personnes connectées (« Mes demandes »). Répondez ici : la réponse est gardée dans l'historique${api.mode === 'demo' ? ' (en mode réel, elle partira aussi par e-mail)' : ' et sera envoyée par e-mail dès que l\'envoi sera branché'}.`}</p>
     <div class="filtres">
       <select id="dm-statut" aria-label="Statut"><option value="actives">Nouvelles et en cours</option>${Object.entries(STATUTS_DEMANDE).map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('')}<option value="">Toutes</option></select>
-      <select id="dm-motif" aria-label="Motif"><option value="">Tous les motifs</option>${Object.entries(MOTIFS_DEMANDE).map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('')}</select>
+      ${g ? '' : `<select id="dm-motif" aria-label="Motif"><option value="">Tous les motifs</option>${Object.entries(MOTIFS_DEMANDE).map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('')}</select>`}
     </div>
     <div class="demandes">
       <ul class="liste-demandes" id="dm-liste"></ul>
@@ -2349,12 +2400,13 @@ async function vueDemandes(ouverte) {
       <li><button type="button" data-dm="${esc(d.id)}" class="${d.id === ouverte ? 'actif' : ''}${d.statut === 'nouvelle' ? ' nouvelle' : ''}">
         <span class="dm-haut"><span class="badge badge-dm-${d.statut}">${esc(STATUTS_DEMANDE[d.statut])}</span> <small>${esc(new Date(d.created_at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }))}</small></span>
         <strong>${esc(d.sujet || MOTIFS_DEMANDE[d.motif])}</strong>
-        <small>${esc(d.nom)} · ${esc(MOTIFS_DEMANDE[d.motif])}${d.nb_reponses ? ` · ${d.nb_reponses} réponse(s)` : ''}</small>
+        <small>${esc(d.nom)}${g ? '' : ` · ${esc(MOTIFS_DEMANDE[d.motif])}`}${d.nb_reponses ? ` · ${d.nb_reponses} réponse(s)` : ''}</small>
       </button></li>`).join('') : '<li class="vide">Aucune demande ici.</li>';
     liste.querySelectorAll('[data-dm]').forEach((b) => { b.onclick = () => ouvrir(b.dataset.dm); });
   };
   document.getElementById('dm-statut').onchange = (e) => { filtres.statut = e.target.value; dessinerListe(); };
-  document.getElementById('dm-motif').onchange = (e) => { filtres.motif = e.target.value; dessinerListe(); };
+  const selMotif = document.getElementById('dm-motif');
+  if (selMotif) selMotif.onchange = (e) => { filtres.motif = e.target.value; dessinerListe(); };
 
   async function ouvrir(idDemande) {
     ouverte = idDemande;
@@ -2368,31 +2420,32 @@ async function vueDemandes(ouverte) {
     zone.innerHTML = `
       <div class="dm-entete">
         <div><h2>${esc(d.sujet || MOTIFS_DEMANDE[d.motif])}</h2>
-        <p class="aide">${esc(MOTIFS_DEMANDE[d.motif])} · ${esc(d.nom)} · <a href="mailto:${esc(d.email)}">${esc(d.email)}</a>${d.user_id ? ' · a un compte' : ''}</p></div>
+        <p class="aide">${g ? '' : `${esc(MOTIFS_DEMANDE[d.motif])} · `}${esc(d.nom)} · <a href="mailto:${esc(d.email)}">${esc(d.email)}</a>${!g && d.user_id ? ' · a un compte' : ''}</p></div>
         <select id="dm-change-statut" aria-label="Statut de la demande">${Object.entries(STATUTS_DEMANDE).map(([k, l]) => `<option value="${k}"${d.statut === k ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>
       </div>
       ${details.length ? `<dl class="dm-infos">${details.map(([k, v]) => `<div><dt>${esc(DETAILS_DEMANDE[k] || k)}</dt><dd>${/^https?:\/\//.test(v) ? `<a href="${esc(v)}" target="_blank" rel="noopener">${esc(v)}</a>` : esc(v)}</dd></div>`).join('')}</dl>` : ''}
-      ${d.motif === 'creer_gn' ? (d.gn_cree
+      ${!g && d.motif === 'creer_gn' ? (d.gn_cree
         ? `<p class="encart">GN créé à partir de cette demande : <a href="#gns/${esc(d.gn_cree)}">voir dans la gestion des GN</a>.</p>`
         : '<p><button type="button" class="bouton" id="dm-creer-gn">Créer ce GN</button> <small class="aide">Ouvre le formulaire de création prérempli (en brouillon).</small></p>') : ''}
       <ol class="fil">
         <li class="fil-msg demandeur"><small>${esc(d.nom)} · ${esc(quand(d.created_at))}</small>${texteEnParagraphes(d.message)}</li>
-        ${messages.map((m) => `<li class="fil-msg forge"><small>La Forge · ${esc(quand(m.created_at))}</small>${texteEnParagraphes(m.texte)}</li>`).join('')}
+        ${messages.map((m) => `<li class="fil-msg ${m.de_la_forge ? 'forge' : 'demandeur'}"><small>${esc(m.de_la_forge ? equipe : d.nom)} · ${esc(quand(m.created_at))}</small>${texteEnParagraphes(m.texte)}</li>`).join('')}
       </ol>
       <form id="dm-reponse" class="formulaire">
         <div class="champ"><label for="dm-texte">Répondre à ${esc(d.nom)}</label><textarea id="dm-texte" name="texte" rows="4" required></textarea></div>
         <div class="actions"><button class="bouton" type="submit">Envoyer la réponse</button></div>
       </form>
       <form id="dm-notes" class="formulaire">
-        <div class="champ"><label for="dm-notes-texte">Notes internes <small class="aide">(jamais visibles du demandeur)</small></label><textarea id="dm-notes-texte" name="notes_internes" rows="3">${esc(d.notes_internes || '')}</textarea></div>
+        <div class="champ"><label for="dm-notes-texte">Notes internes <small class="aide">(jamais visibles ${g ? 'du joueur' : 'du demandeur'})</small></label><textarea id="dm-notes-texte" name="notes_internes" rows="3">${esc(d.notes_internes || '')}</textarea></div>
         <div class="actions"><button class="bouton bouton-secondaire" type="submit">Enregistrer les notes</button>
         <button type="button" class="lien lien-danger" id="dm-suppr">Supprimer la demande</button></div>
       </form>`;
     document.getElementById('dm-change-statut').onchange = (e) => action(e.target, async () => {
       await api.saveDemande(d.id, { statut: e.target.value });
       d.statut = e.target.value;
-      nbDemandesNouvelles = demandes.filter((x) => x.statut === 'nouvelle').length;
-      dessinerMenu('demandes');
+      const n = demandes.filter((x) => x.statut === 'nouvelle').length;
+      if (g) nbQuestionsNouvelles = n; else nbDemandesNouvelles = n;
+      dessinerMenu(cleMenu);
       dessinerListe();
     }, 'Statut modifié.');
     const fr = document.getElementById('dm-reponse');
@@ -2400,7 +2453,7 @@ async function vueDemandes(ouverte) {
       e.preventDefault();
       action(e.submitter, async () => {
         await api.repondreDemande(d.id, fr.texte.value);
-        await vueDemandes(d.id);
+        await recharger(d.id);
       }, 'Réponse enregistrée.');
     };
     const fn = document.getElementById('dm-notes');
@@ -2410,7 +2463,7 @@ async function vueDemandes(ouverte) {
     };
     document.getElementById('dm-suppr').onclick = (e) => {
       if (!confirm(`Supprimer définitivement la demande de ${d.nom} et ses échanges ?`)) return;
-      action(e.target, async () => { await api.supprimerDemande(d.id); await vueDemandes(); }, 'Demande supprimée.');
+      action(e.target, async () => { await api.supprimerDemande(d.id); await recharger(); }, 'Demande supprimée.');
     };
     const creer = document.getElementById('dm-creer-gn');
     if (creer) {
@@ -2424,19 +2477,95 @@ async function vueDemandes(ouverte) {
   if (ouverte) await ouvrir(ouverte);
 }
 
+// Côté demandeur : mes demandes à La Forge, ou (gn) mes questions aux orgas d'un GN
+const MOTIFS_TICKET = ['question', 'technique', 'creer_gn', 'partenariat', 'autre'];
+const STATUTS_TICKET = { nouvelle: 'Envoyée', en_cours: 'Réponse reçue', traitee: 'Traitée', archivee: 'Close' };
+async function vueMesDemandes(ouverte, { gn: g = null } = {}) {
+  const demandes = await api.listMesDemandes(g ? { gn: g } : undefined);
+  const equipe = g ? 'Les orgas' : 'La Forge';
+  const recharger = (id) => vueMesDemandes(id, { gn: g });
+  vue.innerHTML = `
+    <h1>${g ? 'Questions aux orgas' : 'Mes demandes'}</h1>
+    <p class="aide">${g
+    ? `Une question sur ce GN (règles, personnage, logistique…) ? Posez-la ici : les ORGA+ de ${esc(gnCourant.nom)} vous répondent dans cet espace.`
+    : 'Écrivez à l\'équipe de La Forge (question, souci technique, ouverture d\'un GN, partenariat…) et suivez ici ses réponses. Pour une question sur un GN, passez plutôt par « Questions aux orgas » dans l\'espace de ce GN.'}</p>
+    <details class="carte" id="dm-nouvelle"${demandes.length ? '' : ' open'}>
+      <summary><strong>${g ? 'Poser une question' : 'Nouvelle demande'}</strong></summary>
+      <form id="form-ticket" class="formulaire">
+        ${g ? '' : `<div class="champ"><label for="t-motif">Motif</label><select id="t-motif" name="motif">${MOTIFS_TICKET.map((k) => `<option value="${k}">${esc(MOTIFS_DEMANDE[k])}</option>`).join('')}</select></div>`}
+        <div class="champ"><label for="t-sujet">Sujet</label><input id="t-sujet" name="sujet" maxlength="150" placeholder="En quelques mots"></div>
+        <div class="champ"><label for="t-message">${g ? 'Votre question' : 'Votre message'} <span class="requis">*</span></label><textarea id="t-message" name="message" rows="5" maxlength="5000" required></textarea></div>
+        <div class="actions"><button class="bouton" type="submit">Envoyer</button></div>
+      </form>
+    </details>
+    ${demandes.length ? `<div class="demandes">
+      <ul class="liste-demandes" id="dm-liste">${demandes.map((d) => `
+        <li><button type="button" data-dm="${esc(d.id)}" class="${d.id === ouverte ? 'actif' : ''}">
+          <span class="dm-haut"><span class="badge badge-dm-${d.statut}">${esc(STATUTS_TICKET[d.statut])}</span> <small>${esc(new Date(d.updated_at || d.created_at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }))}</small></span>
+          <strong>${esc(d.sujet || MOTIFS_DEMANDE[d.motif])}</strong>
+          <small>${d.nb_reponses ? `${d.nb_reponses} message(s)` : 'Pas encore de réponse'}</small>
+        </button></li>`).join('')}</ul>
+      <div id="dm-detail" class="carte dm-detail"><p class="vide">Choisissez une demande pour voir les échanges.</p></div>
+    </div>` : `<p class="vide">${g ? 'Vous n\'avez pas encore posé de question.' : 'Vous n\'avez encore envoyé aucune demande.'}</p>`}`;
+  const form = document.getElementById('form-ticket');
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const d = lireFormulaire(form);
+    action(e.submitter, async () => {
+      const id = await api.envoyerDemande({
+        motif: d.motif || 'question', sujet: d.sujet, message: d.message, gn: g,
+        nom: nomComplet(moi()) || moi().email, email: moi().email,
+      });
+      await recharger(id);
+    }, g ? 'Question envoyée aux orgas.' : 'Demande envoyée à La Forge.');
+  };
+  vue.querySelectorAll('[data-dm]').forEach((b) => { b.onclick = () => ouvrir(b.dataset.dm); });
+
+  async function ouvrir(idDemande) {
+    const d = demandes.find((x) => x.id === idDemande);
+    if (!d) return;
+    vue.querySelectorAll('[data-dm]').forEach((b) => b.classList.toggle('actif', b.dataset.dm === idDemande));
+    const messages = await api.listMessagesDemande(d.id);
+    const quand = (t) => new Date(t).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' });
+    const zone = document.getElementById('dm-detail');
+    zone.innerHTML = `
+      <div class="dm-entete"><div><h2>${esc(d.sujet || MOTIFS_DEMANDE[d.motif])}</h2>
+        <p class="aide">${g ? '' : `${esc(MOTIFS_DEMANDE[d.motif])} · `}envoyée le ${esc(quand(d.created_at))}</p></div>
+        <span class="badge badge-dm-${d.statut}">${esc(STATUTS_TICKET[d.statut])}</span></div>
+      <ol class="fil">
+        <li class="fil-msg demandeur"><small>Vous · ${esc(quand(d.created_at))}</small>${texteEnParagraphes(d.message)}</li>
+        ${messages.map((m) => `<li class="fil-msg ${m.de_la_forge ? 'forge' : 'demandeur'}"><small>${esc(m.de_la_forge ? equipe : 'Vous')} · ${esc(quand(m.created_at))}</small>${texteEnParagraphes(m.texte)}</li>`).join('')}
+      </ol>
+      <form id="dm-relance" class="formulaire">
+        <div class="champ"><label for="dm-texte">${d.statut === 'traitee' || d.statut === 'archivee' ? 'Rouvrir la demande avec un nouveau message' : 'Ajouter un message'}</label><textarea id="dm-texte" name="texte" rows="3" required></textarea></div>
+        <div class="actions"><button class="bouton bouton-secondaire" type="submit">Envoyer</button></div>
+      </form>`;
+    const fr = document.getElementById('dm-relance');
+    fr.onsubmit = (e) => {
+      e.preventDefault();
+      action(e.submitter, async () => { await api.repondreDemande(d.id, fr.texte.value, { deLaForge: false }); await recharger(d.id); }, 'Message envoyé.');
+    };
+  }
+  if (ouverte) await ouvrir(ouverte);
+  else if (demandes.length && window.matchMedia('(min-width: 50em)').matches) await ouvrir(demandes[0].id);
+}
+
 const DROITS = [
-  ['Voir les joueurs', 'ses joueurs', 'tous', 'tous'],
-  ['Fiche perso, fiche secrète, archétype, compétences (dans le budget)', 'ses joueurs', 'tous', 'tous'],
+  ['Voir les joueurs', 'ses joueurs (tous si confié)', 'tous', 'tous'],
+  ['Fiche perso, fiche secrète, archétype, compétences (dans le budget)', 'ses joueurs (tous si confié)', 'tous', 'tous'],
   ['Dépasser le budget de points (avec note)', false, true, true],
   ['Validation « ORGA référent » des fiches et BG', 'ses joueurs', 'ses joueurs', 'ses joueurs'],
   ['Validation « ORGA+ » des fiches et BG', false, true, true],
   ['Déposer des BG et des documents', true, true, true],
-  ['Voir et valider les inscriptions (infos personnelles)', false, true, true],
+  ['Voir et valider les inscriptions (infos personnelles)', 'si confié', true, true],
   ['Attribuer les ORGA référents', false, true, true],
-  ['Supprimer des documents et des BG', false, true, true],
-  ['Publier des annonces, modifier la date et le lieu du GN', false, true, true],
-  ['Créer archétypes et compétences, régler coûts et points', false, true, true],
+  ['Supprimer des documents et des BG', 'si confié', true, true],
+  ['Publier des annonces', 'si confié', true, true],
+  ['Modifier la date, le lieu et la page du GN', false, true, true],
+  ['Créer archétypes et compétences, régler coûts et points', 'si confié', true, true],
   ['Gérer les tâches des joueurs et la page équipe', false, true, true],
+  ['Répondre aux questions des joueurs du GN', 'si confié', true, true],
+  ['Confier des responsabilités à un ORGA (inscriptions, annonces, règles, questions, suppressions)', false, true, true],
   ['Gérer les comptes (rôles dans chaque GN, suppression)', false, false, true],
   ['Créer les GN et nommer leur équipe orga', false, false, true],
 ];

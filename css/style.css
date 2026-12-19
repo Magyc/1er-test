@@ -554,3 +554,12 @@ th.triable[data-sens="desc"]::after { content: ' ▼'; opacity: 1; color: var(--
 .encart-attention { border-color: var(--attention); color: var(--attention); }
 .bandeau-termine { margin-bottom: 1rem; }
 .carte-passe { opacity: .92; }
+
+/* Lot G : responsabilités des ORGA */
+.liste-equipe li > div { display: flex; align-items: center; gap: .8rem; flex-wrap: wrap; }
+.liste-equipe .droits-orga { flex-basis: 100%; margin: 0 0 .6rem; }
+.droits-orga fieldset { border: 1px solid var(--bordure, #ddd); border-radius: .5rem; padding: .5rem .8rem; }
+.droits-orga legend { font-size: .85rem; padding: 0 .3rem; }
+.droits-orga .cases { margin-bottom: .5rem; }
+#dm-nouvelle summary { cursor: pointer; }
+#dm-nouvelle[open] summary { margin-bottom: .6rem; }

@@ -130,6 +130,8 @@ alter table public.gns add column if not exists annees_ecoulees int not null def
 alter table public.participations drop constraint if exists participations_role_check;
 alter table public.participations add constraint participations_role_check check (role in ('joueur', 'pnj', 'mj', 'mjplus'));
 alter table public.participations add column if not exists liste_attente boolean not null default false;
+-- responsabilités en plus données par l'ORGA+ à un ORGA : { "tous_joueurs": true, "inscriptions": true, ... }
+alter table public.participations add column if not exists droits jsonb not null default '{}'::jsonb;
 alter table public.participations add column if not exists remarques_gn text;
 
 create index if not exists participations_user on public.participations(user_id);
@@ -190,6 +192,20 @@ as $$
   select public.is_super_admin() or coalesce(public.role_dans(g) = 'mjplus', false);
 $$;
 
+-- Responsabilité donnée par l'ORGA+ à un ORGA (les ORGA+ et le super admin les ont toutes) :
+-- tous_joueurs (suit tous les joueurs), inscriptions (infos perso et validation des inscriptions),
+-- annonces, regles (archétypes et compétences), suppression (documents et BG), questions (répond aux joueurs)
+create or replace function public.a_droit(g uuid, d text)
+returns boolean
+language sql stable security definer set search_path = public
+as $$
+  select public.is_mjplus(g) or exists (
+    select 1 from public.participations p join public.gns on gns.id = p.gn_id
+    where p.gn_id = g and p.user_id = auth.uid() and p.role = 'mj' and gns.desactive_le is null
+      and coalesce((p.droits ->> d)::boolean, false)
+  );
+$$;
+
 -- Un GN publié ou terminé (archivé) est visible de tous ; un brouillon, de ses seuls membres
 create or replace function public.gn_visible(g uuid)
 returns boolean
@@ -219,7 +235,7 @@ create or replace function public.peut_gerer(g uuid, joueur uuid)
 returns boolean
 language sql stable security definer set search_path = public
 as $$
-  select public.is_mjplus(g) or (public.is_staff(g) and public.est_referent(g, joueur));
+  select public.is_mjplus(g) or (public.is_staff(g) and (public.est_referent(g, joueur) or public.a_droit(g, 'tous_joueurs')));
 $$;
 
 -- Qui peut voir le nom d'une personne : elle-même, le super admin, les membres
@@ -235,13 +251,13 @@ as $$
   );
 $$;
 
--- Infos personnelles : la personne, le super admin et les MJ+ d'un GN où elle est inscrite
+-- Infos personnelles : la personne, le super admin, les ORGA+ d'un GN où elle est inscrite et les ORGA chargés des inscriptions
 create or replace function public.voit_coordonnees(cible uuid)
 returns boolean
 language sql stable security definer set search_path = public
 as $$
   select cible = auth.uid() or public.is_super_admin() or exists (
-    select 1 from public.participations p where p.user_id = cible and public.is_mjplus(p.gn_id)
+    select 1 from public.participations p where p.user_id = cible and public.a_droit(p.gn_id, 'inscriptions')
   );
 $$;
 
@@ -346,7 +362,10 @@ begin
     new.liste_attente := places is not null and public.nb_joueurs(new.gn_id, new.role) >= places;
     return new;
   end if;
-  if new.liste_attente is distinct from old.liste_attente and not public.is_mjplus(new.gn_id) then
+  if new.droits is distinct from old.droits and not (public.is_mjplus(new.gn_id) and new.user_id <> auth.uid()) then
+    raise exception 'Seul un ORGA+ règle les responsabilités des ORGA';
+  end if;
+  if new.liste_attente is distinct from old.liste_attente and not public.a_droit(new.gn_id, 'inscriptions') then
     raise exception 'Seul un ORGA+ sort un joueur de la liste d''attente';
   end if;
   if new.remarques_gn is distinct from old.remarques_gn and new.user_id <> auth.uid() then
@@ -360,7 +379,7 @@ begin
   end if;
   -- la personne elle-même peut seulement remettre sa validation à zéro (quand elle modifie ses infos)
   if (new.inscription_valide_le, new.inscription_valide_par) is distinct from (old.inscription_valide_le, old.inscription_valide_par)
-     and not public.is_mjplus(new.gn_id)
+     and not public.a_droit(new.gn_id, 'inscriptions')
      and not (new.user_id = auth.uid() and new.inscription_valide_le is null and new.inscription_valide_par is null) then
     raise exception 'Seul un ORGA+ valide une inscription';
   end if;
@@ -443,7 +462,7 @@ create policy "participations: inscription" on public.participations
     or (user_id = auth.uid() and role in ('joueur', 'pnj') and exists (select 1 from public.gns where id = gn_id and statut = 'publie'))
   );
 create policy "participations: modification" on public.participations
-  for update using (public.is_mjplus(gn_id) or user_id = auth.uid());
+  for update using (public.a_droit(gn_id, 'inscriptions') or user_id = auth.uid());
 create policy "participations: retrait" on public.participations
   for delete using (public.is_super_admin() or user_id = auth.uid());
 
@@ -473,7 +492,7 @@ drop policy if exists "annonces: lecture membres" on public.annonces;
 drop policy if exists "annonces: gestion MJ+" on public.annonces;
 create policy "annonces: lecture membres" on public.annonces for select using (public.is_membre(gn_id));
 create policy "annonces: gestion MJ+" on public.annonces
-  for all using (public.is_mjplus(gn_id)) with check (public.is_mjplus(gn_id));
+  for all using (public.a_droit(gn_id, 'annonces')) with check (public.a_droit(gn_id, 'annonces'));
 
 -- ---------- Archétypes et compétences (propres à chaque GN) ----------
 create table if not exists public.archetypes (
@@ -525,13 +544,13 @@ drop policy if exists "archetypes: lecture" on public.archetypes;
 drop policy if exists "archetypes: gestion MJ+" on public.archetypes;
 create policy "archetypes: lecture" on public.archetypes for select using (public.is_membre(gn_id));
 create policy "archetypes: gestion MJ+" on public.archetypes
-  for all using (public.is_mjplus(gn_id)) with check (public.is_mjplus(gn_id));
+  for all using (public.a_droit(gn_id, 'regles')) with check (public.a_droit(gn_id, 'regles'));
 
 drop policy if exists "competences: lecture" on public.competences;
 drop policy if exists "competences: gestion MJ+" on public.competences;
 create policy "competences: lecture" on public.competences for select using (public.is_membre(gn_id));
 create policy "competences: gestion MJ+" on public.competences
-  for all using (public.is_mjplus(gn_id)) with check (public.is_mjplus(gn_id));
+  for all using (public.a_droit(gn_id, 'regles')) with check (public.a_droit(gn_id, 'regles'));
 
 -- ---------- Personnages (un par joueur et par GN) ----------
 create table if not exists public.personnages (
@@ -792,7 +811,7 @@ create policy "bg: ajout MJ" on public.bg_fichiers
     and chemin like gn_id::text || '/' || joueur_id::text || '/%'
   );
 create policy "bg: validation" on public.bg_fichiers for update using (public.peut_gerer(gn_id, joueur_id));
-create policy "bg: suppression MJ+" on public.bg_fichiers for delete using (public.is_mjplus(gn_id));
+create policy "bg: suppression MJ+" on public.bg_fichiers for delete using (public.a_droit(gn_id, 'suppression'));
 
 -- ---------- Documents de jeu publics ----------
 create table if not exists public.documents (
@@ -811,7 +830,7 @@ drop policy if exists "documents: ajout MJ" on public.documents;
 drop policy if exists "documents: suppression MJ+" on public.documents;
 create policy "documents: lecture" on public.documents for select using (public.gn_visible(gn_id));
 create policy "documents: ajout MJ" on public.documents for insert with check (public.is_staff(gn_id));
-create policy "documents: suppression MJ+" on public.documents for delete using (public.is_mjplus(gn_id));
+create policy "documents: suppression MJ+" on public.documents for delete using (public.a_droit(gn_id, 'suppression'));
 
 -- ---------- Espace privé des MJ (lore, logistique, BG de travail...) ----------
 create table if not exists public.mj_fichiers (
@@ -832,7 +851,7 @@ drop policy if exists "fichiers MJ: ajout" on public.mj_fichiers;
 drop policy if exists "fichiers MJ: suppression MJ+" on public.mj_fichiers;
 create policy "fichiers MJ: lecture" on public.mj_fichiers for select using (public.is_staff(gn_id));
 create policy "fichiers MJ: ajout" on public.mj_fichiers for insert with check (public.is_staff(gn_id));
-create policy "fichiers MJ: suppression MJ+" on public.mj_fichiers for delete using (public.is_mjplus(gn_id));
+create policy "fichiers MJ: suppression MJ+" on public.mj_fichiers for delete using (public.a_droit(gn_id, 'suppression'));
 
 -- ---------- Tâches des joueurs (gérées par les MJ+ de chaque GN) ----------
 -- verification : comment savoir si c'est fait
@@ -1035,7 +1054,7 @@ create policy "fichiers bg: lecture" on storage.objects
 create policy "fichiers bg: ajout MJ" on storage.objects
   for insert with check (bucket_id = 'bg' and public.peut_gerer(public.dossier_uuid(name, 1), public.dossier_uuid(name, 2)));
 create policy "fichiers bg: suppression MJ+" on storage.objects
-  for delete using (bucket_id = 'bg' and public.is_mjplus(public.dossier_uuid(name, 1)));
+  for delete using (bucket_id = 'bg' and public.a_droit(public.dossier_uuid(name, 1), 'suppression'));
 
 -- Documents publics et photos de l'équipe : <GN>/fichier (lecture publique)
 drop policy if exists "fichiers documents: ajout MJ" on storage.objects;
@@ -1043,7 +1062,7 @@ drop policy if exists "fichiers documents: suppression MJ+" on storage.objects;
 create policy "fichiers documents: ajout MJ" on storage.objects
   for insert with check (bucket_id = 'documents' and public.is_staff(public.dossier_uuid(name, 1)));
 create policy "fichiers documents: suppression MJ+" on storage.objects
-  for delete using (bucket_id = 'documents' and public.is_mjplus(public.dossier_uuid(name, 1)));
+  for delete using (bucket_id = 'documents' and public.a_droit(public.dossier_uuid(name, 1), 'suppression'));
 
 -- Espace MJ : <GN>/<catégorie>/fichier
 drop policy if exists "fichiers mj: lecture" on storage.objects;
@@ -1054,7 +1073,7 @@ create policy "fichiers mj: lecture" on storage.objects
 create policy "fichiers mj: ajout" on storage.objects
   for insert with check (bucket_id = 'mj' and public.is_staff(public.dossier_uuid(name, 1)));
 create policy "fichiers mj: suppression MJ+" on storage.objects
-  for delete using (bucket_id = 'mj' and public.is_mjplus(public.dossier_uuid(name, 1)));
+  for delete using (bucket_id = 'mj' and public.a_droit(public.dossier_uuid(name, 1), 'suppression'));
 
 -- Photos de profil : <personne>/photo.jpg, visibles de ceux qui voient son profil
 drop policy if exists "photos: lecture" on storage.objects;
@@ -1467,11 +1486,33 @@ create table if not exists public.demandes (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+-- question posée aux ORGA+ d'un GN (vide = demande adressée au super admin de La Forge)
+alter table public.demandes add column if not exists gn_id uuid references public.gns(id) on delete cascade;
 create index if not exists demandes_statut on public.demandes(statut, created_at desc);
+create index if not exists demandes_gn on public.demandes(gn_id, created_at desc);
+create index if not exists demandes_user on public.demandes(user_id);
 create index if not exists demandes_email on public.demandes(lower(email), created_at desc);
 alter table public.demandes enable row level security;
+-- Qui traite une demande : le super admin (demandes à La Forge), les ORGA+ et les ORGA chargés des questions (questions d'un GN)
+create or replace function public.traite_demande(g uuid)
+returns boolean
+language sql stable security definer set search_path = public
+as $$
+  select case when g is null then public.is_super_admin() else public.a_droit(g, 'questions') end;
+$$;
+create or replace function public.voit_demande(d uuid)
+returns boolean
+language sql stable security definer set search_path = public
+as $$
+  select exists (select 1 from public.demandes x where x.id = d and (x.user_id = auth.uid() or public.traite_demande(x.gn_id)));
+$$;
 drop policy if exists "demandes: super admin" on public.demandes;
-create policy "demandes: super admin" on public.demandes for all using (public.is_super_admin()) with check (public.is_super_admin());
+drop policy if exists "demandes: lecture" on public.demandes;
+drop policy if exists "demandes: traitement" on public.demandes;
+drop policy if exists "demandes: suppression" on public.demandes;
+create policy "demandes: lecture" on public.demandes for select using (user_id = auth.uid() or public.traite_demande(gn_id));
+create policy "demandes: traitement" on public.demandes for update using (public.traite_demande(gn_id)) with check (public.traite_demande(gn_id));
+create policy "demandes: suppression" on public.demandes for delete using (public.traite_demande(gn_id));
 
 -- Historique des échanges d'une demande (le message d'origine, puis les réponses)
 create table if not exists public.demande_messages (
@@ -1487,17 +1528,60 @@ create table if not exists public.demande_messages (
 create index if not exists demande_messages_demande on public.demande_messages(demande_id, created_at);
 alter table public.demande_messages enable row level security;
 drop policy if exists "demande_messages: super admin" on public.demande_messages;
-create policy "demande_messages: super admin" on public.demande_messages for all using (public.is_super_admin()) with check (public.is_super_admin());
+drop policy if exists "demande_messages: lecture" on public.demande_messages;
+drop policy if exists "demande_messages: écriture" on public.demande_messages;
+create policy "demande_messages: lecture" on public.demande_messages for select using (public.voit_demande(demande_id));
+-- l'équipe répond « de la part de La Forge / des orgas » ; le demandeur répond en son nom
+create policy "demande_messages: écriture" on public.demande_messages for insert with check (
+  auteur = auth.uid() and exists (
+    select 1 from public.demandes x where x.id = demande_id
+      and ((de_la_forge and public.traite_demande(x.gn_id)) or (not de_la_forge and x.user_id = auth.uid()))
+  )
+);
+
+-- Une réponse fait avancer le statut : l'équipe répond → en cours ; le demandeur relance → nouvelle
+create or replace function public.suivi_demande()
+returns trigger
+language plpgsql security definer set search_path = public
+as $$
+begin
+  if new.de_la_forge then
+    update public.demandes set statut = 'en_cours', updated_at = now() where id = new.demande_id and statut = 'nouvelle';
+  else
+    update public.demandes set statut = 'nouvelle', updated_at = now() where id = new.demande_id;
+  end if;
+  return null;
+end;
+$$;
+drop trigger if exists suivi_demande on public.demande_messages;
+create trigger suivi_demande after insert on public.demande_messages for each row execute function public.suivi_demande();
 
 -- Envoi d'une demande par un visiteur (connecté ou non), avec un garde-fou anti-spam :
 -- 3 demandes par e-mail et par jour, 30 demandes par heure pour tout le site
-create or replace function public.envoyer_demande(motif text, nom text, email text, sujet text, message text, details jsonb default '{}'::jsonb)
+drop function if exists public.envoyer_demande(text, text, text, text, text, jsonb);
+create or replace function public.envoyer_demande(motif text, nom text, email text, sujet text, message text, details jsonb default '{}'::jsonb, gn uuid default null)
 returns uuid
 language plpgsql security definer set search_path = public
 as $$
 declare
   nouvel uuid;
 begin
+  -- question aux orgas d'un GN : réservée à ses membres connectés, 10 par jour
+  if gn is not null then
+    if auth.uid() is null or not public.is_membre(gn) then
+      raise exception 'Seuls les participants de ce GN peuvent poser une question à ses orgas';
+    end if;
+    if public.gn_clos(gn) then
+      raise exception 'Ce GN est terminé : il est en lecture seule.';
+    end if;
+    if (select count(*) from public.demandes d where d.user_id = auth.uid() and d.gn_id = gn and d.created_at > now() - interval '1 day') >= 10 then
+      raise exception 'Vous avez déjà posé beaucoup de questions aujourd''hui : les orgas vont vous répondre.';
+    end if;
+    insert into public.demandes (motif, nom, email, sujet, message, details, user_id, gn_id)
+      values ('question', trim(nom), lower(trim(email)), nullif(trim(coalesce(sujet, '')), ''), trim(message), '{}'::jsonb, auth.uid(), gn)
+      returning id into nouvel;
+    return nouvel;
+  end if;
   if (select count(*) from public.demandes d where lower(d.email) = lower(trim(envoyer_demande.email)) and d.created_at > now() - interval '1 day') >= 3 then
     raise exception 'Vous avez déjà envoyé plusieurs demandes aujourd''hui : nous vous répondrons très vite.';
   end if;
@@ -1513,8 +1597,8 @@ begin
   return nouvel;
 end;
 $$;
-revoke execute on function public.envoyer_demande(text, text, text, text, text, jsonb) from public;
-grant execute on function public.envoyer_demande(text, text, text, text, text, jsonb) to anon, authenticated;
+revoke execute on function public.envoyer_demande(text, text, text, text, text, jsonb, uuid) from public;
+grant execute on function public.envoyer_demande(text, text, text, text, text, jsonb, uuid) to anon, authenticated;
 
 -- =====================================================================
 --  Pour devenir super admin : inscrivez-vous sur le site, puis lancez

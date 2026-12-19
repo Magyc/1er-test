@@ -1,9 +1,9 @@
 // MODE DÉMO : fausses données enregistrées dans le navigateur (localStorage).
 // Sert à essayer le site sans rien configurer. Rien n'est envoyé sur Internet.
 
-import { erreurMotDePasse } from './motdepasse.js?v=33';
+import { erreurMotDePasse } from './motdepasse.js?v=34';
 
-const CLE_DB = 'forge-demo-db-v10';
+const CLE_DB = 'forge-demo-db-v11';
 const CLE_GN = 'forge-gn';
 const CLE_SESSION = 'gn-demo-session';
 const TAILLE_MAX = 1.5 * 1024 * 1024; // le navigateur a peu de place en démo
@@ -217,7 +217,7 @@ function autresGn(db) {
   db.profiles.push({ id: dorian, email: 'dorian@demo.fr', prenom: 'Dorian', nom: 'Vasseur', telephone: '06 44 55 66 77', urgence_nom: 'Iris Vasseur (sœur)', urgence_telephone: '06 11 22 33 00', date_naissance: '1990-02-02', regime: 'Aucun', created_at: maintenant() });
   const part = (user_id, role, valide) => ({ gn_id: BRUMES, user_id, role, created_at: maintenant(), inscription_valide_le: valide ? maintenant() : null, inscription_valide_par: valide ? 'demo-mj' : null });
   db.participations.push(
-    part('demo-mj', 'mjplus'), part('demo-mj2', 'mj'),
+    part('demo-mj', 'mjplus'), { ...part('demo-mj2', 'mj'), droits: { questions: true, annonces: true } },
     { ...part(alice, 'joueur', true), remarques_gn: 'Je viens avec ma tente.' }, part(dorian, 'joueur'),
     part('demo-j01', 'joueur', true), part('demo-j02', 'joueur'), part('demo-j03', 'joueur', true), part('demo-j04', 'joueur'),
     { ...part('demo-j05', 'joueur'), liste_attente: true, remarques_gn: 'Je peux venir en covoiturage depuis Nantes.' },
@@ -308,7 +308,20 @@ function demandesDeDepart(db) {
       statut: 'en_cours', notes_internes: 'À recontacter quand l\'annuaire des partenaires existera.', user_id: null, created_at: il_y_a(50), updated_at: il_y_a(30),
     },
   ];
+  db.demandes.push(
+    {
+      id: 'dem-3', motif: 'question', nom: 'Alice Martin', email: 'alice@demo.fr', sujet: 'Costume d\'herboriste',
+      message: 'Bonjour ! Pour Dame Ysolde, est-ce qu\'un tablier en cuir et une besace suffisent, ou faut-il une cape ?',
+      details: {}, statut: 'nouvelle', notes_internes: '', user_id: 'demo-alice', gn_id: 'gn-brumes', created_at: il_y_a(20), updated_at: il_y_a(20),
+    },
+    {
+      id: 'dem-4', motif: 'technique', nom: 'Alice Martin', email: 'alice@demo.fr', sujet: 'Photo de profil',
+      message: 'Ma photo de profil apparaît tournée sur le côté. Est-ce normal ?',
+      details: {}, statut: 'en_cours', notes_internes: '', user_id: 'demo-alice', gn_id: null, created_at: il_y_a(70), updated_at: il_y_a(60),
+    },
+  );
   db.demande_messages = [
+    { id: 'dm-2', demande_id: 'dem-4', auteur: 'demo-admin', de_la_forge: true, texte: 'Merci ! Nous regardons. Depuis quel appareil l\'avez-vous envoyée ?', created_at: il_y_a(60) },
     { id: 'dm-1', demande_id: 'dem-2', auteur: 'demo-admin', de_la_forge: true, texte: 'Merci pour votre message ! Nous préparons un espace partenaires, nous revenons vers vous dès qu\'il est prêt.', created_at: il_y_a(30) },
   ];
 }
@@ -517,7 +530,7 @@ export function create() {
     const part = participation(db, p.id);
     return {
       ...p, role: roleDe(db, p), inscription_valide_le: part?.inscription_valide_le || null, inscription_valide_par: part?.inscription_valide_par || null,
-      liste_attente: !!part?.liste_attente, remarques_gn: part?.remarques_gn || '', inscrit_le: part?.created_at || null,
+      liste_attente: !!part?.liste_attente, remarques_gn: part?.remarques_gn || '', inscrit_le: part?.created_at || null, droits: part?.droits || {},
     };
   };
   const moi = () => {
@@ -540,13 +553,27 @@ export function create() {
   const exigerSuperAdmin = () => {
     if (!moiBrut()?.super_admin) throw new Error('Réservé au super admin.');
   };
+  // Demandes : le super admin traite celles de La Forge, les orgas chargés des questions celles de leur GN
+  const traiteDemande = (x) => (x?.gn_id ? (x.gn_id === gn && aDroit('questions')) || !!moiBrut()?.super_admin : !!moiBrut()?.super_admin);
+  const exigerTraiterDemande = (demandeId) => {
+    if (!traiteDemande(lireDb().demandes?.find((y) => y.id === demandeId))) throw new Error('Accès refusé.');
+  };
+  const exigerVoirDemande = (demandeId) => {
+    const x = lireDb().demandes?.find((y) => y.id === demandeId);
+    if (!x || (x.user_id !== moiBrut()?.id && !traiteDemande(x))) throw new Error('Accès refusé.');
+  };
   const exigerAdmin = () => {
     if (niveau() < 3) throw new Error('Réservé au super admin.');
+  };
+  // Responsabilités données par l'ORGA+ à un ORGA (les ORGA+ les ont toutes)
+  const aDroit = (d) => niveau() >= 2 || (moi()?.role === 'mj' && !!participation(lireDb(), moi().id)?.droits?.[d]);
+  const exigerDroit = (d) => {
+    if (!aDroit(d)) throw new Error('Votre ORGA+ ne vous a pas confié cette responsabilité.');
   };
   const participe = (uid) => !!participation(lireDb(), uid);
   const estReferent = (jid) => (lireDb().referents || []).some((r) => duGn(r) && r.joueur_id === jid && r.mj_id === moi()?.id);
   // Comme dans la vraie base : un ORGA ne gère que les joueurs dont il est référent, un ORGA+ gère tout le GN
-  const peutGerer = (jid) => niveau() >= 2 || (niveau() >= 1 && estReferent(jid));
+  const peutGerer = (jid) => niveau() >= 2 || (niveau() >= 1 && (estReferent(jid) || aDroit('tous_joueurs')));
   const exigerGerer = (jid) => {
     if (!peutGerer(jid)) throw new Error('Vous n\'êtes pas ORGA référent de ce joueur.');
     if (!participe(jid)) throw new Error('Cette personne ne participe pas à ce GN.');
@@ -567,7 +594,7 @@ export function create() {
   // Comme dans la vraie base : seuls la personne et les ORGA+ du GN voient les infos personnelles
   const filtrer = (p) => {
     if (!p) return p;
-    const visible = p.id === moi()?.id || niveau() >= 2;
+    const visible = p.id === moi()?.id || aDroit('inscriptions');
     const r = { ...p, infos_visibles: visible };
     delete r.super_admin;
     if (!visible) PERSONNEL.forEach((k) => delete r[k]);
@@ -784,13 +811,13 @@ export function create() {
       return copie(liste('annonces')).sort((a, b) => b.created_at.localeCompare(a.created_at));
     },
     async createAnnonce(d) {
-      exigerMjPlus();
+      exigerDroit('annonces');
       const db = lireDb();
       db.annonces.push({ id: id(), gn_id: G(), created_at: maintenant(), ...d });
       ecrireDb(db);
     },
     async deleteAnnonce(aid) {
-      exigerMjPlus();
+      exigerDroit('annonces');
       const db = lireDb();
       db.annonces = db.annonces.filter((a) => !(a.id === aid && duGn(a)));
       ecrireDb(db);
@@ -815,7 +842,7 @@ export function create() {
       return filtrer(copie(p));
     },
     async validerInscription(joueurId, oui) {
-      exigerMjPlus();
+      exigerDroit('inscriptions');
       const db = lireDb();
       const part = participation(db, joueurId);
       if (!part) throw new Error('Cette personne ne participe pas à ce GN.');
@@ -895,6 +922,15 @@ export function create() {
       if (!role) db.participations = db.participations.filter((x) => x !== part);
       else if (part) part.role = role;
       else db.participations.push({ gn_id: g, user_id: userId, role, created_at: maintenant() });
+      ecrireDb(db);
+    },
+    // L'ORGA+ règle les responsabilités d'un ORGA de son GN
+    async setDroits(userId, droits) {
+      exigerMjPlus();
+      const db = lireDb();
+      const part = participation(db, userId);
+      if (!part || part.role !== 'mj' || userId === moi()?.id) throw new Error('On ne règle les responsabilités que d\'un ORGA.');
+      part.droits = { ...droits };
       ecrireDb(db);
     },
     async listParticipationsToutes() {
@@ -1007,8 +1043,21 @@ export function create() {
     },
 
     // ----- Demandes de contact -----
-    async envoyerDemande({ motif, nom, email, sujet, message, details = {} }) {
+    async envoyerDemande({ motif, nom, email, sujet, message, details = {}, gn: gnQuestion = null }) {
       const db = lireDb();
+      if (gnQuestion) {
+        const p = moiBrut();
+        if (!p || (!p.super_admin && !participation(db, p.id, gnQuestion))) throw new Error('Seuls les participants de ce GN peuvent poser une question à ses orgas.');
+        if (db.gns.find((g) => g.id === gnQuestion)?.statut === 'archive') throw new Error('Ce GN est terminé : il est en lecture seule.');
+        const d = {
+          id: id(), motif: 'question', nom, email: String(email || p.email).toLowerCase(), sujet: sujet?.trim() || null, message: String(message || '').trim(), details: {},
+          statut: 'nouvelle', notes_internes: '', user_id: p.id, gn_id: gnQuestion, created_at: maintenant(), updated_at: maintenant(),
+        };
+        if (!d.message) throw new Error('Écrivez votre question.');
+        db.demandes = (db.demandes || []).concat(d);
+        ecrireDb(db);
+        return d.id;
+      }
       email = String(email || '').trim().toLowerCase();
       if (!['creer_gn', 'question', 'partenariat', 'technique', 'autre'].includes(motif)) throw new Error('Choisissez le motif de votre demande.');
       if (!nom?.trim() || !message?.trim()) throw new Error('Votre nom et votre message sont obligatoires.');
@@ -1025,36 +1074,48 @@ export function create() {
       ecrireDb(db);
       return d.id;
     },
-    async listDemandes() {
-      exigerSuperAdmin();
+    // Demandes à traiter : celles adressées à La Forge (super admin) ou les questions d'un GN (gn)
+    async listDemandes({ gn: g = null } = {}) {
+      if (g) { if (gn !== g || !aDroit('questions')) throw new Error('Réservé aux orgas chargés des questions.'); } else exigerSuperAdmin();
       const db = lireDb();
-      return copie(db.demandes || []).map((d) => ({ ...d, nb_reponses: (db.demande_messages || []).filter((m) => m.demande_id === d.id).length }))
+      return copie((db.demandes || []).filter((d) => (d.gn_id || null) === g)).map((d) => ({ ...d, nb_reponses: (db.demande_messages || []).filter((m) => m.demande_id === d.id).length }))
         .sort((a, b) => b.created_at.localeCompare(a.created_at));
     },
+    // Mes demandes à La Forge (gn vide) ou mes questions aux orgas d'un GN
+    async listMesDemandes({ gn: g = null } = {}) {
+      const uid = moiBrut()?.id;
+      const db = lireDb();
+      return copie((db.demandes || []).filter((d) => d.user_id === uid && (d.gn_id || null) === g))
+        .map((d) => ({ ...d, notes_internes: undefined, nb_reponses: (db.demande_messages || []).filter((m) => m.demande_id === d.id).length }))
+        .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+    },
     async listMessagesDemande(demandeId) {
-      exigerSuperAdmin();
+      exigerVoirDemande(demandeId);
       return copie((lireDb().demande_messages || []).filter((m) => m.demande_id === demandeId)).sort((a, b) => a.created_at.localeCompare(b.created_at));
     },
     async saveDemande(demandeId, d) {
-      exigerSuperAdmin();
+      exigerTraiterDemande(demandeId);
       const db = lireDb();
       const x = db.demandes.find((y) => y.id === demandeId);
       ['statut', 'notes_internes', 'gn_cree'].forEach((k) => { if (k in d) x[k] = d[k]; });
       x.updated_at = maintenant();
       ecrireDb(db);
     },
-    async repondreDemande(demandeId, texte) {
-      exigerSuperAdmin();
+    // deLaForge : réponse de l'équipe ; sinon, relance du demandeur (la demande redevient « nouvelle »)
+    async repondreDemande(demandeId, texte, { deLaForge = true } = {}) {
+      if (deLaForge) exigerTraiterDemande(demandeId);
+      else if (lireDb().demandes.find((y) => y.id === demandeId)?.user_id !== moiBrut()?.id) throw new Error('Accès refusé.');
       if (!texte?.trim()) throw new Error('Écrivez votre réponse.');
       const db = lireDb();
       const x = db.demandes.find((y) => y.id === demandeId);
-      db.demande_messages = (db.demande_messages || []).concat({ id: id(), demande_id: demandeId, auteur: moiBrut().id, de_la_forge: true, texte: texte.trim(), created_at: maintenant() });
-      if (x.statut === 'nouvelle') x.statut = 'en_cours';
+      db.demande_messages = (db.demande_messages || []).concat({ id: id(), demande_id: demandeId, auteur: moiBrut().id, de_la_forge: deLaForge, texte: texte.trim(), created_at: maintenant() });
+      if (!deLaForge) x.statut = 'nouvelle';
+      else if (x.statut === 'nouvelle') x.statut = 'en_cours';
       x.updated_at = maintenant();
       ecrireDb(db);
     },
     async supprimerDemande(demandeId) {
-      exigerSuperAdmin();
+      exigerTraiterDemande(demandeId);
       const db = lireDb();
       db.demandes = db.demandes.filter((y) => y.id !== demandeId);
       db.demande_messages = (db.demande_messages || []).filter((m) => m.demande_id !== demandeId);
@@ -1227,7 +1288,7 @@ export function create() {
       ecrireDb(db);
     },
     async deleteBg(item) {
-      exigerMjPlus();
+      exigerDroit('suppression');
       const db = lireDb();
       db.bg_fichiers = db.bg_fichiers.filter((b) => !(b.id === item.id && duGn(b)));
       ecrireDb(db);
@@ -1250,7 +1311,7 @@ export function create() {
       return copie(liste('archetypes')).sort((a, b) => a.nom.localeCompare(b.nom));
     },
     async saveArchetype(d) {
-      exigerMjPlus();
+      exigerDroit('regles');
       const db = lireDb();
       if (db.archetypes.some((a) => duGn(a) && a.nom.toLowerCase() === d.nom.toLowerCase() && a.id !== d.id)) throw new Error('Cet archétype existe déjà.');
       if (d.id) Object.assign(db.archetypes.find((a) => a.id === d.id && duGn(a)), d);
@@ -1258,7 +1319,7 @@ export function create() {
       ecrireDb(db);
     },
     async deleteArchetype(aid) {
-      exigerMjPlus();
+      exigerDroit('regles');
       const db = lireDb();
       db.archetypes = db.archetypes.filter((a) => !(a.id === aid && duGn(a)));
       db.competences.forEach((c) => { if (c.archetype_id === aid) c.archetype_id = null; });
@@ -1270,7 +1331,7 @@ export function create() {
       return copie(liste('competences')).sort((a, b) => a.cout - b.cout || a.nom.localeCompare(b.nom));
     },
     async saveCompetence(d) {
-      exigerMjPlus();
+      exigerDroit('regles');
       const db = lireDb();
       if (d.archetype_id && !db.archetypes.some((a) => a.id === d.archetype_id && duGn(a))) throw new Error('Archétype d\'un autre GN.');
       if (d.prerequis_id && !db.competences.some((c) => c.id === d.prerequis_id && duGn(c))) throw new Error('Prérequis d\'un autre GN.');
@@ -1279,7 +1340,7 @@ export function create() {
       ecrireDb(db);
     },
     async deleteCompetence(cid) {
-      exigerMjPlus();
+      exigerDroit('regles');
       const db = lireDb();
       db.competences = db.competences.filter((c) => !(c.id === cid && duGn(c)));
       ecrireDb(db);
@@ -1333,7 +1394,7 @@ export function create() {
       ecrireDb(db);
     },
     async deleteMjFichier(item) {
-      exigerMjPlus();
+      exigerDroit('suppression');
       const db = lireDb();
       db.mj_fichiers = db.mj_fichiers.filter((f) => !(f.id === item.id && duGn(f)));
       ecrireDb(db);
@@ -1411,7 +1472,7 @@ export function create() {
       ecrireDb(db);
     },
     async deleteDocument(item) {
-      exigerMjPlus();
+      exigerDroit('suppression');
       const db = lireDb();
       db.documents = db.documents.filter((d) => !(d.id === item.id && duGn(d)));
       ecrireDb(db);
