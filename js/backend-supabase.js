@@ -1,5 +1,5 @@
 // Accès aux données via Supabase (mode réel).
-import { erreurMotDePasse } from './motdepasse.js?v=32';
+import { erreurMotDePasse } from './motdepasse.js?v=33';
 
 const MESSAGES = {
   'Invalid login credentials': 'Email ou mot de passe incorrect.',
@@ -13,6 +13,7 @@ function traduire(message) {
   if (/weak|pwned|leaked/i.test(message)) return 'Ce mot de passe est trop faible ou figure dans des listes de mots de passe piratés : choisissez-en un autre.';
   if (/demandes_email_check/.test(message)) return 'Adresse e-mail invalide.';
   if (/forge_reglages_don_url_check/.test(message)) return 'Le lien de dons doit commencer par https://';
+  if (/lecture seule/.test(message)) return 'Ce GN est terminé : il est en lecture seule.';
   if (/rate limit/i.test(message)) return 'Trop de tentatives, réessayez dans quelques minutes.';
   if (/gns_slug_key/.test(message)) return 'Cette adresse est déjà prise par un autre GN.';
   if (/billetterie_url_check/.test(message)) return 'Le lien de billetterie doit commencer par https://';
@@ -354,6 +355,17 @@ export async function create(url, key) {
       check(await sb.from('gns').delete().eq('id', id));
       oublierEvent();
       if (gn === id) this.choisirGn(null);
+    },
+    async cloturerGn(id = G()) {
+      check(await sb.rpc('cloturer_gn', { g: id }));
+      oublierEvent();
+    },
+    async mesPersos() {
+      const { data: { session } } = await sb.auth.getSession();
+      return check(await sb.from('personnages').select('gn_id, nom, vivant, age, sexe, statut, archetype_id, competences, importe_de').eq('joueur_id', session.user.id));
+    },
+    async nettoyageRgpd() {
+      return check(await sb.rpc('nettoyage_rgpd'));
     },
     // Un ORGA+ désactive son GN (invisible de tous) ; seul le super admin le réactive
     async desactiverGn(id, oui = true) {

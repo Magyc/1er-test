@@ -1,6 +1,6 @@
 // Page d'accueil de La Forge : présentation de l'outil et liste des GN.
-import { getApi } from './api.js?v=32';
-import { esc, datesEvenement, compteARebours, joursAvant, bandeauDemo, toast, ROLES, recrutePnj, lienDonHtml } from './ui.js?v=32';
+import { getApi } from './api.js?v=33';
+import { esc, datesEvenement, compteARebours, joursAvant, bandeauDemo, toast, ROLES, recrutePnj, lienDonHtml } from './ui.js?v=33';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -57,11 +57,11 @@ try {
       a.href = 'espace.html';
     }
   }
-  // Seuls les GN publiés figurent sur la page d'accueil, même pour leurs membres
-  const publies = gns.filter((g) => g.statut === 'publie' && !g.desactive_le);
+  // GN publiés, et GN terminés (clôturés) dans « GN passés »
+  const publies = gns.filter((g) => ['publie', 'archive'].includes(g.statut) && !g.desactive_le);
   const fini = (g) => {
     const j = joursAvant(g.date_fin || g.date_debut);
-    return j != null && j < 0;
+    return g.statut === 'archive' || (j != null && j < 0);
   };
   const aVenir = publies.filter((g) => !fini(g));
   const passes = publies.filter(fini).reverse();

@@ -1,9 +1,9 @@
 // MODE DÉMO : fausses données enregistrées dans le navigateur (localStorage).
 // Sert à essayer le site sans rien configurer. Rien n'est envoyé sur Internet.
 
-import { erreurMotDePasse } from './motdepasse.js?v=32';
+import { erreurMotDePasse } from './motdepasse.js?v=33';
 
-const CLE_DB = 'forge-demo-db-v9';
+const CLE_DB = 'forge-demo-db-v10';
 const CLE_GN = 'forge-gn';
 const CLE_SESSION = 'gn-demo-session';
 const TAILLE_MAX = 1.5 * 1024 * 1024; // le navigateur a peu de place en démo
@@ -252,6 +252,26 @@ function autresGn(db) {
   db.documents.push({ id: 'doc-brumes', gn_id: BRUMES, titre: 'Règles des Brumes', description: 'Système de combat et de magie.', nom: 'regles-brumes.txt', created_at: maintenant(), url: fichierTexte('Règles des Brumes d\'Arvel\n\n(Fichier d\'exemple du mode démo.)') });
   db.equipe.push({ id: 'eq-brumes', gn_id: BRUMES, ordre: 1, nom: 'Léa Dumas', role_orga: 'Coordination', bio: 'ORGA+ des Brumes d\'Arvel.', photo_url: null });
   db.secrets_mj.push({ gn_id: BRUMES, joueur_id: alice, annees_vie: null, traits_secrets: 'Est la fille de la reine des brumes.', notes: '' });
+
+  // Un GN terminé (archivé), pour l'historique des joueurs et la lecture seule
+  const VEILLE = 'gn-veille';
+  db.gns.push({
+    id: VEILLE, slug: 'la-veille', statut: 'archive', nom: 'La Veille', sous_titre: 'GN d\'enquête victorien',
+    date_debut: dansNJours(-300), date_fin: dansNJours(-298), lieu: 'Manoir de Kerlann', points_competences: 6, accent: '#c98a5a', ambiance: 'braise',
+    presentation: 'Une nuit dans un manoir breton, un testament disparu et des invités qui mentent tous un peu.\n\n(GN terminé du mode démo : il est en lecture seule.)',
+    infos_pratiques: 'Le jeu est terminé. Merci à toutes et à tous !',
+  });
+  db.participations.push(
+    { gn_id: VEILLE, user_id: 'demo-mj', role: 'mjplus', created_at: maintenant() },
+    { gn_id: VEILLE, user_id: alice, role: 'joueur', created_at: maintenant(), inscription_valide_le: maintenant(), inscription_valide_par: 'demo-mj' },
+    { gn_id: VEILLE, user_id: 'demo-bastien', role: 'joueur', created_at: maintenant(), inscription_valide_le: maintenant(), inscription_valide_par: 'demo-mj' },
+  );
+  db.personnages.push(
+    { id: 'perso-veille-alice', gn_id: VEILLE, joueur_id: alice, nom: 'Miss Agatha Pell', age: 41, sexe: 'femme', vivant: true, champs: { concept: 'Gouvernante qui en sait trop.' }, competences: [], statut: 'valide', valide_referent_le: maintenant(), valide_referent_par: 'demo-mj', valide_mjplus_le: maintenant(), valide_mjplus_par: 'demo-mj', updated_at: maintenant() },
+    { id: 'perso-veille-bastien', gn_id: VEILLE, joueur_id: 'demo-bastien', nom: 'Lord Edmund Kerlann', age: 63, sexe: 'homme', vivant: false, champs: { concept: 'L\'héritier… empoisonné au deuxième acte.' }, competences: [], statut: 'valide', valide_referent_le: maintenant(), valide_referent_par: 'demo-mj', valide_mjplus_le: maintenant(), valide_mjplus_par: 'demo-mj', updated_at: maintenant() },
+  );
+  db.bg_fichiers.push({ id: 'bg-veille-alice', gn_id: VEILLE, joueur_id: alice, nom: 'BG - Agatha Pell.txt', created_at: maintenant(), valide_referent_le: maintenant(), valide_referent_par: 'demo-mj', valide_mjplus_le: maintenant(), valide_mjplus_par: 'demo-mj', url: fichierTexte('BG de Miss Agatha Pell\n\n(Fichier d\'exemple du mode démo.)') });
+  db.equipe.push({ id: 'eq-veille', gn_id: VEILLE, ordre: 1, nom: 'Léa Dumas', role_orga: 'Scénario', bio: 'A écrit le testament… et le poison.', photo_url: null });
 }
 
 function donneesDeDepart() {
@@ -556,7 +576,7 @@ export function create() {
   // Un GN publié est visible de tous ; un brouillon ou une archive, de ses seuls membres
   const gnVisible = (db, g) => {
     const p = moiBrut();
-    return (g.statut === 'publie' && !g.desactive_le) || p?.super_admin || (p && participation(db, p.id, g.id));
+    return (['publie', 'archive'].includes(g.statut) && !g.desactive_le) || p?.super_admin || (p && participation(db, p.id, g.id));
   };
   const gnPublic = () => {
     const db = lireDb();
@@ -565,7 +585,7 @@ export function create() {
   };
   const liste = (table) => (lireDb()[table] || []).filter(duGn);
 
-  return {
+  const api = {
     mode: 'demo',
 
     resetDemo() {
@@ -924,6 +944,40 @@ export function create() {
       ecrireDb(db);
       if (gn === gid) this.choisirGn(null);
     },
+    // Clôture : le GN passe en « terminé » (lecture seule sauf ORGA+) ; seul le super admin le rouvre
+    async cloturerGn(gid = G()) {
+      const db = lireDb();
+      const p = moiBrut();
+      if (!p?.super_admin && participation(db, p?.id, gid)?.role !== 'mjplus') throw new Error('Réservé aux ORGA+ de ce GN.');
+      db.gns.find((x) => x.id === gid).statut = 'archive';
+      ecrireDb(db);
+    },
+    // Mes personnages dans tous mes GN (historique du joueur)
+    async mesPersos() {
+      const uid = moiBrut()?.id;
+      return copie(lireDb().personnages.filter((x) => x.joueur_id === uid));
+    },
+    // Efface santé, régime et contacts d'urgence 3 mois après le dernier GN (sauf GN en cours ou à venir)
+    async nettoyageRgpd() {
+      exigerSuperAdmin();
+      const db = lireDb();
+      const limite = new Date(Date.now() - 91 * 86400e3).toISOString().slice(0, 10);
+      const actif = (uid) => db.participations.some((x) => {
+        if (x.user_id !== uid) return false;
+        const g = db.gns.find((y) => y.id === x.gn_id);
+        const fin = g?.date_fin || g?.date_debut;
+        return g && (g.statut !== 'archive' ? !fin || fin >= limite : (fin || '9999') >= limite);
+      });
+      let n = 0;
+      db.profiles.forEach((p) => {
+        const aEffacer = ['sante', 'regime', 'urgence_nom', 'urgence_telephone'].filter((k) => p[k]);
+        if (!aEffacer.length || actif(p.id) || (p.coordonnees_maj_le || '') > limite) return;
+        aEffacer.forEach((k) => { p[k] = null; });
+        n++;
+      });
+      ecrireDb(db);
+      return n;
+    },
     // Un ORGA+ désactive son GN (invisible de tous) ; seul le super admin le réactive
     async desactiverGn(gid, oui = true) {
       const db = lireDb();
@@ -1023,6 +1077,7 @@ export function create() {
       ['role', 'super_admin', 'inscription_valide_le', 'inscription_valide_par', 'liste_attente', 'remarques_gn', 'inscrit_le', 'email'].forEach((k) => delete champs[k]);
       const modifiePerso = PERSONNEL.some((k) => k in champs && champs[k] !== p[k]);
       Object.assign(p, champs);
+      if (modifiePerso) p.coordonnees_maj_le = maintenant().slice(0, 10);
       // si la personne modifie elle-même ses infos, ses inscriptions repassent à valider dans tous ses GN
       if (pid === moi()?.id && !p.super_admin && modifiePerso) {
         db.participations.forEach((x) => {
@@ -1365,4 +1420,20 @@ export function create() {
       return item.url;
     },
   };
+
+  // GN terminé (archivé) : lecture seule pour tous, sauf ses ORGA+ et le super admin (comme dans la vraie base)
+  const ECRITURES = ['saveMaParticipation', 'validerInscription', 'setReferents', 'saveFichePnj', 'savePersonnage', 'validerPerso',
+    'deverrouillerPerso', 'uploadBg', 'deleteBg', 'validerBg', 'saveArchetype', 'deleteArchetype', 'saveCompetence', 'deleteCompetence',
+    'saveSecret', 'uploadMjFichier', 'deleteMjFichier', 'saveTache', 'deleteTache', 'cocherTache', 'saveEquipe', 'deleteEquipe',
+    'uploadDocument', 'deleteDocument', 'createAnnonce', 'deleteAnnonce', 'importerPerso', 'quitterGn'];
+  ECRITURES.forEach((nom) => {
+    const f = api[nom];
+    api[nom] = function (...args) {
+      if (gn && lireDb().gns.find((g) => g.id === gn)?.statut === 'archive' && niveau() < 2) {
+        return Promise.reject(new Error('Ce GN est terminé : il est en lecture seule.'));
+      }
+      return f.apply(this, args);
+    };
+  });
+  return api;
 }

@@ -303,7 +303,7 @@ export const ROLES = {
 export const ROLES_GN = { joueur: 'Joueur', pnj: 'PNJ', mj: 'ORGA', mjplus: 'ORGA+' };
 // Membre de l'équipe orga d'un GN (ORGA ou ORGA+)
 export const estOrgaRole = (role) => role === 'mj' || role === 'mjplus';
-export const STATUTS_GN = { brouillon: 'Brouillon', publie: 'Publié', archive: 'Archivé' };
+export const STATUTS_GN = { brouillon: 'Brouillon', publie: 'Publié', archive: 'Terminé' };
 const NIVEAUX = { joueur: 0, pnj: 0, mj: 1, mjplus: 2, admin: 3 };
 export const niveauRole = (role) => NIVEAUX[role] ?? -1;
 

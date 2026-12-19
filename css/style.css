@@ -550,3 +550,7 @@ th.triable[data-sens="desc"]::after { content: ' ▼'; opacity: 1; color: var(--
 .page-contact .grille { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0 1rem; }
 .page-contact .grille .pleine { grid-column: 1 / -1; }
 .motif input { accent-color: var(--accent); }
+.badge-ok { background: var(--ok-clair); color: var(--ok); }
+.encart-attention { border-color: var(--attention); color: var(--attention); }
+.bandeau-termine { margin-bottom: 1rem; }
+.carte-passe { opacity: .92; }

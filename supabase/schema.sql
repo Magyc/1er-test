@@ -190,12 +190,12 @@ as $$
   select public.is_super_admin() or coalesce(public.role_dans(g) = 'mjplus', false);
 $$;
 
--- Un GN publié est visible de tous ; un brouillon ou une archive, de ses seuls membres
+-- Un GN publié ou terminé (archivé) est visible de tous ; un brouillon, de ses seuls membres
 create or replace function public.gn_visible(g uuid)
 returns boolean
 language sql stable security definer set search_path = public
 as $$
-  select exists (select 1 from public.gns where id = g and statut = 'publie' and desactive_le is null) or public.is_membre(g);
+  select exists (select 1 from public.gns where id = g and statut in ('publie', 'archive') and desactive_le is null) or public.is_membre(g);
 $$;
 
 -- ---------- MJ référents : quel MJ suit quel joueur, GN par GN ----------
@@ -386,7 +386,7 @@ drop policy if exists "gn: lecture" on public.gns;
 drop policy if exists "gn: création super admin" on public.gns;
 drop policy if exists "gn: modification MJ+" on public.gns;
 drop policy if exists "gn: suppression super admin" on public.gns;
-create policy "gn: lecture" on public.gns for select using ((statut = 'publie' and desactive_le is null) or public.is_membre(id));
+create policy "gn: lecture" on public.gns for select using ((statut in ('publie', 'archive') and desactive_le is null) or public.is_membre(id));
 create policy "gn: création super admin" on public.gns for insert with check (public.is_super_admin());
 create policy "gn: modification MJ+" on public.gns for update using (public.is_mjplus(id));
 create policy "gn: suppression super admin" on public.gns for delete using (public.is_super_admin());
@@ -398,7 +398,8 @@ language plpgsql
 as $$
 begin
   if auth.uid() is not null and not public.is_super_admin()
-     and (new.statut is distinct from old.statut or new.slug is distinct from old.slug) then
+     and (new.statut is distinct from old.statut or new.slug is distinct from old.slug)
+     and not (coalesce(current_setting('forge.cloture', true), '') = 'ok' and new.slug = old.slug and new.statut = 'archive') then
     raise exception 'Seul un super admin publie, archive ou renomme l''adresse d''un GN';
   end if;
   if auth.uid() is not null and not public.is_super_admin()
@@ -1151,6 +1152,95 @@ end;
 $$;
 revoke execute on function public.desactiver_gn(uuid, boolean) from public, anon;
 grant execute on function public.desactiver_gn(uuid, boolean) to authenticated;
+
+-- ---------- GN terminés ----------
+-- Un GN archivé (terminé) est en lecture seule pour tous, sauf ses ORGA+ et le super admin
+create or replace function public.gn_clos(g uuid)
+returns boolean
+language sql stable security definer set search_path = public
+as $$
+  select exists (select 1 from public.gns where id = g and statut = 'archive');
+$$;
+
+create or replace function public.bloquer_si_clos()
+returns trigger
+language plpgsql security definer set search_path = public
+as $$
+declare
+  g uuid := case when tg_op = 'DELETE' then old.gn_id else new.gn_id end;
+begin
+  -- suppressions en cascade (compte ou GN supprimé) : on laisse faire
+  if pg_trigger_depth() > 1 or auth.uid() is null then
+    return case when tg_op = 'DELETE' then old else new end;
+  end if;
+  if public.gn_clos(g) and not public.is_mjplus(g) then
+    raise exception 'Ce GN est terminé : il est en lecture seule.';
+  end if;
+  return case when tg_op = 'DELETE' then old else new end;
+end;
+$$;
+
+do $$
+declare t text;
+begin
+  foreach t in array array['participations', 'personnages', 'bg_fichiers', 'secrets_mj', 'referents', 'annonces', 'documents',
+                           'mj_fichiers', 'competences', 'archetypes', 'taches', 'taches_faites', 'equipe', 'fiches_pnj'] loop
+    execute format('drop trigger if exists lecture_seule on public.%I', t);
+    execute format('create trigger lecture_seule before insert or update or delete on public.%I for each row execute function public.bloquer_si_clos()', t);
+  end loop;
+end $$;
+
+-- Clôture d'un GN par un ORGA+ : il passe en « terminé » (archivé). Seul le super admin le rouvre.
+create or replace function public.cloturer_gn(g uuid)
+returns void
+language plpgsql security definer set search_path = public
+as $$
+begin
+  if not public.is_mjplus(g) then
+    raise exception 'Réservé aux ORGA+ de ce GN';
+  end if;
+  perform set_config('forge.cloture', 'ok', true);
+  update public.gns set statut = 'archive' where id = g;
+  perform set_config('forge.cloture', '', true);
+end;
+$$;
+revoke execute on function public.cloturer_gn(uuid) from public, anon;
+grant execute on function public.cloturer_gn(uuid) to authenticated;
+
+-- ---------- Nettoyage RGPD ----------
+-- Les infos de santé, le régime et les contacts d'urgence ne servent qu'à la sécurité pendant les jeux.
+-- On les efface 3 mois après la fin du dernier GN de la personne, sauf si elle est inscrite
+-- à un GN pas encore terminé (ou terminé depuis moins de 3 mois), ou si elle les a saisis il y a moins de 3 mois.
+create or replace function public.nettoyage_rgpd()
+returns int
+language plpgsql security definer set search_path = public
+as $$
+declare
+  n int;
+begin
+  if auth.uid() is not null and not public.is_super_admin() then
+    raise exception 'Réservé au super admin';
+  end if;
+  update public.coordonnees c set sante = null, regime = null, urgence_nom = null, urgence_telephone = null
+  where (c.sante is not null or c.regime is not null or c.urgence_nom is not null or c.urgence_telephone is not null)
+    and c.updated_at < now() - interval '3 months'
+    and not exists (
+      select 1 from public.participations p join public.gns g on g.id = p.gn_id
+      where p.user_id = c.id
+        and g.statut <> 'archive' and (coalesce(g.date_fin, g.date_debut) is null or coalesce(g.date_fin, g.date_debut) >= current_date - interval '3 months')
+    )
+    and not exists (
+      select 1 from public.participations p join public.gns g on g.id = p.gn_id
+      where p.user_id = c.id and g.statut = 'archive' and coalesce(g.date_fin, g.date_debut, current_date) >= current_date - interval '3 months'
+    );
+  get diagnostics n = row_count;
+  return n;
+end;
+$$;
+revoke execute on function public.nettoyage_rgpd() from public, anon;
+grant execute on function public.nettoyage_rgpd() to authenticated;
+-- À lancer automatiquement chaque nuit (Supabase : Database > Extensions > pg_cron, puis) :
+--   select cron.schedule('nettoyage-rgpd', '0 3 * * *', 'select public.nettoyage_rgpd()');
 
 -- ---------- Journal des actions des orgas (rempli automatiquement) ----------
 create table if not exists public.journal (

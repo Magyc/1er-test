@@ -1,5 +1,5 @@
 // Espace connecté : joueurs et ORGA.
-import { getApi } from './api.js?v=32';
+import { getApi } from './api.js?v=33';
 import {
   esc, fmtDateCourte, datesEvenement, compteARebours, joursAvant, texteEnParagraphes, toast, action,
   lireFormulaire, bandeauDemo, champsProfilHtml, profilComplet, nomComplet,
@@ -7,8 +7,9 @@ import {
   AMBIANCES, MODULES, modulesActifs, appliquerApparence, marqueHtml, estOrgaRole, demanderInscription, textePlaces, tarifsHtml,
   champsPersoHtml, donneesPerso, champsFiche, TYPES_CHAMP, champsFichePnj, champsHtml, lireChamps, recrutePnj, CHAMPS_DEFAUT, CHAMPS_PNJ_DEFAUT,
   demanderMotDePasse, SEXES,
-} from './ui.js?v=32';
-import { brancherIndicateurMdp, erreurMotDePasse } from './motdepasse.js?v=32';
+} from './ui.js?v=33';
+import { brancherIndicateurMdp, erreurMotDePasse } from './motdepasse.js?v=33';
+import { creerZip } from './zip.js?v=33';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -65,6 +66,7 @@ const MENU_MJ = [
   ['taches', 'Tâches des joueurs', 2],
   ['attente', 'Liste d\'attente', 2],
   ['journal', 'Journal', 2],
+  ['cloture', 'Fin du GN', 2],
   ['equipe', 'Équipe orga', 2],
   ['evenement', 'Événement & site', 2],
 ];
@@ -91,11 +93,12 @@ const VUES = {
   pnjs: vuePnjs,
   'ma-fiche-pnj': vueMaFichePnj,
   journal: vueJournal,
+  cloture: vueCloture,
 };
 // Vues qui dépendent d'un module du GN (désactivable dans « Événement & site »)
 const MODULE_VUE = { competences: 'competences', taches: 'taches', equipe: 'equipe', documents: 'documents', bg: 'bg', pnjs: 'pnj', 'config-pnj': 'pnj', 'ma-fiche-pnj': 'pnj' };
 const mod = (m) => modulesActifs(gnCourant)[m];
-const NIVEAU_VUE = { journal: 2, pnjs: 1, 'config-pnj': 2, fiche: 2, attente: 2, taches: 2, equipe: 2, competences: 1, joueurs: 1, joueur: 1, annonces: 1, 'fichiers-mj': 1, documents: 1, evenement: 2 };
+const NIVEAU_VUE = { cloture: 2, journal: 2, pnjs: 1, 'config-pnj': 2, fiche: 2, attente: 2, taches: 2, equipe: 2, competences: 1, joueurs: 1, joueur: 1, annonces: 1, 'fichiers-mj': 1, documents: 1, evenement: 2 };
 // Pages de la plateforme, hors de tout GN : [vue, libellé, réservé au super admin]
 const MENU_FORGE = [
   ['jeux', 'Mes jeux', false],
@@ -164,11 +167,27 @@ async function router() {
   vue.innerHTML = '<p class="chargement">Chargement…</p>';
   try {
     await VUES[cle](param ? decodeURIComponent(param) : undefined);
+    if (gnCourant?.statut === 'archive') marquerLectureSeule();
   } catch (e) {
     console.error(e);
     vue.innerHTML = `<div class="encart encart-erreur">Erreur : ${esc(e.message)}</div>`;
   }
   vue.focus({ preventScroll: true });
+}
+
+// GN terminé : bandeau, et formulaires désactivés pour tous sauf les ORGA+
+function marquerLectureSeule() {
+  const bandeau = document.createElement('p');
+  bandeau.className = 'encart encart-discret bandeau-termine';
+  bandeau.textContent = estMjPlus()
+    ? 'Ce GN est terminé. Vous pouvez encore tout modifier (ORGA+) ; les joueurs, PNJ et ORGA le voient en lecture seule.'
+    : 'Ce GN est terminé : vous pouvez tout relire, mais plus rien modifier.';
+  vue.prepend(bandeau);
+  if (estMjPlus()) return;
+  vue.querySelectorAll('form :is(input, select, textarea, button), .lien-danger, [data-valider], [data-oui], .boutons-validation button, label[for$="fichier"]').forEach((x) => {
+    if (x.tagName === 'LABEL') { x.hidden = true; return; }
+    x.disabled = true;
+  });
 }
 
 window.addEventListener('hashchange', router);
@@ -854,6 +873,9 @@ async function vueJoueurs(filtreInitial) {
 }
 
 function exporterCsv(joueurs) {
+  telechargerCsv(csvJoueurs(joueurs), 'joueurs');
+}
+function csvJoueurs(joueurs) {
   const cols = [
     ['Prénom', (j) => j.prenom], ['Nom', (j) => j.nom], ['Email', (j) => j.email], ['Téléphone', (j) => j.telephone], ['Discord', (j) => j.discord],
     ['Date de naissance', (j) => j.date_naissance], ['Contact urgence', (j) => j.urgence_nom],
@@ -866,8 +888,7 @@ function exporterCsv(joueurs) {
     ['BG fournis', (j) => j.nbBg],
   ];
   const cell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const csv = [cols.map(([t]) => cell(t)).join(';'), ...joueurs.map((j) => cols.map(([, f]) => cell(f(j))).join(';'))].join('\r\n');
-  telechargerCsv(csv, 'joueurs');
+  return [cols.map(([t]) => cell(t)).join(';'), ...joueurs.map((j) => cols.map(([, f]) => cell(f(j))).join(';'))].join('\r\n');
 }
 
 // Boutons de double validation (référent puis ORGA+) pour un objet (fiche ou BG)
@@ -1728,6 +1749,115 @@ async function vueMaFichePnj() {
 //  Liste d'attente (ORGA+) : par ordre d'arrivée
 // ---------------------------------------------------------------------
 // ---------------------------------------------------------------------
+//  Fin du GN (ORGA+) : statut final des persos, export complet, clôture
+// ---------------------------------------------------------------------
+async function vueCloture() {
+  const [{ joueurs }, ev] = await Promise.all([chargerTout(), api.getEvent()]);
+  const avecPerso = joueurs.filter((j) => j.perso).sort((a, b) => (a.perso.nom || '').localeCompare(b.perso.nom || ''));
+  const clos = ev.statut === 'archive';
+  const fini = joursAvant(ev.date_fin || ev.date_debut) < 0;
+  vue.innerHTML = `
+    <h1>Fin du GN</h1>
+    <p class="aide">${clos ? `${esc(ev.nom)} est terminé. Il apparaît dans les GN passés et il est en lecture seule pour tous, sauf les ORGA+.`
+      : 'Quand le jeu est fini : fixez le sort de chaque personnage, exportez tout le GN, puis clôturez-le.'}</p>
+
+    <section class="carte">
+      <h2>1. Statut final des personnages</h2>
+      <p class="aide">Un personnage vivant pourra être repris dans une suite de ce GN. Les joueurs voient ce statut dans l'historique de leurs GN.</p>
+      ${avecPerso.length ? `<div class="tableau-conteneur"><table class="tableau">
+        <thead><tr><th>Personnage</th><th>Joueur</th><th>Statut final</th></tr></thead>
+        <tbody>${avecPerso.map((j) => `<tr>
+          <td><a href="#joueur/${encodeURIComponent(j.id)}">${esc(j.perso.nom || 'Sans nom')}</a></td>
+          <td>${esc(nomComplet(j))}</td>
+          <td><select data-vivant="${esc(j.id)}" aria-label="Statut final de ${esc(j.perso.nom || '')}">
+            <option value="oui"${j.perso.vivant !== false ? ' selected' : ''}>Vivant</option>
+            <option value="non"${j.perso.vivant === false ? ' selected' : ''}>Mort</option></select></td>
+        </tr>`).join('')}</tbody></table></div>` : '<p class="vide">Aucun personnage dans ce GN.</p>'}
+    </section>
+
+    <section class="carte">
+      <h2>2. Export complet</h2>
+      <p class="aide">Un fichier ZIP avec la liste des joueurs (tableur), toutes les fiches, les fiches secrètes et PNJ, les réglages du GN, les BG, les documents publics et ceux de l'espace ORGA. À garder avant l'archivage. Il contient des infos personnelles : rangez-le en lieu sûr.</p>
+      <button type="button" class="bouton" id="export-zip">Télécharger l'export (.zip)</button>
+      <p class="aide" id="export-etat"></p>
+    </section>
+
+    <section class="carte${clos ? '' : ' zone-danger'}">
+      <h2>3. Clôturer le GN</h2>
+      ${clos ? '<p>Le GN est clôturé. Seul le super admin peut le rouvrir.</p>'
+        : `<p>Le GN passe dans les « GN passés » de La Forge. Joueurs, PNJ et ORGA peuvent tout relire mais plus rien modifier ; les ORGA+ gardent la main. Seul le super admin peut le rouvrir.</p>
+      ${fini ? '' : '<p class="encart encart-attention">Attention : la date de fin du jeu n\'est pas encore passée.</p>'}
+      <button type="button" class="bouton bouton-danger" id="cloturer">Clôturer ${esc(ev.nom)}</button>`}
+    </section>`;
+
+  vue.querySelectorAll('[data-vivant]').forEach((sel) => {
+    sel.onchange = () => action(sel, async () => {
+      const j = avecPerso.find((x) => x.id === sel.dataset.vivant);
+      await api.savePersonnage(j.id, { vivant: sel.value !== 'non' });
+      j.perso.vivant = sel.value !== 'non';
+    }, `${sel.value === 'non' ? 'Mort' : 'Vivant'} : enregistré.`);
+  });
+  document.getElementById('export-zip').onclick = (e) => action(e.target, () => exporterGn(joueurs, ev, document.getElementById('export-etat')), 'Export prêt.');
+  const btn = document.getElementById('cloturer');
+  if (btn) {
+    btn.onclick = () => {
+      if (!confirm(`Clôturer ${ev.nom} ? Il passera en lecture seule pour tous sauf les ORGA+. Avez-vous fixé le statut des personnages et téléchargé l'export ?`)) return;
+      action(btn, async () => {
+        await api.cloturerGn(ev.id);
+        gns = await api.listGns();
+        gnCourant = gns.find((g) => g.id === ev.id) || { ...gnCourant, statut: 'archive' };
+        dessinerEntete();
+        await vueCloture();
+        marquerLectureSeule();
+      }, 'GN clôturé.');
+    };
+  }
+}
+
+// Rassemble tout le GN dans un ZIP : tableur, données en JSON et fichiers
+async function exporterGn(joueurs, ev, etat) {
+  const sur = (t) => String(t || 'sans-nom').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9._-]+/g, '-').slice(0, 80);
+  etat.textContent = 'Préparation des données…';
+  const [pnjs, fiches, docs, mjDocs, bgs, comps, archs, taches, equipe, annonces] = await Promise.all([
+    Promise.resolve(joueurs.filter((j) => j.role === 'pnj')), api.listFichesPnj().catch(() => []), api.listDocuments(), api.listMjFichiers(),
+    api.listBg(), api.listCompetences(), api.listArchetypes(), api.listTaches().catch(() => []), api.listEquipe(), api.listAnnonces(),
+  ]);
+  const fichiers = [
+    { nom: 'joueurs.csv', contenu: '\ufeff' + csvJoueurs(joueurs.filter((j) => j.role !== 'pnj')) },
+    { nom: 'gn.json', contenu: JSON.stringify({ exporte_le: new Date().toISOString(), gn: ev, archetypes: archs, competences: comps, taches, equipe, annonces }, null, 2) },
+    { nom: 'joueurs.json', contenu: JSON.stringify(joueurs.map(({ referents, ...j }) => ({ ...j, referents: (referents || []).map(nomComplet) })), null, 2) },
+    { nom: 'fiches-pnj.json', contenu: JSON.stringify(fiches.map((f) => ({ ...f, nom: nomComplet(pnjs.find((p) => p.id === f.user_id) || {}) })), null, 2) },
+  ];
+  const nomDe = (id) => nomComplet(joueurs.find((j) => j.id === id) || {}) || id;
+  const lots = [
+    ...bgs.map((b) => ({ dossier: `bg/${sur(nomDe(b.joueur_id))}`, item: b, url: () => api.bgUrl(b) })),
+    ...docs.map((d) => ({ dossier: 'documents-publics', item: d, url: () => api.documentUrl(d) })),
+    ...mjDocs.map((d) => ({ dossier: `espace-orga/${sur(d.categorie)}`, item: d, url: () => api.mjFichierUrl(d) })),
+  ];
+  let i = 0;
+  const manquants = [];
+  for (const l of lots) {
+    i++;
+    etat.textContent = `Fichiers : ${i} / ${lots.length}…`;
+    try {
+      const r = await fetch(await l.url());
+      if (!r.ok) throw new Error(r.status);
+      fichiers.push({ nom: `${l.dossier}/${sur(l.item.nom)}`, contenu: await r.blob() });
+    } catch (e) {
+      manquants.push(`${l.dossier}/${l.item.nom}`);
+    }
+  }
+  if (manquants.length) fichiers.push({ nom: 'fichiers-manquants.txt', contenu: manquants.join('\n') });
+  const zip = await creerZip(fichiers);
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(zip);
+  a.download = `${sur(ev.slug || ev.nom)}-export-${new Date().toISOString().slice(0, 10)}.zip`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  etat.textContent = `${fichiers.length} fichiers exportés${manquants.length ? ` (${manquants.length} introuvables, listés dans fichiers-manquants.txt)` : ''}.`;
+}
+
+// ---------------------------------------------------------------------
 //  Journal des actions des orgas (ORGA+)
 // ---------------------------------------------------------------------
 const TABLES_JOURNAL = {
@@ -1958,7 +2088,7 @@ async function vueGns(ouvert) {
 
   vue.innerHTML = `
     <h1>Gestion des GN <span class="compteur">${tous.length}</span></h1>
-    <p class="aide">Un GN <strong>désactivé</strong> par son ORGA+ n'est plus visible que de vous : réactivez-le ou supprimez-le. Un GN en <strong>brouillon</strong> n'est visible que de son équipe. <strong>Publié</strong>, il apparaît sur l'accueil de La Forge et accepte les inscriptions. <strong>Archivé</strong>, il disparaît de l'accueil mais ses données sont gardées.</p>
+    <p class="aide">Un GN <strong>désactivé</strong> par son ORGA+ n'est plus visible que de vous : réactivez-le ou supprimez-le. Un GN en <strong>brouillon</strong> n'est visible que de son équipe. <strong>Publié</strong>, il apparaît sur l'accueil de La Forge et accepte les inscriptions. <strong>Terminé</strong> (clos par son ORGA+), il passe dans les GN passés et devient en lecture seule, sauf pour ses ORGA+.</p>
     <div class="tableau-conteneur">
       <table class="tableau">
         <thead><tr><th>GN</th><th>Adresse</th><th>Dates</th><th>Statut</th><th>Joueurs</th><th>Équipe orga</th><th>Actions</th></tr></thead>
@@ -1977,6 +2107,7 @@ async function vueGns(ouvert) {
               <button type="button" class="lien" data-entrer>Entrer</button>
               <button type="button" class="lien" data-equipe>Équipe orga</button>
               <button type="button" class="lien" data-dupliquer>Dupliquer</button>
+              ${g.statut === 'archive' || joursAvant(g.date_fin || g.date_debut) < 0 ? '<button type="button" class="lien" data-suite>Créer la suite</button>' : ''}
               <button type="button" class="lien lien-danger" data-supprimer>Supprimer</button>
             </td>
           </tr>`;
@@ -2017,8 +2148,15 @@ async function vueGns(ouvert) {
         <div class="champ"><label for="r-don-texte">Texte d'appel aux dons</label><input id="r-don-texte" name="don_texte" value="${esc(reglages.don_texte || '')}" placeholder="La Forge est gratuite et sans publicité…"></div>
         <div class="actions pleine"><button class="bouton" type="submit">Enregistrer</button></div>
       </form>
+      <h3>Nettoyage RGPD</h3>
+      <p class="aide">Les infos de santé, le régime et les contacts d'urgence ne servent qu'à la sécurité pendant les jeux. Ils sont effacés 3 mois après le dernier GN de la personne, sauf si elle est inscrite à un GN en cours ou à venir, ou si elle les a mis à jour il y a moins de 3 mois. En mode réel, ce nettoyage tourne aussi chaque nuit.</p>
+      <button type="button" class="bouton bouton-secondaire" id="rgpd">Lancer le nettoyage maintenant</button>
     </section>`;
 
+  document.getElementById('rgpd').onclick = (e) => action(e.target, async () => {
+    const n = await api.nettoyageRgpd();
+    toast(n ? `${n} profil(s) nettoyé(s).` : 'Rien à effacer pour l\'instant.');
+  });
   const fr = document.getElementById('form-reglages');
   fr.onsubmit = (e) => {
     e.preventDefault();
@@ -2087,6 +2225,25 @@ async function vueGns(ouvert) {
       reactiver.onclick = () => {
         if (!confirm(`Réactiver ${g.nom} ? Il redevient visible de son équipe et, s'il est publié, de tout le monde.`)) return;
         action(reactiver, async () => { await api.desactiverGn(g.id, false); await vueGns(g.id); }, 'GN réactivé.');
+      };
+    }
+    const suite = tr.querySelector('[data-suite]');
+    if (suite) {
+      suite.onclick = () => {
+        form.reset();
+        form.nom.value = `${g.nom} II`;
+        form.slug.value = versAdresse(`${g.slug}-2`);
+        form.sous_titre.value = g.sous_titre || '';
+        form.lieu.value = g.lieu || '';
+        form.modele.value = g.id;
+        form.suite_de.value = g.id;
+        form.annees_ecoulees.value = 1;
+        form.statut.value = 'brouillon';
+        slugTouche = true;
+        apercu();
+        document.getElementById('titre-creation').textContent = `Créer la suite de ${g.nom}`;
+        document.getElementById('carte-creation').scrollIntoView({ behavior: 'smooth' });
+        form.nom.focus();
       };
     }
     tr.querySelector('[data-dupliquer]').onclick = () => {
@@ -2422,7 +2579,10 @@ function telechargerCsv(csv, nom) {
 //  Choix du GN (une personne peut participer à plusieurs jeux)
 // ---------------------------------------------------------------------
 async function ecranChoixGn(gns) {
-  const miens = gns.filter((g) => g.mon_role);
+  const termine = (g) => g.statut === 'archive';
+  const passes = gns.filter((g) => g.mon_role && termine(g));
+  const miens = gns.filter((g) => g.mon_role && !termine(g));
+  const persos = passes.length ? await api.mesPersos().catch(() => []) : [];
   const ouverts = gns.filter((g) => !g.mon_role && g.statut === 'publie');
   const inscrits = Object.fromEntries(await Promise.all(ouverts.map(async (g) => [g.id, await api.nbJoueurs(g.id)])));
   const complet = (g) => g.places_max && inscrits[g.id] >= g.places_max && !recrutePnj(g);
@@ -2445,7 +2605,22 @@ async function ecranChoixGn(gns) {
       : '<p class="encart">Vous ne participez encore à aucun GN. Inscrivez-vous à l\'un des jeux ci-dessous.</p>'}
     ${ouverts.length ? `
       <h2>Autres GN ouverts aux inscriptions</h2>
-      <div class="grille-gn">${ouverts.map((g) => carte(g, `<button type="button" class="bouton bouton-secondaire" data-rejoindre="${esc(g.id)}">${complet(g) ? 'Rejoindre la liste d\'attente' : 'S\'inscrire'}</button>`)).join('')}</div>` : ''}`;
+      <div class="grille-gn">${ouverts.map((g) => carte(g, `<button type="button" class="bouton bouton-secondaire" data-rejoindre="${esc(g.id)}">${complet(g) ? 'Rejoindre la liste d\'attente' : 'S\'inscrire'}</button>`)).join('')}</div>` : ''}
+    ${passes.length ? `
+      <h2>Mes GN passés</h2>
+      <div class="grille-gn">${passes.map((g) => {
+        const p = persos.find((x) => x.gn_id === g.id);
+        return `<article class="carte carte-gn carte-passe">
+          <div>
+            <h2>${esc(g.nom)}</h2>
+            <p class="aide">${esc(datesEvenement(g) || '')}${g.lieu ? ` · ${esc(g.lieu)}` : ''}</p>
+            ${p ? `<p>Votre personnage : <strong>${esc(p.nom || 'sans nom')}</strong>
+              ${p.vivant === false ? '<span class="badge badge-mort">Mort</span>' : '<span class="badge badge-ok">Vivant</span>'}</p>`
+              : `<p>Votre rôle : <strong>${esc(ROLES[g.mon_role])}</strong></p>`}
+          </div>
+          <button type="button" class="bouton bouton-secondaire" data-entrer="${esc(g.id)}">Revoir ${p ? 'ma fiche et mon BG' : 'ce GN'}</button>
+        </article>`;
+      }).join('')}</div>` : ''}`;
   vue.querySelectorAll('[data-entrer]').forEach((b) => {
     b.onclick = () => { api.choisirGn(b.dataset.entrer); location.hash = ''; location.reload(); };
   });
