@@ -10,8 +10,8 @@
 // =====================================================================
 const URL_PROD = 'https://bpllhttcrjpulggwovrt.supabase.co';
 const CLE_PROD = 'sb_publishable_QV-NaQKc4EgfT0VgyT4xCg_pZSRl20E';
-const URL_TEST = '';
-const CLE_TEST = '';
+const URL_TEST = 'https://dexvyltqtnsnspktxhmo.supabase.co';
+const CLE_TEST = 'sb_publishable_LQyczZYU5aNWeHG2t8TWYw_7tYkLPCr';
 // Fichiers publics (bucket Cloudflare R2 « forge-public ») ; la version de test range les siens sous test/
 const FICHIERS = 'https://fichiers.forgerole.fr';
 
