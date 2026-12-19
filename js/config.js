@@ -10,3 +10,6 @@ export const SUPABASE_ANON_KEY = '';
 // Facultatif : adresse publique du bucket Cloudflare R2 « forge-public »
 // (ex. https://fichiers.mon-domaine.fr). Vide = les fichiers restent dans Supabase Storage.
 export const R2_PUBLIC_URL = '';
+// Adresses où le site reste en MODE DÉMO même si Supabase est configuré :
+// la copie GitHub Pages sert de bac à sable, le vrai site est sur son propre domaine.
+export const DEMO_SUR = ['github.io', 'localhost', '127.0.0.1'];

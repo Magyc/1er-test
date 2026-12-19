@@ -1,5 +1,5 @@
 // Accès aux données via Supabase (mode réel).
-import { erreurMotDePasse } from './motdepasse.js?v=38';
+import { erreurMotDePasse } from './motdepasse.js?v=39';
 
 const MESSAGES = {
   'Invalid login credentials': 'Email ou mot de passe incorrect.',
