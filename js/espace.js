@@ -1,5 +1,5 @@
 // Espace connecté : joueurs et ORGA.
-import { getApi } from './api.js?v=43';
+import { getApi } from './api.js?v=44';
 import {
   esc, fmtDateCourte, datesEvenement, compteARebours, joursAvant, texteEnParagraphes, toast, action,
   lireFormulaire, bandeauDemo, champsProfilHtml, profilComplet, nomComplet,
@@ -7,9 +7,9 @@ import {
   AMBIANCES, MODULES, modulesActifs, appliquerApparence, marqueHtml, estOrgaRole, demanderInscription, textePlaces, tarifsHtml,
   champsPersoHtml, donneesPerso, champsFiche, TYPES_CHAMP, champsFichePnj, champsHtml, lireChamps, recrutePnj, CHAMPS_DEFAUT, CHAMPS_PNJ_DEFAUT,
   demanderMotDePasse, SEXES,
-} from './ui.js?v=43';
-import { brancherIndicateurMdp, erreurMotDePasse } from './motdepasse.js?v=43';
-import { creerZip } from './zip.js?v=43';
+} from './ui.js?v=44';
+import { brancherIndicateurMdp, erreurMotDePasse } from './motdepasse.js?v=44';
+import { creerZip } from './zip.js?v=44';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -124,10 +124,11 @@ const MENU_FORGE = [
   ['profil', 'Mon profil', false],
   ['mes-demandes', 'Mes demandes', false],
   ['gns', 'Gestion des GN', true],
+  ['site', 'Réglages du site', true],
   ['demandes', 'Demandes', true],
   ['comptes', 'Comptes', true],
 ];
-const VUES_FORGE = { jeux: () => ecranChoixGn(gns), profil: vueProfil, 'mes-demandes': (id) => vueMesDemandes(id), gns: vueGns, demandes: (id) => vueDemandes(id), comptes: vueAdmin };
+const VUES_FORGE = { jeux: () => ecranChoixGn(gns), profil: vueProfil, 'mes-demandes': (id) => vueMesDemandes(id), gns: vueGns, site: vueSite, demandes: (id) => vueDemandes(id), comptes: vueAdmin };
 let nbDemandesNouvelles = 0; // affiché à côté de « Demandes » dans le menu du super admin
 let nbQuestionsNouvelles = 0; // à côté de « Questions des joueurs » dans le menu d'un GN
 
@@ -2202,9 +2203,65 @@ function blocStockage(e) {
     </section>`;
 }
 
-async function vueGns(ouvert) {
-  const [tous, parts, comptes, reglages, courriels, stockage] = await Promise.all([api.listGns(), api.listParticipationsToutes(), api.listComptes(null), api.getReglages(), api.listCourriels().catch(() => []), api.etatStockage().catch(() => null)]);
+// Réglages du site (super admin) : stockage, dons, e-mails, association, entretien
+async function vueSite() {
+  const [reglages, courriels, stockage] = await Promise.all([api.getReglages(), api.listCourriels().catch(() => []), api.etatStockage().catch(() => null)]);
   const champReglage = (k, libelle, attrs = '', aide = '') => `<div class="champ"><label for="r-${k}">${esc(libelle)}</label><input id="r-${k}" name="${k}" value="${esc(reglages[k] || '')}" ${attrs}>${aide ? `<small class="aide">${aide}</small>` : ''}</div>`;
+  vue.innerHTML = `
+    <h1>Réglages du site</h1>
+    <p class="aide">Ce qui concerne ForgeRôle dans son ensemble. La création et la gestion des jeux sont dans <a href="#gns">Gestion des GN</a>.</p>
+    ${blocStockage(stockage)}
+
+    <section class="carte">
+      <h2>Réglages de ForgeRôle</h2>
+      <form id="form-reglages" class="formulaire grille">
+        <div class="champ"><label for="r-don">Lien de dons</label><input id="r-don" name="don_url" type="url" value="${esc(reglages.don_url || '')}" placeholder="https://www.helloasso.com/…"><small class="aide">Vide : pas de bouton « Soutenir ForgeRôle ». Affiché sur l'accueil et en pied de page du contact.</small></div>
+        <div class="champ"><label for="r-don-texte">Texte d'appel aux dons</label><input id="r-don-texte" name="don_texte" value="${esc(reglages.don_texte || '')}" placeholder="ForgeRôle est gratuit et sans publicité…"></div>
+        <h3 class="pleine">E-mails automatiques</h3>
+        ${champReglage('site_url', 'Adresse du site', 'type="url" placeholder="https://forgerole.fr"', 'Sert aux liens « Répondre sur ForgeRôle » des e-mails.')}
+        ${champReglage('email_expediteur', 'Adresse d\'envoi', 'type="email" placeholder="ne-pas-repondre@forgerole.fr"', 'Doit être validée dans Brevo. Vide : aucun e-mail ne part.')}
+        ${champReglage('nom_expediteur', 'Nom affiché', 'placeholder="ForgeRôle"')}
+        <h3 class="pleine">Association éditrice <small class="aide">(mentions légales, confidentialité, CGU)</small></h3>
+        ${champReglage('asso_nom', 'Nom de l\'association', 'placeholder="Association ForgeRôle"')}
+        ${champReglage('asso_rna', 'N° RNA ou SIREN', 'placeholder="W123456789"')}
+        ${champReglage('asso_adresse', 'Adresse du siège', '', '')}
+        ${champReglage('asso_email', 'E-mail de contact (et données personnelles)', 'type="email"')}
+        ${champReglage('asso_telephone', 'Téléphone de l\'association', 'type="tel"', 'Obligatoire dans les mentions légales.')}
+        ${champReglage('directeur_publication', 'Directeur ou directrice de la publication', 'placeholder="Nom du ou de la président(e)"')}
+        <div class="actions pleine"><button class="bouton" type="submit">Enregistrer</button></div>
+      </form>
+      <details class="journal-courriels">
+        <summary><strong>Derniers e-mails automatiques</strong> <span class="aide">(${courriels.length})</span></summary>
+        ${api.mode === 'demo' ? '<p class="aide">En démo, aucun e-mail ne part : ils restent ici, pour voir ce qui serait envoyé.</p>' : ''}
+        <div class="tableau-conteneur"><table class="tableau">
+          <thead><tr><th>Date</th><th>À</th><th>Sujet</th><th>État</th></tr></thead>
+          <tbody>${courriels.map((c) => `<tr><td>${esc(dateHeure(c.created_at))}</td><td>${esc(c.destinataire)}</td><td>${esc(c.sujet)}</td>
+            <td>${c.envoye_le ? '<span class="badge badge-valide">Envoyé</span>' : c.erreur ? `<span class="badge badge-vide" title="${esc(c.erreur)}">Échec (${c.essais} essai(s))</span>` : '<span class="badge badge-attente">En attente</span>'}</td></tr>`).join('') || '<tr><td colspan="4" class="vide">Aucun e-mail pour l\'instant.</td></tr>'}</tbody>
+        </table></div>
+      </details>
+      <h3>Entretien RGPD</h3>
+      <ul class="aide">
+        <li>Santé, régime et contact d'urgence : effacés 3 mois après le dernier GN de la personne, sauf si elle est inscrite à un GN en cours ou à venir, ou les a mis à jour il y a moins de 3 mois.</li>
+        <li>Comptes sans connexion depuis 2 ans : e-mail de rappel un mois avant, dernier rappel 7 jours avant, puis suppression. Jamais pour un super admin ni pour un compte inscrit à un GN en cours ou à venir ; une connexion annule tout.</li>
+      </ul>
+      <p class="aide">En mode réel, cet entretien tourne seul chaque nuit et envoie aussi les rappels de tâches (3 jours avant l'échéance). Le suivi des comptes relancés est dans <a href="#comptes">Comptes</a>.</p>
+      <button type="button" class="bouton bouton-secondaire" id="rgpd">Lancer l'entretien maintenant</button>
+    </section>`;
+
+  document.getElementById('rgpd').onclick = (e) => action(e.target, async () => {
+    const r = await api.entretienQuotidien();
+    const bilan = [r.rappels_taches && `${r.rappels_taches} rappel(s) de tâche`, r.profils_nettoyes && `${r.profils_nettoyes} profil(s) nettoyé(s)`, r.relances && `${r.relances} rappel(s) d'inactivité`, r.suppressions && `${r.suppressions} compte(s) inactif(s) supprimé(s)`].filter(Boolean);
+    toast(bilan.length ? `${bilan.join(', ')}.` : 'Rien à faire pour l\'instant.');
+  });
+  const fr = document.getElementById('form-reglages');
+  fr.onsubmit = (e) => {
+    e.preventDefault();
+    action(e.submitter, () => api.saveReglages(lireFormulaire(fr)), 'Réglages enregistrés.');
+  };
+}
+
+async function vueGns(ouvert) {
+  const [tous, parts, comptes] = await Promise.all([api.listGns(), api.listParticipationsToutes(), api.listComptes(null)]);
   const nom = (uid) => nomComplet(comptes.find((c) => c.id === uid) || {});
   const de = (g) => parts.filter((x) => x.gn_id === g.id);
   const options = (sel) => Object.entries(STATUTS_GN).map(([k, l]) => `<option value="${k}"${sel === k ? ' selected' : ''}>${esc(l)}</option>`).join('');
@@ -2262,56 +2319,7 @@ async function vueGns(ouvert) {
           <select id="g-resp" name="responsable"><option value="">— plus tard</option>${comptes.slice().sort((a, b) => nomComplet(a).localeCompare(nomComplet(b))).map((c) => `<option value="${esc(c.id)}">${esc(nomComplet(c))} (${esc(c.email)})</option>`).join('')}</select></div>
         <div class="actions pleine"><button class="bouton" type="submit">Créer le GN</button></div>
       </form>
-    </section>
-
-    ${blocStockage(stockage)}
-
-    <section class="carte">
-      <h2>Réglages de ForgeRôle</h2>
-      <form id="form-reglages" class="formulaire grille">
-        <div class="champ"><label for="r-don">Lien de dons</label><input id="r-don" name="don_url" type="url" value="${esc(reglages.don_url || '')}" placeholder="https://www.helloasso.com/…"><small class="aide">Vide : pas de bouton « Soutenir ForgeRôle ». Affiché sur l'accueil et en pied de page du contact.</small></div>
-        <div class="champ"><label for="r-don-texte">Texte d'appel aux dons</label><input id="r-don-texte" name="don_texte" value="${esc(reglages.don_texte || '')}" placeholder="ForgeRôle est gratuit et sans publicité…"></div>
-        <h3 class="pleine">E-mails automatiques</h3>
-        ${champReglage('site_url', 'Adresse du site', 'type="url" placeholder="https://forgerole.fr"', 'Sert aux liens « Répondre sur ForgeRôle » des e-mails.')}
-        ${champReglage('email_expediteur', 'Adresse d\'envoi', 'type="email" placeholder="ne-pas-repondre@forgerole.fr"', 'Doit être validée dans Brevo. Vide : aucun e-mail ne part.')}
-        ${champReglage('nom_expediteur', 'Nom affiché', 'placeholder="ForgeRôle"')}
-        <h3 class="pleine">Association éditrice <small class="aide">(mentions légales, confidentialité, CGU)</small></h3>
-        ${champReglage('asso_nom', 'Nom de l\'association', 'placeholder="Association ForgeRôle"')}
-        ${champReglage('asso_rna', 'N° RNA ou SIREN', 'placeholder="W123456789"')}
-        ${champReglage('asso_adresse', 'Adresse du siège', '', '')}
-        ${champReglage('asso_email', 'E-mail de contact (et données personnelles)', 'type="email"')}
-        ${champReglage('asso_telephone', 'Téléphone de l\'association', 'type="tel"', 'Obligatoire dans les mentions légales.')}
-        ${champReglage('directeur_publication', 'Directeur ou directrice de la publication', 'placeholder="Nom du ou de la président(e)"')}
-        <div class="actions pleine"><button class="bouton" type="submit">Enregistrer</button></div>
-      </form>
-      <details class="journal-courriels">
-        <summary><strong>Derniers e-mails automatiques</strong> <span class="aide">(${courriels.length})</span></summary>
-        ${api.mode === 'demo' ? '<p class="aide">En démo, aucun e-mail ne part : ils restent ici, pour voir ce qui serait envoyé.</p>' : ''}
-        <div class="tableau-conteneur"><table class="tableau">
-          <thead><tr><th>Date</th><th>À</th><th>Sujet</th><th>État</th></tr></thead>
-          <tbody>${courriels.map((c) => `<tr><td>${esc(dateHeure(c.created_at))}</td><td>${esc(c.destinataire)}</td><td>${esc(c.sujet)}</td>
-            <td>${c.envoye_le ? '<span class="badge badge-valide">Envoyé</span>' : c.erreur ? `<span class="badge badge-vide" title="${esc(c.erreur)}">Échec (${c.essais} essai(s))</span>` : '<span class="badge badge-attente">En attente</span>'}</td></tr>`).join('') || '<tr><td colspan="4" class="vide">Aucun e-mail pour l\'instant.</td></tr>'}</tbody>
-        </table></div>
-      </details>
-      <h3>Entretien RGPD</h3>
-      <ul class="aide">
-        <li>Santé, régime et contact d'urgence : effacés 3 mois après le dernier GN de la personne, sauf si elle est inscrite à un GN en cours ou à venir, ou les a mis à jour il y a moins de 3 mois.</li>
-        <li>Comptes sans connexion depuis 2 ans : e-mail de rappel un mois avant, dernier rappel 7 jours avant, puis suppression. Jamais pour un super admin ni pour un compte inscrit à un GN en cours ou à venir ; une connexion annule tout.</li>
-      </ul>
-      <p class="aide">En mode réel, cet entretien tourne seul chaque nuit et envoie aussi les rappels de tâches (3 jours avant l'échéance). Le suivi des comptes relancés est dans <a href="#comptes">Comptes</a>.</p>
-      <button type="button" class="bouton bouton-secondaire" id="rgpd">Lancer l'entretien maintenant</button>
     </section>`;
-
-  document.getElementById('rgpd').onclick = (e) => action(e.target, async () => {
-    const r = await api.entretienQuotidien();
-    const bilan = [r.rappels_taches && `${r.rappels_taches} rappel(s) de tâche`, r.profils_nettoyes && `${r.profils_nettoyes} profil(s) nettoyé(s)`, r.relances && `${r.relances} rappel(s) d'inactivité`, r.suppressions && `${r.suppressions} compte(s) inactif(s) supprimé(s)`].filter(Boolean);
-    toast(bilan.length ? `${bilan.join(', ')}.` : 'Rien à faire pour l\'instant.');
-  });
-  const fr = document.getElementById('form-reglages');
-  fr.onsubmit = (e) => {
-    e.preventDefault();
-    action(e.submitter, () => api.saveReglages(lireFormulaire(fr)), 'Réglages enregistrés.');
-  };
 
   const form = document.getElementById('form-gn');
   let slugTouche = false;

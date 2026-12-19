@@ -1,7 +1,7 @@
 // MODE DÉMO : fausses données enregistrées dans le navigateur (localStorage).
 // Sert à essayer le site sans rien configurer. Rien n'est envoyé sur Internet.
 
-import { erreurMotDePasse } from './motdepasse.js?v=43';
+import { erreurMotDePasse } from './motdepasse.js?v=44';
 
 const CLE_DB = 'forge-demo-db-v13';
 const CLE_GN = 'forge-gn';
@@ -366,7 +366,7 @@ function courrielMessage(db, d, deLaForge, texte) {
   }
 }
 
-// File d'e-mails : en démo, rien ne part ; le super admin les voit dans « Gestion des GN »
+// File d'e-mails : en démo, rien ne part ; le super admin les voit dans « Réglages du site »
 function ajouterCourriel(db, { userId = null, a, sujet, corps, motif, lien = null, bouton = null }) {
   if (!a) return;
   db.courriels = (db.courriels || []).concat({

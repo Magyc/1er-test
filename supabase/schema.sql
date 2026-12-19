@@ -2334,7 +2334,7 @@ begin
       'Le stockage des fichiers de ForgeRôle atteint ' || round(taux * 100) || ' % de sa limite gratuite. '
       || 'Au-delà de 100 %, les envois de nouveaux fichiers sont bloqués (rien n''est facturé). '
       || 'Pensez à faire du tri dans les GN terminés.',
-      'stockage', 'espace.html#gns', 'Voir la jauge');
+      'stockage', 'espace.html#site', 'Voir la jauge');
   end loop;
   return true;
 end;
