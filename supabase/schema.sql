@@ -1436,6 +1436,9 @@ begin
     raise exception 'Réservé au super admin';
   end if;
   n := public.nettoyage_rgpd();
+  -- demandes de contact et journal des orgas : pas gardés plus longtemps qu'utile
+  delete from public.demandes where updated_at < now() - interval '2 years';
+  delete from public.journal where created_at < now() - interval '1 year';
   return public.nettoyage_comptes_inactifs() || jsonb_build_object('profils_nettoyes', n, 'rappels_taches', public.rappels_echeances());
 end;
 $$;
@@ -1795,6 +1798,7 @@ alter table public.forge_reglages add column if not exists asso_adresse text;
 alter table public.forge_reglages add column if not exists asso_rna text;
 alter table public.forge_reglages add column if not exists asso_email text check (asso_email ~ '^[^@\s]+@[^@\s]+\.[^@\s]+$');
 alter table public.forge_reglages add column if not exists directeur_publication text;
+alter table public.forge_reglages add column if not exists asso_telephone text;
 
 -- ---------- Secrets internes (jamais lisibles depuis le site) ----------
 create table if not exists public.forge_secrets (

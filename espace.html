@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Mon espace</title>
-  <link rel="stylesheet" href="css/style.css?v=37">
+  <link rel="stylesheet" href="css/style.css?v=38">
 </head>
 <body class="espace">
   <header class="entete">
@@ -18,17 +18,7 @@
     <nav class="menu" id="menu" aria-label="Menu de l'espace"></nav>
     <main id="vue" class="vue" tabindex="-1"><p>Chargement…</p></main>
   </div>
-  <script>
-    // Si le site ne se charge pas (ancienne version en cache, réseau…), proposer de recharger
-    setTimeout(function () {
-      var v = document.getElementById('vue');
-      if (v && /Chargement/.test(v.textContent)) {
-        v.innerHTML = '<div class="encart encart-erreur">Le chargement prend trop de temps. '
-          + '<a href="connexion.html">Se connecter</a> ou <a href="#" onclick="location.reload(true);return false;">recharger la page</a> '
-          + '(sur ordinateur : Ctrl + F5, ou Cmd + Maj + R sur Mac).</div>';
-      }
-    }, 8000);
-  </script>
-  <script type="module" src="js/espace.js?v=37"></script>
+  <script src="js/secours.js?v=38" defer></script>
+  <script type="module" src="js/espace.js?v=38"></script>
 </body>
 </html>

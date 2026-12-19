@@ -1,0 +1,12 @@
+# En-têtes de sécurité pour Cloudflare Pages (ignoré par GitHub Pages)
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' blob: data: https://*.supabase.co wss://*.supabase.co https://*.r2.cloudflarestorage.com https://*.r2.dev https://forgerole.fr https://*.forgerole.fr; frame-src 'self' blob: https://*.supabase.co https://*.r2.cloudflarestorage.com https://*.r2.dev https://*.forgerole.fr; object-src 'none'; worker-src 'self' blob:; base-uri 'self'; form-action 'self'; frame-ancestors 'self'
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: SAMEORIGIN
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), interest-cohort=()
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+
+# Fichiers techniques du dépôt : pas besoin de les servir
+/supabase/*
+  X-Robots-Tag: noindex

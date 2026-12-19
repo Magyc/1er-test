@@ -1,9 +1,9 @@
 // MODE DÉMO : fausses données enregistrées dans le navigateur (localStorage).
 // Sert à essayer le site sans rien configurer. Rien n'est envoyé sur Internet.
 
-import { erreurMotDePasse } from './motdepasse.js?v=37';
+import { erreurMotDePasse } from './motdepasse.js?v=38';
 
-const CLE_DB = 'forge-demo-db-v12';
+const CLE_DB = 'forge-demo-db-v13';
 const CLE_GN = 'forge-gn';
 const CLE_SESSION = 'gn-demo-session';
 const TAILLE_MAX = 1.5 * 1024 * 1024; // le navigateur a peu de place en démo
@@ -312,6 +312,8 @@ function comptesInactifs(db) {
   // Hugo a déjà reçu ses deux relances : il sera supprimé au prochain entretien
   db.relances = [{ user_id: 'demo-vieux1', relance1_le: jours(40), relance2_le: jours(8), suppression_prevue: auj(-1) }];
   db.courriels = [];
+  // les profils d'exemple qui ont un régime ou des infos de santé ont donné leur accord
+  db.profiles.forEach((p) => { if (p.sante || (p.regime && p.regime !== 'Aucun')) p.consentement_sante_le = p.created_at; });
 }
 
 // Réglages de ForgeRôle et deux demandes de contact d'exemple
@@ -348,6 +350,41 @@ function demandesDeDepart(db) {
     { id: 'dm-2', demande_id: 'dem-4', auteur: 'demo-admin', de_la_forge: true, texte: 'Merci ! Nous regardons. Depuis quel appareil l\'avez-vous envoyée ?', created_at: il_y_a(60) },
     { id: 'dm-1', demande_id: 'dem-2', auteur: 'demo-admin', de_la_forge: true, texte: 'Merci pour votre message ! Nous préparons un espace partenaires, nous revenons vers vous dès qu\'il est prêt.', created_at: il_y_a(30) },
   ];
+  // lien secret de suivi (envoyé par e-mail en mode réel) : contact.html?suivi=suivi-dem-2 par exemple
+  db.demandes.forEach((d) => { d.jeton = `suivi-${d.id}`; });
+  db.courriels = [];
+}
+
+function courrielMessage(db, d, deLaForge, texte) {
+  const equipe = d.gn_id ? `Les orgas de ${db.gns.find((g) => g.id === d.gn_id)?.nom}` : 'L\'équipe de ForgeRôle';
+  if (deLaForge) {
+    ajouterCourriel(db, { userId: d.user_id, a: d.email, sujet: `Réponse à votre demande : ${d.sujet || d.message.slice(0, 60)}`, motif: 'reponse_demande',
+      lien: lienDemande(db, d, false), bouton: 'Répondre sur ForgeRôle',
+      corps: `Bonjour ${d.nom},\n\n${equipe} vous a répondu :\n\n${texte}\n\nPour répondre, utilisez le bouton ci-dessous : les réponses à cet e-mail ne sont pas lues.` });
+  } else {
+    prevenirEquipe(db, d, `Nouveau message : ${d.sujet || d.message.slice(0, 60)}`, `${d.nom} a répondu :\n\n${texte}`);
+  }
+}
+
+// File d'e-mails : en démo, rien ne part ; le super admin les voit dans « Gestion des GN »
+function ajouterCourriel(db, { userId = null, a, sujet, corps, motif, lien = null, bouton = null }) {
+  if (!a) return;
+  db.courriels = (db.courriels || []).concat({
+    id: Date.now() + Math.random(), user_id: userId, destinataire: a, sujet, corps, motif, lien, bouton,
+    created_at: new Date().toISOString(), envoye_le: null, essais: 0, erreur: null,
+  });
+}
+function lienDemande(db, d, coteEquipe) {
+  const slug = db.gns.find((g) => g.id === d.gn_id)?.slug;
+  if (coteEquipe) return d.gn_id ? `espace.html?gn=${slug}#questions-orga/${d.id}` : `espace.html#demandes/${d.id}`;
+  if (!d.user_id) return `contact.html?suivi=${d.jeton}`;
+  return d.gn_id ? `espace.html?gn=${slug}#questions/${d.id}` : `espace.html#mes-demandes/${d.id}`;
+}
+function prevenirEquipe(db, d, sujet, corps) {
+  const ids = d.gn_id
+    ? db.participations.filter((x) => x.gn_id === d.gn_id && (x.role === 'mjplus' || (x.role === 'mj' && x.droits?.questions))).map((x) => x.user_id)
+    : db.profiles.filter((p) => p.super_admin).map((p) => p.id);
+  ids.forEach((uid) => ajouterCourriel(db, { userId: uid, a: db.users.find((u) => u.id === uid)?.email, sujet, corps, motif: 'equipe_demande', lien: lienDemande(db, d, true), bouton: 'Voir sur ForgeRôle' }));
 }
 
 function donneesDeBase() {
@@ -676,7 +713,7 @@ export function create() {
       if (faible) throw new Error(faible);
       const uid = id();
       db.users.push({ id: uid, email, password });
-      db.profiles.push({ id: uid, email, created_at: maintenant() });
+      db.profiles.push({ id: uid, email, created_at: maintenant(), cgu_acceptees_le: maintenant() });
       ecrireDb(db);
       localStorage.setItem(CLE_SESSION, uid);
       return { needsConfirmation: false };
@@ -869,6 +906,12 @@ export function create() {
       part.inscription_valide_le = oui ? maintenant() : null;
       part.inscription_valide_par = oui ? moi().id : null;
       if (oui) part.liste_attente = false; // une inscription validée sort de la liste d'attente
+      const g = db.gns.find((x) => x.id === G());
+      if (oui && ['joueur', 'pnj'].includes(part.role)) {
+        ajouterCourriel(db, { userId: joueurId, a: db.users.find((u) => u.id === joueurId)?.email, sujet: `Votre inscription à ${g.nom} est validée`, motif: 'inscription_validee',
+          lien: `espace.html?gn=${g.slug}#accueil`, bouton: 'Ouvrir mon espace',
+          corps: `Bonne nouvelle : les orgas ont validé votre inscription à ${g.nom}. Retrouvez la suite (fiche, documents, tâches) dans votre espace.` });
+      }
       ecrireDb(db);
     },
     // ----- Photo de profil -----
@@ -1107,7 +1150,10 @@ export function create() {
       exigerSuperAdmin();
       if (d.don_url && !/^https?:\/\//.test(d.don_url)) throw new Error('Le lien de dons doit commencer par https://');
       const db = lireDb();
-      db.reglages = { ...(db.reglages || {}), don_url: d.don_url || null, don_texte: d.don_texte || null };
+      if (d.site_url && !/^https?:\/\//.test(d.site_url)) throw new Error('L\'adresse du site doit commencer par https://');
+      ['email_expediteur', 'asso_email'].forEach((k) => { if (d[k] && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d[k])) throw new Error('Adresse e-mail invalide.'); });
+      const CHAMPS = ['don_url', 'don_texte', 'site_url', 'email_expediteur', 'nom_expediteur', 'asso_nom', 'asso_adresse', 'asso_rna', 'asso_email', 'asso_telephone', 'directeur_publication'];
+      db.reglages = { ...(db.reglages || {}), ...Object.fromEntries(CHAMPS.filter((k) => k in d).map((k) => [k, d[k] || null])) };
       ecrireDb(db);
     },
 
@@ -1123,7 +1169,9 @@ export function create() {
           statut: 'nouvelle', notes_internes: '', user_id: p.id, gn_id: gnQuestion, created_at: maintenant(), updated_at: maintenant(),
         };
         if (!d.message) throw new Error('Écrivez votre question.');
+        d.jeton = id();
         db.demandes = (db.demandes || []).concat(d);
+        prevenirEquipe(db, d, `Nouvelle question d'un joueur : ${d.sujet || d.message.slice(0, 60)}`, `${d.nom} a écrit :\n\n${d.message}`);
         ecrireDb(db);
         return d.id;
       }
@@ -1137,9 +1185,14 @@ export function create() {
       }
       const d = {
         id: id(), motif, nom: nom.trim(), email, sujet: sujet?.trim() || null, message: message.trim(), details,
-        statut: 'nouvelle', notes_internes: '', user_id: moiBrut()?.id || null, created_at: maintenant(), updated_at: maintenant(),
+        statut: 'nouvelle', notes_internes: '', user_id: moiBrut()?.id || null, created_at: maintenant(), updated_at: maintenant(), jeton: id(),
       };
       db.demandes = (db.demandes || []).concat(d);
+      if (!d.user_id) {
+        ajouterCourriel(db, { a: d.email, sujet: `Demande bien reçue : ${d.sujet || 'votre message'}`, motif: 'accuse_demande', lien: lienDemande(db, d, false), bouton: 'Suivre ma demande',
+          corps: `Bonjour ${d.nom},\n\nNous avons bien reçu votre demande. Vous serez prévenu(e) par e-mail de notre réponse, et vous pourrez suivre l'échange et répondre depuis le lien ci-dessous.` });
+      }
+      prevenirEquipe(db, d, `Nouvelle demande : ${d.sujet || d.message.slice(0, 60)}`, `${d.nom} a écrit :\n\n${d.message}`);
       ecrireDb(db);
       return d.id;
     },
@@ -1181,7 +1234,46 @@ export function create() {
       if (!deLaForge) x.statut = 'nouvelle';
       else if (x.statut === 'nouvelle') x.statut = 'en_cours';
       x.updated_at = maintenant();
+      courrielMessage(db, x, deLaForge, texte.trim());
       ecrireDb(db);
+    },
+    // Suivi d'une demande envoyée sans compte, grâce au lien secret reçu par e-mail
+    async demandeParJeton(jeton) {
+      const db = lireDb();
+      const d = (db.demandes || []).find((x) => x.jeton === jeton);
+      if (!d) return null;
+      return {
+        sujet: d.sujet, motif: d.motif, nom: d.nom, message: d.message, statut: d.statut, created_at: d.created_at, compte: !!d.user_id,
+        messages: (db.demande_messages || []).filter((m) => m.demande_id === d.id).sort((a, b) => a.created_at.localeCompare(b.created_at))
+          .map(({ texte, de_la_forge, created_at }) => ({ texte, de_la_forge, created_at })),
+      };
+    },
+    async repondreParJeton(jeton, texte) {
+      const db = lireDb();
+      const d = (db.demandes || []).find((x) => x.jeton === jeton);
+      if (!d) throw new Error('Lien de suivi invalide.');
+      if (!texte?.trim()) throw new Error('Écrivez votre message.');
+      db.demande_messages = (db.demande_messages || []).concat({ id: id(), demande_id: d.id, auteur: null, de_la_forge: false, texte: texte.trim(), created_at: maintenant() });
+      d.statut = 'nouvelle';
+      d.updated_at = maintenant();
+      courrielMessage(db, d, false, texte.trim());
+      ecrireDb(db);
+    },
+    async exporterMesDonnees() {
+      const db = lireDb();
+      const u = moiBrut()?.id;
+      if (!u) throw new Error('Connectez-vous d\'abord.');
+      const de = (t, col) => copie((db[t] || []).filter((x) => x[col] === u));
+      const p = copie(db.profiles.find((x) => x.id === u));
+      return {
+        exporte_le: maintenant(), profil: p, participations: de('participations', 'user_id'), personnages: de('personnages', 'joueur_id'),
+        fiches_pnj: de('fiches_pnj', 'user_id'), bg: de('bg_fichiers', 'joueur_id'), taches_faites: de('taches_faites', 'joueur_id'),
+        demandes: de('demandes', 'user_id').map(({ notes_internes, ...d }) => ({ ...d, messages: (db.demande_messages || []).filter((m) => m.demande_id === d.id) })),
+      };
+    },
+    async listCourriels() {
+      exigerSuperAdmin();
+      return copie(lireDb().courriels || []).sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 50);
     },
     async supprimerDemande(demandeId) {
       exigerTraiterDemande(demandeId);
@@ -1204,6 +1296,19 @@ export function create() {
       if (!p) throw new Error('Profil introuvable.');
       if (pid !== moi()?.id && niveau() < 2) throw new Error('Réservé aux ORGA+.');
       const champs = { ...d };
+      if (pid !== moi()?.id) { delete champs.consentement_sante_le; delete champs.accord_parental_le; }
+      const accord = 'consentement_sante_le' in champs ? champs.consentement_sante_le : p.consentement_sante_le;
+      if (!accord && p.consentement_sante_le) { champs.sante = null; champs.regime = null; }
+      const sante = 'sante' in champs ? champs.sante : p.sante;
+      const regime = 'regime' in champs ? champs.regime : p.regime;
+      if (!accord && ((sante || '').trim() || (regime && regime !== 'Aucun')) && (sante !== p.sante || regime !== p.regime)) {
+        throw new Error('Cochez la case d\'accord pour enregistrer des informations de santé ou un régime alimentaire.');
+      }
+      const naissance = 'date_naissance' in champs ? champs.date_naissance : p.date_naissance;
+      const parental = 'accord_parental_le' in champs ? champs.accord_parental_le : p.accord_parental_le;
+      if (pid === moi()?.id && naissance && ageA(naissance, new Date().toISOString().slice(0, 10)) < 15 && !parental) {
+        throw new Error('Moins de 15 ans : l\'accord d\'un parent ou tuteur légal est obligatoire.');
+      }
       ['role', 'super_admin', 'inscription_valide_le', 'inscription_valide_par', 'liste_attente', 'remarques_gn', 'inscrit_le', 'email'].forEach((k) => delete champs[k]);
       const modifiePerso = PERSONNEL.some((k) => k in champs && champs[k] !== p[k]);
       Object.assign(p, champs);

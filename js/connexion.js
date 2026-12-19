@@ -1,7 +1,7 @@
 // Page de connexion / inscription.
-import { getApi } from './api.js?v=37';
-import { esc, action, toast, bandeauDemo } from './ui.js?v=37';
-import { erreurMotDePasse, brancherIndicateurMdp } from './motdepasse.js?v=37';
+import { getApi } from './api.js?v=38';
+import { esc, action, toast, bandeauDemo } from './ui.js?v=38';
+import { erreurMotDePasse, brancherIndicateurMdp } from './motdepasse.js?v=38';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -21,12 +21,14 @@ function montrer(nom) {
 onglets.forEach((o) => { o.onclick = () => montrer(o.dataset.onglet); });
 
 const params = new URLSearchParams(location.search);
+// page où revenir après la connexion (seulement dans l'espace, jamais vers un autre site)
+const retour = /^[?#]/.test(params.get('retour') || '') ? `espace.html${params.get('retour')}` : 'espace.html';
 if (params.has('nouveau')) {
   formC.hidden = true;
   document.querySelector('.onglets').hidden = true;
   formN.hidden = false;
 } else if (await api.getSession()) {
-  location.replace('espace.html');
+  location.replace(retour);
 } else if (params.has('inscription')) {
   // venu du bouton « S'inscrire à ce GN » : on propose de créer un compte
   montrer('inscription');
@@ -40,12 +42,16 @@ formC.onsubmit = (e) => {
   e.preventDefault();
   action(formC.querySelector('[type=submit]'), async () => {
     await api.signIn(formC.email.value, formC.password.value);
-    location.href = 'espace.html';
+    location.href = retour;
   });
 };
 
 formI.onsubmit = (e) => {
   e.preventDefault();
+  if (!formI.cgu.checked) {
+    toast('Pour créer un compte, acceptez les conditions d\'utilisation et la politique de confidentialité.', 'erreur');
+    return;
+  }
   const faible = erreurMotDePasse(formI.password.value);
   if (faible || formI.password.value !== formI.password2.value) {
     toast(faible || 'Les deux mots de passe ne sont pas identiques.', 'erreur');

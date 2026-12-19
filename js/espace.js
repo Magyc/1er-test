@@ -1,5 +1,5 @@
 // Espace connecté : joueurs et ORGA.
-import { getApi } from './api.js?v=37';
+import { getApi } from './api.js?v=38';
 import {
   esc, fmtDateCourte, datesEvenement, compteARebours, joursAvant, texteEnParagraphes, toast, action,
   lireFormulaire, bandeauDemo, champsProfilHtml, profilComplet, nomComplet,
@@ -7,9 +7,9 @@ import {
   AMBIANCES, MODULES, modulesActifs, appliquerApparence, marqueHtml, estOrgaRole, demanderInscription, textePlaces, tarifsHtml,
   champsPersoHtml, donneesPerso, champsFiche, TYPES_CHAMP, champsFichePnj, champsHtml, lireChamps, recrutePnj, CHAMPS_DEFAUT, CHAMPS_PNJ_DEFAUT,
   demanderMotDePasse, SEXES,
-} from './ui.js?v=37';
-import { brancherIndicateurMdp, erreurMotDePasse } from './motdepasse.js?v=37';
-import { creerZip } from './zip.js?v=37';
+} from './ui.js?v=38';
+import { brancherIndicateurMdp, erreurMotDePasse } from './motdepasse.js?v=38';
+import { creerZip } from './zip.js?v=38';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -21,7 +21,8 @@ if (!session) await new Promise(() => {}); // redirection vers la connexion en c
 async function chargerSession() {
   try {
     const s = await api.getSession();
-    if (!s) location.replace('connexion.html');
+    // après la connexion, on revient à la page demandée (lien reçu par e-mail par exemple)
+    if (!s) location.replace(`connexion.html${location.search || location.hash ? `?retour=${encodeURIComponent(location.search + location.hash)}` : ''}`);
     return s;
   } catch (e) {
     toast(e.message, 'erreur');
@@ -357,6 +358,15 @@ async function vueProfil() {
     <form id="form-profil" class="formulaire grille carte">
       <div class="champ pleine"><label>Email du compte</label><input value="${esc(p.email)}" disabled></div>
       ${champsProfilHtml(p)}
+      <div class="champ pleine accord">
+        <label class="case"><input type="checkbox" id="accord-sante"${p.consentement_sante_le ? ' checked' : ''}>
+        J'accepte que mes infos de santé et mon régime alimentaire soient conservés et transmis aux ORGA+ des GN où je m'inscris, uniquement pour ma sécurité et les repas.</label>
+        <small class="aide">Sans cet accord, ces deux champs restent vides. Si vous décochez, ils sont effacés. <a href="confidentialite.html" target="_blank">En savoir plus</a></small>
+      </div>
+      <div class="champ pleine accord" id="bloc-parental"${age(p.date_naissance) != null && age(p.date_naissance) < 15 ? '' : ' hidden'}>
+        <label class="case"><input type="checkbox" id="accord-parental"${p.accord_parental_le ? ' checked' : ''}>
+        J'ai moins de 15 ans : un parent ou tuteur légal a lu la <a href="confidentialite.html" target="_blank">politique de confidentialité</a> et accepte que je m'inscrive. <span class="requis">*</span></label>
+      </div>
       <div class="actions pleine"><button class="bouton" type="submit">Enregistrer</button></div>
     </form>
     <section class="carte">
@@ -372,8 +382,9 @@ async function vueProfil() {
       <ul class="liste-conservation">
         <li><strong>Santé, régime alimentaire et contact d'urgence</strong> : ils ne servent qu'à votre sécurité pendant les jeux. Ils sont effacés automatiquement <strong>3 mois après la fin de votre dernier GN</strong>, si vous n'êtes inscrit(e) à aucun autre GN en cours ou à venir. Vous pourrez les remplir à nouveau à votre prochaine inscription.</li>
         <li><strong>Votre compte</strong> : s'il reste <strong>2 ans sans connexion</strong>, il est supprimé avec toutes ses données. Un mois avant, vous recevez un e-mail de rappel, puis un dernier rappel 7 jours avant. Il suffit de vous connecter une fois pour le garder. Un compte inscrit à un GN en cours ou à venir n'est jamais supprimé.</li>
-        <li>Vous pouvez à tout moment modifier vos infos ci-dessus ou supprimer votre compte vous-même.</li>
+        <li>Vous pouvez à tout moment modifier vos infos ci-dessus, récupérer toutes vos données ou supprimer votre compte vous-même. Détails dans la <a href="confidentialite.html" target="_blank">politique de confidentialité</a>.</li>
       </ul>
+      <p><button type="button" class="bouton bouton-secondaire" id="export-donnees">Télécharger mes données</button></p>
     </section>
     <section class="carte zone-danger">
       <h2>Supprimer mon compte</h2>
@@ -402,11 +413,45 @@ async function vueProfil() {
       location.href = 'index.html';
     }, 'Compte supprimé.');
   };
+  document.getElementById('export-donnees').onclick = (e) => action(e.target, async () => {
+    const donnees = await api.exporterMesDonnees();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(donnees, null, 2)], { type: 'application/json' }));
+    a.download = `mes-donnees-forgerole-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }, 'Vos données sont téléchargées.');
   const form = document.getElementById('form-profil');
+  const accordSante = document.getElementById('accord-sante');
+  const blocParental = document.getElementById('bloc-parental');
+  // sans accord, pas d'infos de santé ni de régime
+  const majAccord = () => {
+    ['sante', 'regime'].forEach((k) => { if (form.elements[k]) form.elements[k].disabled = !accordSante.checked; });
+  };
+  accordSante.onchange = () => {
+    if (!accordSante.checked && p.consentement_sante_le && !confirm('Retirer votre accord ? Vos infos de santé et votre régime alimentaire seront effacés.')) {
+      accordSante.checked = true;
+      return;
+    }
+    majAccord();
+  };
+  majAccord();
+  if (form.elements.date_naissance) {
+    form.elements.date_naissance.addEventListener('change', () => {
+      const a = age(form.elements.date_naissance.value);
+      blocParental.hidden = !(a != null && a < 15);
+    });
+  }
   form.onsubmit = (e) => {
     e.preventDefault();
+    const d = lireFormulaire(form);
+    const maintenant = new Date().toISOString();
+    d.consentement_sante_le = accordSante.checked ? (p.consentement_sante_le || maintenant) : null;
+    if (!accordSante.checked) { d.sante = null; d.regime = null; }
+    d.accord_parental_le = blocParental.hidden ? (p.accord_parental_le || null)
+      : document.getElementById('accord-parental').checked ? (p.accord_parental_le || maintenant) : null;
     action(form.querySelector('[type=submit]'), async () => {
-      await api.saveProfile(p.id, lireFormulaire(form));
+      await api.saveProfile(p.id, d);
       await vueProfil();
     }, 'Profil enregistré.');
   };
@@ -2133,7 +2178,8 @@ const versAdresse = (t) => (t || '').toLowerCase().normalize('NFD').replace(/[\u
   .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50);
 
 async function vueGns(ouvert) {
-  const [tous, parts, comptes, reglages] = await Promise.all([api.listGns(), api.listParticipationsToutes(), api.listComptes(null), api.getReglages()]);
+  const [tous, parts, comptes, reglages, courriels] = await Promise.all([api.listGns(), api.listParticipationsToutes(), api.listComptes(null), api.getReglages(), api.listCourriels().catch(() => [])]);
+  const champReglage = (k, libelle, attrs = '', aide = '') => `<div class="champ"><label for="r-${k}">${esc(libelle)}</label><input id="r-${k}" name="${k}" value="${esc(reglages[k] || '')}" ${attrs}>${aide ? `<small class="aide">${aide}</small>` : ''}</div>`;
   const nom = (uid) => nomComplet(comptes.find((c) => c.id === uid) || {});
   const de = (g) => parts.filter((x) => x.gn_id === g.id);
   const options = (sel) => Object.entries(STATUTS_GN).map(([k, l]) => `<option value="${k}"${sel === k ? ' selected' : ''}>${esc(l)}</option>`).join('');
@@ -2198,20 +2244,40 @@ async function vueGns(ouvert) {
       <form id="form-reglages" class="formulaire grille">
         <div class="champ"><label for="r-don">Lien de dons</label><input id="r-don" name="don_url" type="url" value="${esc(reglages.don_url || '')}" placeholder="https://www.helloasso.com/…"><small class="aide">Vide : pas de bouton « Soutenir ForgeRôle ». Affiché sur l'accueil et en pied de page du contact.</small></div>
         <div class="champ"><label for="r-don-texte">Texte d'appel aux dons</label><input id="r-don-texte" name="don_texte" value="${esc(reglages.don_texte || '')}" placeholder="ForgeRôle est gratuit et sans publicité…"></div>
+        <h3 class="pleine">E-mails automatiques</h3>
+        ${champReglage('site_url', 'Adresse du site', 'type="url" placeholder="https://forgerole.fr"', 'Sert aux liens « Répondre sur ForgeRôle » des e-mails.')}
+        ${champReglage('email_expediteur', 'Adresse d\'envoi', 'type="email" placeholder="ne-pas-repondre@forgerole.fr"', 'Doit être validée dans Brevo. Vide : aucun e-mail ne part.')}
+        ${champReglage('nom_expediteur', 'Nom affiché', 'placeholder="ForgeRôle"')}
+        <h3 class="pleine">Association éditrice <small class="aide">(mentions légales, confidentialité, CGU)</small></h3>
+        ${champReglage('asso_nom', 'Nom de l\'association', 'placeholder="Association ForgeRôle"')}
+        ${champReglage('asso_rna', 'N° RNA ou SIREN', 'placeholder="W123456789"')}
+        ${champReglage('asso_adresse', 'Adresse du siège', '', '')}
+        ${champReglage('asso_email', 'E-mail de contact (et données personnelles)', 'type="email"')}
+        ${champReglage('asso_telephone', 'Téléphone de l\'association', 'type="tel"', 'Obligatoire dans les mentions légales.')}
+        ${champReglage('directeur_publication', 'Directeur ou directrice de la publication', 'placeholder="Nom du ou de la président(e)"')}
         <div class="actions pleine"><button class="bouton" type="submit">Enregistrer</button></div>
       </form>
+      <details class="journal-courriels">
+        <summary><strong>Derniers e-mails automatiques</strong> <span class="aide">(${courriels.length})</span></summary>
+        ${api.mode === 'demo' ? '<p class="aide">En démo, aucun e-mail ne part : ils restent ici, pour voir ce qui serait envoyé.</p>' : ''}
+        <div class="tableau-conteneur"><table class="tableau">
+          <thead><tr><th>Date</th><th>À</th><th>Sujet</th><th>État</th></tr></thead>
+          <tbody>${courriels.map((c) => `<tr><td>${esc(dateHeure(c.created_at))}</td><td>${esc(c.destinataire)}</td><td>${esc(c.sujet)}</td>
+            <td>${c.envoye_le ? '<span class="badge badge-valide">Envoyé</span>' : c.erreur ? `<span class="badge badge-vide" title="${esc(c.erreur)}">Échec (${c.essais} essai(s))</span>` : '<span class="badge badge-attente">En attente</span>'}</td></tr>`).join('') || '<tr><td colspan="4" class="vide">Aucun e-mail pour l\'instant.</td></tr>'}</tbody>
+        </table></div>
+      </details>
       <h3>Entretien RGPD</h3>
       <ul class="aide">
         <li>Santé, régime et contact d'urgence : effacés 3 mois après le dernier GN de la personne, sauf si elle est inscrite à un GN en cours ou à venir, ou les a mis à jour il y a moins de 3 mois.</li>
         <li>Comptes sans connexion depuis 2 ans : e-mail de rappel un mois avant, dernier rappel 7 jours avant, puis suppression. Jamais pour un super admin ni pour un compte inscrit à un GN en cours ou à venir ; une connexion annule tout.</li>
       </ul>
-      <p class="aide">En mode réel, cet entretien tourne seul chaque nuit${api.mode === 'demo' ? '' : ' ; les rappels partent par e-mail dès que l\'envoi est branché'}. Le suivi des comptes relancés est dans <a href="#comptes">Comptes</a>.</p>
+      <p class="aide">En mode réel, cet entretien tourne seul chaque nuit et envoie aussi les rappels de tâches (3 jours avant l'échéance). Le suivi des comptes relancés est dans <a href="#comptes">Comptes</a>.</p>
       <button type="button" class="bouton bouton-secondaire" id="rgpd">Lancer l'entretien maintenant</button>
     </section>`;
 
   document.getElementById('rgpd').onclick = (e) => action(e.target, async () => {
     const r = await api.entretienQuotidien();
-    const bilan = [r.profils_nettoyes && `${r.profils_nettoyes} profil(s) nettoyé(s)`, r.relances && `${r.relances} rappel(s) d'inactivité`, r.suppressions && `${r.suppressions} compte(s) inactif(s) supprimé(s)`].filter(Boolean);
+    const bilan = [r.rappels_taches && `${r.rappels_taches} rappel(s) de tâche`, r.profils_nettoyes && `${r.profils_nettoyes} profil(s) nettoyé(s)`, r.relances && `${r.relances} rappel(s) d'inactivité`, r.suppressions && `${r.suppressions} compte(s) inactif(s) supprimé(s)`].filter(Boolean);
     toast(bilan.length ? `${bilan.join(', ')}.` : 'Rien à faire pour l\'instant.');
   });
   const fr = document.getElementById('form-reglages');
@@ -2816,6 +2882,13 @@ if (brutInscrire) {
 
 let gns = await api.listGns();
 const miens = gns.filter((g) => g.mon_role);
+// lien vers un GN précis (espace.html?gn=<adresse>#…), par exemple depuis un e-mail
+const gnDuLien = new URLSearchParams(location.search).get('gn');
+if (gnDuLien) {
+  const g = miens.find((x) => x.slug === gnDuLien);
+  if (g) api.choisirGn(g.id);
+  history.replaceState(null, '', location.pathname + location.hash);
+}
 let gnCourant = miens.find((g) => g.id === api.gnId());
 if (!gnCourant && miens.length === 1 && !gns.some((g) => !g.mon_role && g.id === api.gnId())) {
   gnCourant = miens[0];

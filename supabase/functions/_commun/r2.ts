@@ -9,6 +9,10 @@ export const BUCKET_PUBLIC = 'forge-public';
 const compte = Deno.env.get('R2_ACCOUNT_ID');
 const cle = Deno.env.get('R2_ACCESS_KEY_ID');
 const secret = Deno.env.get('R2_SECRET_ACCESS_KEY');
+// buckets créés avec la juridiction « Union européenne » (conseillé) : adresse en .eu.
+const hote = Deno.env.get('R2_JURIDICTION') === 'aucune'
+  ? `${compte}.r2.cloudflarestorage.com`
+  : `${compte}.eu.r2.cloudflarestorage.com`;
 
 export const r2Actif = !!(compte && cle && secret);
 const aws = r2Actif ? new AwsClient({ accessKeyId: cle!, secretAccessKey: secret!, service: 's3', region: 'auto' }) : null;
@@ -17,7 +21,7 @@ const aws = r2Actif ? new AwsClient({ accessKeyId: cle!, secretAccessKey: secret
 export function objet(espace: string, chemin: string): string {
   const bucket = espace === 'documents' ? BUCKET_PUBLIC : BUCKET_PRIVE;
   const cleObjet = espace === 'documents' ? chemin : `${espace}/${chemin}`;
-  return `https://${compte}.r2.cloudflarestorage.com/${bucket}/${cleObjet.split('/').map(encodeURIComponent).join('/')}`;
+  return `https://${hote}/${bucket}/${cleObjet.split('/').map(encodeURIComponent).join('/')}`;
 }
 
 // Adresse signée, valable `duree` secondes, pour lire (GET) ou déposer (PUT) un fichier

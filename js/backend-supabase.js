@@ -1,5 +1,5 @@
 // Accès aux données via Supabase (mode réel).
-import { erreurMotDePasse } from './motdepasse.js?v=37';
+import { erreurMotDePasse } from './motdepasse.js?v=38';
 
 const MESSAGES = {
   'Invalid login credentials': 'Email ou mot de passe incorrect.',
@@ -35,7 +35,7 @@ const CHAMPS_PUBLICS = ['prenom', 'nom'];
 const CLE_GN = 'forge-gn';
 const CHAMPS_PERSO = ['date_naissance', 'telephone', 'discord', 'urgence_nom', 'urgence_telephone', 'regime', 'sante', 'remarques', 'consentement_sante_le', 'accord_parental_le'];
 // Réglages de ForgeRôle modifiables par le super admin
-const CHAMPS_REGLAGES = ['don_url', 'don_texte', 'site_url', 'email_expediteur', 'nom_expediteur', 'asso_nom', 'asso_adresse', 'asso_rna', 'asso_email', 'directeur_publication'];
+const CHAMPS_REGLAGES = ['don_url', 'don_texte', 'site_url', 'email_expediteur', 'nom_expediteur', 'asso_nom', 'asso_adresse', 'asso_rna', 'asso_email', 'asso_telephone', 'directeur_publication'];
 
 function choisir(d, cles) {
   const r = {};
@@ -448,6 +448,17 @@ export async function create(url, key, { r2 = '' } = {}) {
     },
     async repondreParJeton(jeton, texte) {
       check(await sb.rpc('repondre_par_jeton', { j: jeton, texte }));
+    },
+    // Droit d'accès et de portabilité : toutes mes données, dans un fichier
+    async exporterMesDonnees() {
+      const u = await uid();
+      const de = async (table, col) => check(await sb.from(table).select('*').eq(col, u));
+      const [profil, coordonnees, participations, personnages, fiches_pnj, bg, taches_faites, demandes] = await Promise.all([
+        de('profiles', 'id'), de('coordonnees', 'id'), de('participations', 'user_id'), de('personnages', 'joueur_id'),
+        de('fiches_pnj', 'user_id'), de('bg_fichiers', 'joueur_id'), de('taches_faites', 'joueur_id'),
+        sb.from('demandes').select('id, motif, sujet, message, statut, gn_id, created_at, demande_messages(texte, de_la_forge, created_at)').eq('user_id', u).then(check),
+      ]);
+      return { exporte_le: new Date().toISOString(), profil: profil[0], coordonnees: coordonnees[0], participations, personnages, fiches_pnj, bg, taches_faites, demandes };
     },
     // Derniers e-mails automatiques (super admin)
     async listCourriels() {

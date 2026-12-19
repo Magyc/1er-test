@@ -1,6 +1,6 @@
 // Formulaire de contact de ForgeRôle : les demandes arrivent dans la page « Demandes » du super admin.
-import { getApi } from './api.js?v=37';
-import { esc, bandeauDemo, toast, action, lienDonHtml } from './ui.js?v=37';
+import { getApi } from './api.js?v=38';
+import { esc, bandeauDemo, toast, action, lienDonHtml, texteEnParagraphes } from './ui.js?v=38';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -88,7 +88,52 @@ form.onsubmit = (e) => {
     ok.hidden = false;
     ok.innerHTML = `<h2>Merci, c'est envoyé !</h2>
       <p>Nous avons bien reçu votre demande et nous vous répondrons à <strong>${esc(form.email.value.trim())}</strong>.</p>
+      <p>${session ? 'Vous pouvez suivre l\'échange et répondre dans <a href="espace.html#mes-demandes">Mes demandes</a>.' : 'Un e-mail de confirmation vous donne un lien pour suivre l\'échange et répondre directement sur le site.'}</p>
       <p><a class="bouton bouton-secondaire" href="index.html">Retour à ForgeRôle</a></p>`;
     ok.scrollIntoView({ behavior: 'smooth', block: 'center' });
   });
 };
+
+// ---------------------------------------------------------------------
+//  Suivi d'une demande (contact.html?suivi=<lien secret reçu par e-mail>)
+// ---------------------------------------------------------------------
+const STATUTS = { nouvelle: 'Envoyée', en_cours: 'Réponse reçue', traitee: 'Traitée', archivee: 'Close' };
+async function afficherSuivi(jeton) {
+  form.hidden = true;
+  document.querySelector('.page-contact > .aide').hidden = true;
+  const titre = document.querySelector('.page-contact h1');
+  const zoneSuivi = document.createElement('section');
+  zoneSuivi.className = 'carte suivi-demande';
+  document.getElementById('contact-ok').before(zoneSuivi);
+  let d;
+  try { d = await api.demandeParJeton(jeton); } catch { d = null; }
+  if (!d) {
+    titre.textContent = 'Lien de suivi introuvable';
+    zoneSuivi.innerHTML = '<p>Ce lien ne correspond à aucune demande. Vérifiez qu\'il est complet, ou <a href="contact.html">écrivez-nous à nouveau</a>.</p>';
+    return;
+  }
+  const quand = (t) => new Date(t).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' });
+  titre.textContent = d.sujet || 'Votre demande';
+  zoneSuivi.innerHTML = `
+    <p class="aide">Demande envoyée le ${esc(quand(d.created_at))} · <span class="badge badge-dm-${esc(d.statut)}">${esc(STATUTS[d.statut] || d.statut)}</span></p>
+    <ol class="fil">
+      <li class="fil-msg demandeur"><small>Vous · ${esc(quand(d.created_at))}</small>${texteEnParagraphes(d.message)}</li>
+      ${d.messages.map((m) => `<li class="fil-msg ${m.de_la_forge ? 'forge' : 'demandeur'}"><small>${m.de_la_forge ? 'ForgeRôle' : 'Vous'} · ${esc(quand(m.created_at))}</small>${texteEnParagraphes(m.texte)}</li>`).join('')}
+    </ol>
+    <form id="form-suivi" class="formulaire">
+      <div class="champ"><label for="suivi-texte">Répondre</label><textarea id="suivi-texte" name="texte" rows="4" maxlength="5000" required></textarea></div>
+      <div class="actions"><button class="bouton" type="submit">Envoyer</button></div>
+    </form>
+    <p class="aide">Gardez l'e-mail qui contient ce lien : il permet de revenir ici. Ne le transmettez à personne.</p>`;
+  const fs = document.getElementById('form-suivi');
+  fs.onsubmit = (e) => {
+    e.preventDefault();
+    action(e.submitter, async () => { await api.repondreParJeton(jeton, fs.texte.value); await afficherSuivi(jeton); zoneSuivi.remove(); }, 'Message envoyé.');
+  };
+}
+const jetonSuivi = new URLSearchParams(location.search).get('suivi');
+if (jetonSuivi) {
+  document.title = 'Suivi de ma demande · ForgeRôle';
+  await afficherSuivi(jetonSuivi);
+}
+

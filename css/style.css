@@ -564,3 +564,13 @@ th.triable[data-sens="desc"]::after { content: ' ▼'; opacity: 1; color: var(--
 #dm-nouvelle summary { cursor: pointer; }
 #dm-nouvelle[open] summary { margin-bottom: .6rem; }
 .liste-conservation { padding-left: 1.2rem; margin: 0; display: grid; gap: .5rem; }
+
+/* Pages légales et accords */
+.page-legale { max-width: 52rem; }
+.page-legale h2 { margin-top: 2rem; }
+.page-legale li { margin-bottom: .4rem; }
+.page-legale [data-r] { font-weight: 600; }
+.accord { line-height: 1.45; }
+.accord .case { align-items: flex-start; }
+.journal-courriels { margin-top: 1rem; }
+.suivi-demande .fil { margin-top: 1rem; }

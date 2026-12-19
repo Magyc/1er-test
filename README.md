@@ -93,27 +93,37 @@ python3 -m http.server 8000
 
 puis ouvrez http://localhost:8000 (ouvrir directement le fichier `index.html` ne marche pas, il faut ce petit serveur).
 
-## Passer en mode réel avec Supabase (gratuit)
+## Mise en ligne réelle (gratuite)
 
-[Supabase](https://supabase.com) gère les comptes, la base de données et les fichiers. Le plan gratuit suffit largement pour un GN.
+Tout tourne sur des offres gratuites ; seul le nom de domaine est payant.
 
-1. Créez un compte sur supabase.com puis un **nouveau projet** (région Europe, notez le mot de passe).
-2. Dans **SQL Editor**, collez tout le contenu de [`supabase/schema.sql`](supabase/schema.sql) et cliquez sur **Run**. Cela crée les tables, les règles de sécurité et les espaces de fichiers.
-3. Dans **Project Settings > API**, copiez la **Project URL** et la clé **anon public**, et collez-les dans [`js/config.js`](js/config.js).
-4. Dans **Authentication > URL Configuration**, mettez l'adresse de votre site dans **Site URL** (par exemple `https://magyc.github.io/1er-test/`) et ajoutez-la aussi dans **Redirect URLs**.
-5. Inscrivez-vous sur le site, puis dans **SQL Editor** lancez (avec votre email) :
+| Service | Rôle |
+|---|---|
+| **Supabase** (région Paris) | Comptes, base de données, fonctions serveur `forge-envoi` (e-mails, purge des fichiers) et `forge-fichiers` (adresses signées vers R2) |
+| **Cloudflare Pages** | Pages du site, avec les en-têtes de sécurité de [`_headers`](_headers) |
+| **Cloudflare R2** (juridiction UE) | Fichiers : `forge-fichiers` (privé), `forge-public` (logos, bannières, documents publics), `forge-sauvegardes` |
+| **Brevo** | E-mails automatiques (300 par jour gratuits) |
+| **GitHub Actions** | Met à jour la base et les fonctions à chaque push ([`supabase.yml`](.github/workflows/supabase.yml)) ; sauvegarde chiffrée chaque nuit et réveil de Supabase ([`sauvegarde.yml`](.github/workflows/sauvegarde.yml)) |
+
+En bref :
+
+1. Projet Supabase (région Paris). Dans **Database > Extensions**, activer **pg_cron** et **pg_net**.
+2. Dans [`js/config.js`](js/config.js) : la **Project URL** et la clé **anon public** (publiques par nature). `R2_PUBLIC_URL` : l'adresse publique du bucket `forge-public` (vide = fichiers dans Supabase Storage).
+3. Secrets GitHub (**Settings > Secrets and variables > Actions**) :
+   `SUPABASE_DB_URL` (chaîne « Session pooler »), `SUPABASE_ACCESS_TOKEN`, `BREVO_API_KEY`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `SAUVEGARDE_MOT_DE_PASSE`, et `R2_JURIDICTION` = `aucune` seulement si les buckets ne sont pas en juridiction UE.
+   Le workflow « Base et fonctions Supabase » applique alors `supabase/schema.sql` (idempotent, en une transaction) et déploie les fonctions.
+4. Supabase **Authentication** : Site URL et Redirect URLs = l'adresse du site ; SMTP personnalisé Brevo (`smtp-relay.brevo.com`, port 587) pour les e-mails de confirmation et de mot de passe ; mots de passe de 10 caractères minimum avec minuscules, majuscules et chiffres.
+5. R2 : règle CORS sur `forge-fichiers` autorisant `GET` et `PUT` depuis l'adresse du site.
+6. Créer son compte sur le site, puis dans le **SQL Editor** :
    ```sql
    update public.profiles set super_admin = true
    where id = (select id from auth.users where email = 'votre@email.fr');
    ```
-   Vous êtes super admin. Le GN Chronophages est déjà créé ; vous nommez ses ORGA et ORGA+ directement depuis le site (menu Administration).
-6. Dans **Authentication > Providers > Email** (ou **Auth > Policies**), réglez la politique des mots de passe comme le site : **longueur minimale 10**, **lettres minuscules, majuscules et chiffres** obligatoires, et activez **Prevent use of leaked passwords** si votre offre le permet. Le site vérifie déjà ces règles, la base les impose aussi.
+7. Dans **Gestion des GN > Réglages de ForgeRôle** : adresse du site, adresse d'envoi des e-mails, infos de l'association (elles remplissent les mentions légales, la politique de confidentialité et les CGU).
 
-La clé « anon public » peut être publiée sans danger : la sécurité est assurée par les règles de la base (un joueur ne voit que ses propres données, ne peut ni se nommer ORGA ni valider son perso, et ne voit jamais la fiche secrète ni l'espace ORGA ; un ORGA classique ne voit pas les infos personnelles).
+**E-mails automatiques** : la base les ajoute à la table `courriels` (réponse à une demande ou une question avec un bouton « Répondre sur ForgeRôle », accusé de réception avec lien de suivi pour une demande sans compte, inscription validée, fiche validée, BG disponible, rappel 3 jours avant l'échéance d'une tâche, rappels avant suppression d'un compte inactif) ; `pg_net` appelle aussitôt `forge-envoi`, et `pg_cron` relance toutes les 15 minutes. Personne ne répond par e-mail : tout se passe sur le site.
 
-## Mettre le site en ligne avec GitHub Pages
-
-Dans le dépôt GitHub : **Settings > Pages > Source : Deploy from a branch**, branche `main`, dossier `/ (root)`. Le site sera à l'adresse `https://magyc.github.io/1er-test/` au bout d'une minute.
+**Sécurité** : la clé « anon public » peut être publiée ; les règles de la base (RLS) décident de tout. La même fonction SQL `droit_fichier` protège les fichiers, que ce soit dans Supabase Storage ou sur R2.
 
 ## Organisation des fichiers
 
@@ -130,6 +140,10 @@ Dans le dépôt GitHub : **Settings > Pages > Source : Deploy from a branch**, b
 | `js/backend-supabase.js` | Connexion à Supabase |
 | `js/config.js` | Vos clés Supabase |
 | `js/vendor/mammoth.browser.min.js` | Lecteur de documents Word (bibliothèque libre Mammoth) |
+| `js/vendor/supabase.mjs` | Bibliothèque Supabase, servie par le site (aucun appel à un CDN) |
+| `mentions-legales.html`, `confidentialite.html`, `cgu.html`, `js/legal.js` | Pages légales, complétées par les réglages du super admin |
+| `supabase/functions/` | Fonctions serveur (e-mails Brevo, fichiers R2) |
+| `_headers` | En-têtes de sécurité pour Cloudflare Pages |
 | `css/style.css` | Couleurs et mise en page (variables en haut du fichier) |
 | `supabase/schema.sql` | Base de données et règles de sécurité |
 
