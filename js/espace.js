@@ -1,5 +1,5 @@
 // Espace connecté : joueurs et ORGA.
-import { getApi } from './api.js?v=35';
+import { getApi } from './api.js?v=36';
 import {
   esc, fmtDateCourte, datesEvenement, compteARebours, joursAvant, texteEnParagraphes, toast, action,
   lireFormulaire, bandeauDemo, champsProfilHtml, profilComplet, nomComplet,
@@ -7,9 +7,9 @@ import {
   AMBIANCES, MODULES, modulesActifs, appliquerApparence, marqueHtml, estOrgaRole, demanderInscription, textePlaces, tarifsHtml,
   champsPersoHtml, donneesPerso, champsFiche, TYPES_CHAMP, champsFichePnj, champsHtml, lireChamps, recrutePnj, CHAMPS_DEFAUT, CHAMPS_PNJ_DEFAUT,
   demanderMotDePasse, SEXES,
-} from './ui.js?v=35';
-import { brancherIndicateurMdp, erreurMotDePasse } from './motdepasse.js?v=35';
-import { creerZip } from './zip.js?v=35';
+} from './ui.js?v=36';
+import { brancherIndicateurMdp, erreurMotDePasse } from './motdepasse.js?v=36';
+import { creerZip } from './zip.js?v=36';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -2620,7 +2620,7 @@ async function vueAdmin(recherche) {
     </div>
     <div class="tableau-conteneur">
       <table class="tableau">
-        <thead><tr><th>Nom</th><th>Email</th><th>GN et rôles</th><th>Super admin</th><th>Inscrit le</th><th>Dernière connexion</th><th>Actions</th></tr></thead>
+        <thead><tr><th data-tri="nom">Nom</th><th data-tri="email">Email</th><th data-tri="gns">GN et rôles</th><th data-tri="super">Super admin</th><th data-tri="inscrit">Inscrit le</th><th data-tri="connexion">Dernière connexion</th><th>Actions</th></tr></thead>
         <tbody id="lignes"></tbody>
       </table>
     </div>
@@ -2639,6 +2639,15 @@ async function vueAdmin(recherche) {
   const tbody = document.getElementById('lignes');
   const champRecherche = document.getElementById('recherche');
   const filtre = document.getElementById('filtre-role');
+  const etatTri = { cle: 'nom', sens: 'asc' };
+  const trier = brancherTri(vue.querySelector('.tableau'), {
+    nom: (c) => `${c.nom || ''} ${c.prenom || ''}`.trim().toLowerCase(),
+    email: (c) => c.email,
+    gns: (c) => gnsDe(c).map((x) => nomGn(x.gn_id)).sort().join(', '),
+    super: (c) => (c.super_admin ? 0 : 1),
+    inscrit: (c) => c.created_at,
+    connexion: (c) => c.last_sign_in_at,
+  }, etatTri, () => dessiner());
 
   const dessiner = () => {
     const f = champRecherche.value.trim().toLowerCase();
@@ -2651,7 +2660,7 @@ async function vueAdmin(recherche) {
       if (r === 'orga') return p.some((x) => estOrgaRole(x.role));
       return p.some((x) => x.gn_id === r.slice(3));
     };
-    const liste = comptes.filter((c) => garde(c) && (!f || [nomComplet(c), c.email].join(' ').toLowerCase().includes(f)));
+    const liste = trier(comptes.filter((c) => garde(c) && (!f || [nomComplet(c), c.email].join(' ').toLowerCase().includes(f))));
     tbody.innerHTML = liste.length ? liste.map((c) => {
       const cEstMoi = c.id === moi().id;
       const p = gnsDe(c);
