@@ -126,6 +126,17 @@ En bref :
 
 **Sécurité** : la clé « anon public » peut être publiée ; les règles de la base (RLS) décident de tout. La même fonction SQL `droit_fichier` protège les fichiers, que ce soit dans Supabase Storage ou sur R2.
 
+## Version de test, puis production
+
+Deux versions du site tournent en même temps, chacune avec sa propre base Supabase :
+
+| Version | Adresse | Branche | Base Supabase |
+| --- | --- | --- | --- |
+| Production | https://forgerole.fr | `main` | projet « forgerole » (secret `SUPABASE_DB_URL`) |
+| Test | https://test.forgerole.fr | `test` | projet « forgerole-test » (secret `SUPABASE_DB_URL_TEST`) |
+
+Chaque nouveauté est d'abord poussée sur `test`. On l'essaie sur test.forgerole.fr (bandeau violet « Version de test »), puis on la pousse sur `main` une fois validée. `js/config.js` choisit la base d'après l'adresse du site ; le workflow `supabase.yml` met à jour la base qui correspond à la branche. Les fichiers de test sont rangés sous `test/` dans les mêmes buckets R2.
+
 ## Organisation des fichiers
 
 | Fichier | Rôle |
