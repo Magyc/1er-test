@@ -18,6 +18,20 @@
 --  Une même personne peut être MJ+ sur un GN et joueur sur un autre.
 -- =====================================================================
 
+-- ---------- Accès de l'API ----------
+-- Les projets Supabase récents ne donnent plus d'accès automatique aux tables créées en SQL :
+-- on les donne ici, et la sécurité ligne par ligne (RLS) décide ensuite qui voit quoi.
+-- Les tables et fonctions réservées au serveur retirent ces accès plus bas (revoke).
+grant usage on schema public to anon, authenticated, service_role;
+alter default privileges in schema public grant select, insert, update, delete on tables to anon, authenticated;
+alter default privileges in schema public grant all on tables to service_role;
+alter default privileges in schema public grant usage, select on sequences to anon, authenticated, service_role;
+alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;
+grant select, insert, update, delete on all tables in schema public to anon, authenticated;
+grant all on all tables in schema public to service_role;
+grant usage, select on all sequences in schema public to anon, authenticated, service_role;
+grant execute on all functions in schema public to anon, authenticated, service_role;
+
 -- ---------- GN ----------
 create table if not exists public.gns (
   id uuid primary key default gen_random_uuid(),
