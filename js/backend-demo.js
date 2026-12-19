@@ -1,7 +1,7 @@
 // MODE DÉMO : fausses données enregistrées dans le navigateur (localStorage).
 // Sert à essayer le site sans rien configurer. Rien n'est envoyé sur Internet.
 
-import { erreurMotDePasse } from './motdepasse.js?v=46';
+import { erreurMotDePasse } from './motdepasse.js?v=47';
 
 const CLE_DB = 'forge-demo-db-v13';
 const CLE_GN = 'forge-gn';
@@ -398,7 +398,7 @@ function donneesDeBase() {
       date_debut: dansNJours(120),
       date_fin: dansNJours(122),
       lieu: 'Lieu à confirmer',
-      presentation: 'Le temps est en train d\'être dévoré. Des créatures appelées Chronophages rongent la chronologie comme des mites rongent un tissu : elles peuvent frapper une personne aujourd\'hui et, à travers elle, effacer un ancêtre dans le passé ou un descendant dans le futur.\n\nRéfugiés dans une zone de non-temps, vous partirez en instance à différentes époques pour traquer les anomalies temporelles et réparer le temps. Mais modifier la chronologie a un prix : chacun possède un nombre caché d\'années de vie…\n\nCe texte est un exemple : les ORGA peuvent le modifier depuis l\'espace ORGA, onglet « Événement & site ».',
+      presentation: 'Le temps est en train d\'être dévoré. Des créatures appelées Chronophages rongent la chronologie comme des mites rongent un tissu : elles peuvent frapper une personne aujourd\'hui et, à travers elle, effacer un ancêtre dans le passé ou un descendant dans le futur.\n\nRéfugiés dans une zone de non-temps, vous partirez en instance à différentes époques pour traquer les anomalies temporelles et réparer le temps. Mais modifier la chronologie a un prix : chacun possède un nombre caché d\'années de vie…\n\nCe texte est un exemple : les ORGA peuvent le modifier depuis l\'espace ORGA, page « Infos du GN ».',
       points_competences: 10,
       infos_pratiques: 'Arrivée la veille du jeu à partir de 16 h.\nRepas fournis pendant tout le jeu.\nPrévoir un costume, un sac de couchage et une lampe.',
     },

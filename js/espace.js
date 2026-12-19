@@ -1,5 +1,5 @@
 // Espace connecté : joueurs et ORGA.
-import { getApi } from './api.js?v=46';
+import { getApi } from './api.js?v=47';
 import {
   esc, fmtDateCourte, datesEvenement, compteARebours, joursAvant, texteEnParagraphes, toast, action,
   lireFormulaire, bandeauDemo, champsProfilHtml, profilComplet, nomComplet,
@@ -7,9 +7,9 @@ import {
   AMBIANCES, MODULES, modulesActifs, appliquerApparence, marqueHtml, estOrgaRole, demanderInscription, textePlaces, tarifsHtml,
   champsPersoHtml, donneesPerso, champsFiche, TYPES_CHAMP, champsFichePnj, champsHtml, lireChamps, recrutePnj, CHAMPS_DEFAUT, CHAMPS_PNJ_DEFAUT,
   demanderMotDePasse, SEXES,
-} from './ui.js?v=46';
-import { brancherIndicateurMdp, erreurMotDePasse } from './motdepasse.js?v=46';
-import { creerZip } from './zip.js?v=46';
+} from './ui.js?v=47';
+import { brancherIndicateurMdp, erreurMotDePasse } from './motdepasse.js?v=47';
+import { creerZip } from './zip.js?v=47';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -33,7 +33,6 @@ async function chargerSession() {
 const niveau = () => niveauRole(session.profile.role);
 const estMj = () => niveau() >= 1; // tous les organisateurs : ORGA, ORGA+, admin
 const estMjPlus = () => niveau() >= 2;
-const estAdmin = () => niveau() >= 3;
 // Responsabilités qu'un ORGA+ peut confier à un ORGA (les ORGA+ les ont toutes)
 const DROITS_ORGA = [
   ['tous_joueurs', 'Voir tous les joueurs et PNJ', 'pas seulement ceux dont il est référent'],
@@ -65,24 +64,31 @@ const MENU_PNJ = [
   ['envois', 'Envoyer un document'],
   ['questions', 'Questions aux orgas'],
 ];
-// [vue, libellé, niveau minimum : 1 = ORGA, 2 = ORGA+, 3 = admin]
+// [vue, libellé, niveau minimum : 1 = ORGA, 2 = ORGA+, 3 = admin], rangées par blocs titrés
 const MENU_MJ = [
-  ['accueil', 'Tableau de bord', 1],
-  ['joueurs', 'Joueurs', 1],
-  ['pnjs', 'PNJ', 1],
-  ['annonces', 'Annonces', 1],
-  ['questions-orga', 'Questions des joueurs', 2],
-  ['competences', 'Compétences', 1],
-  ['fiche', 'Fiche perso', 2],
-  ['config-pnj', 'Fiche PNJ', 2],
-  ['fichiers-mj', 'Espace ORGA', 1],
-  ['documents', 'Documents publics', 1],
-  ['taches', 'Tâches des joueurs', 2],
-  ['attente', 'Liste d\'attente', 2],
-  ['journal', 'Journal', 2],
-  ['cloture', 'Fin du GN', 2],
-  ['equipe', 'Équipe orga', 2],
-  ['evenement', 'Événement & site', 2],
+  ['Participants', [
+    ['accueil', 'Tableau de bord', 1],
+    ['joueurs', 'Joueurs', 1],
+    ['pnjs', 'PNJ', 1],
+    ['attente', 'Liste d\'attente', 2],
+    ['questions-orga', 'Questions des joueurs', 2],
+  ]],
+  ['Communication', [
+    ['annonces', 'Annonces', 1],
+    ['taches', 'Tâches des joueurs', 2],
+    ['documents', 'Documents publics', 1],
+  ]],
+  ['Contenu du jeu', [
+    ['competences', 'Compétences', 1],
+    ['fiches', 'Modèles de fiches', 2],
+    ['fichiers-mj', 'Espace ORGA', 1],
+  ]],
+  ['Réglages du GN', [
+    ['evenement', 'Infos du GN', 2],
+    ['equipe', 'Équipe orga', 2],
+    ['journal', 'Journal', 2],
+    ['cloture', 'Fin du GN', 2],
+  ]],
 ];
 
 const VUES = {
@@ -102,8 +108,7 @@ const VUES = {
   taches: vueTaches,
   equipe: vueEquipe,
   attente: vueListeAttente,
-  fiche: () => vueConfigFiche('perso'),
-  'config-pnj': () => vueConfigFiche('pnj'),
+  fiches: (type) => vueConfigFiche(type === 'pnj' && mod('pnj') ? 'pnj' : 'perso'),
   pnjs: vuePnjs,
   'ma-fiche-pnj': vueMaFichePnj,
   journal: vueJournal,
@@ -111,24 +116,29 @@ const VUES = {
   questions: (id) => vueMesDemandes(id, { gn: gnCourant.id }),
   'questions-orga': (id) => vueDemandes(id, { gn: gnCourant.id }),
 };
-// Vues qui dépendent d'un module du GN (désactivable dans « Événement & site »)
-const MODULE_VUE = { competences: 'competences', taches: 'taches', equipe: 'equipe', documents: 'documents', bg: 'bg', pnjs: 'pnj', 'config-pnj': 'pnj', 'ma-fiche-pnj': 'pnj' };
+// Vues qui dépendent d'un module du GN (désactivable dans « Infos du GN », onglet Apparence et modules)
+const MODULE_VUE = { competences: 'competences', taches: 'taches', documents: 'documents', bg: 'bg', pnjs: 'pnj', 'ma-fiche-pnj': 'pnj' };
 const mod = (m) => modulesActifs(gnCourant)[m];
 // Vues ORGA+ qu'un ORGA peut ouvrir si on lui a confié la responsabilité correspondante
 const DROIT_VUE = { attente: 'inscriptions', 'questions-orga': 'questions' };
 const accesVue = (cle, n = NIVEAU_VUE[cle] || 0) => niveau() >= n || (estMj() && DROIT_VUE[cle] && aDroit(DROIT_VUE[cle]));
-const NIVEAU_VUE = { 'questions-orga': 2, cloture: 2, journal: 2, pnjs: 1, 'config-pnj': 2, fiche: 2, attente: 2, taches: 2, equipe: 2, competences: 1, joueurs: 1, joueur: 1, annonces: 1, 'fichiers-mj': 1, documents: 1, evenement: 2 };
-// Pages de la plateforme, hors de tout GN : [vue, libellé, réservé au super admin]
+const NIVEAU_VUE = { fiches: 2, 'questions-orga': 2, cloture: 2, journal: 2, pnjs: 1, attente: 2, taches: 2, equipe: 2, competences: 1, joueurs: 1, joueur: 1, annonces: 1, 'fichiers-mj': 1, documents: 1, evenement: 2 };
+// Pages de la plateforme, hors de tout GN : [vue, libellé, réservé au super admin], par blocs titrés
 const MENU_FORGE = [
-  ['jeux', 'Mes jeux', false],
-  ['profil', 'Mon profil', false],
-  ['mes-demandes', 'Mes demandes', false],
-  ['tableau', 'Tableau de bord', true],
-  ['gns', 'Gestion des GN', true],
-  ['site', 'Réglages du site', true],
-  ['demandes', 'Demandes', true],
-  ['comptes', 'Comptes', true],
+  ['Mon compte', [
+    ['jeux', 'Mes jeux', false],
+    ['profil', 'Mon profil', false],
+    ['mes-demandes', 'Mes demandes', false],
+  ]],
+  ['Administration', [
+    ['tableau', 'Tableau de bord', true],
+    ['gns', 'GN', true],
+    ['comptes', 'Comptes', true],
+    ['demandes', 'Demandes reçues', true],
+    ['site', 'Réglages du site', true],
+  ]],
 ];
+const PAGES_FORGE = MENU_FORGE.flatMap(([, liens]) => liens);
 const VUES_FORGE = { jeux: () => ecranChoixGn(gns), profil: vueProfil, 'mes-demandes': (id) => vueMesDemandes(id), tableau: vueTableau, gns: vueGns, site: vueSite, demandes: (id) => vueDemandes(id), comptes: vueAdmin };
 let nbDemandesNouvelles = 0; // affiché à côté de « Demandes » dans le menu du super admin
 let nbQuestionsNouvelles = 0; // à côté de « Questions des joueurs » dans le menu d'un GN
@@ -143,22 +153,31 @@ function dessinerMenu(courante) {
     const compteur = nb ? ` <span class="compteur" title="Nouvelles demandes">${nb}</span>` : '';
     return `<a href="#${id}"${actif ? ' class="actif" aria-current="page"' : ''}>${esc(libelle)}${compteur}</a>`;
   };
+  // un bloc titré n'apparaît que s'il lui reste au moins un lien
+  const blocs = (groupes, garder) => {
+    const visibles = groupes.map(([titre, liens]) => [titre, liens.filter(garder)]).filter(([, liens]) => liens.length);
+    if (visibles.length < 2) return visibles.flatMap(([, liens]) => liens).map(lien).join('');
+    return visibles.map(([titre, liens]) => `<p class="menu-titre">${esc(titre)}</p>${liens.map(lien).join('')}`).join('');
+  };
   let html = '';
   // Deux espaces séparés : la plateforme (hors GN) ou le GN ouvert, jamais les deux
   if (gnCourant) {
+    const avecModule = ([id]) => !MODULE_VUE[id] || mod(MODULE_VUE[id]);
+    if (estMj()) html = blocs(MENU_MJ, (l) => accesVue(l[0], l[2]) && avecModule(l));
     // un PNJ n'a pas de fiche de personnage à remplir
-    const items = (estMj() ? MENU_MJ.filter(([id, , n]) => accesVue(id, n)) : moi().role === 'pnj' ? MENU_PNJ : MENU_JOUEUR)
-      .filter(([id]) => !MODULE_VUE[id] || mod(MODULE_VUE[id]));
-    html = items.map(lien).join('');
+    else html = (moi().role === 'pnj' ? MENU_PNJ : MENU_JOUEUR).filter(avecModule).map(lien).join('');
   } else {
-    html = MENU_FORGE.filter(([, , sa]) => !sa || estSuperAdmin()).map(lien).join('');
+    // le super admin traite les demandes reçues : il ne s'en écrit pas à lui-même
+    html = blocs(MENU_FORGE, ([id, , sa]) => (estSuperAdmin() ? id !== 'mes-demandes' : !sa));
   }
   document.getElementById('menu').innerHTML = html;
   document.querySelector('.espace-corps').classList.toggle('sans-menu', !html);
 }
 
 async function router() {
-  const [nom, param] = (location.hash.slice(1) || (gnCourant ? 'accueil' : 'jeux')).split('/');
+  let [nom, param] = (location.hash.slice(1) || (gnCourant ? 'accueil' : 'jeux')).split('/');
+  // anciennes adresses des modèles de fiches
+  if (nom === 'fiche' || nom === 'config-pnj') [nom, param] = ['fiches', nom === 'fiche' ? 'perso' : 'pnj'];
   // pages de la plateforme : on quitte le GN ouvert
   if (VUES_FORGE[nom] && gnCourant) {
     quitterEspaceGn();
@@ -166,7 +185,7 @@ async function router() {
   }
   if (VUES_FORGE[nom] || !gnCourant) {
     let cle = VUES_FORGE[nom] ? nom : 'jeux';
-    if (MENU_FORGE.find(([id]) => id === cle)[2] && !estSuperAdmin()) cle = 'jeux';
+    if (PAGES_FORGE.find(([id]) => id === cle)[2] && !estSuperAdmin()) cle = 'jeux';
     if (estSuperAdmin()) {
       nbDemandesNouvelles = await api.listDemandes().then((l) => l.filter((d) => d.statut === 'nouvelle').length).catch(() => 0);
     }
@@ -772,13 +791,6 @@ async function vueTableauDeBord() {
         <h2>Âges</h2>
         ${ageMoyen != null ? `<p>Âge moyen le jour J : <strong>${ageMoyen} ans</strong> (sur ${ages.length} joueurs renseignés)</p>` : '<p class="vide">Pas encore de dates de naissance.</p>'}
       </section>` : ''}
-      <section class="carte">
-        <h2>Raccourcis</h2>
-        <p><a href="#joueurs">Voir la liste des joueurs</a></p>
-        <p><a href="#annonces">${aDroit('annonces') ? 'Publier une annonce' : 'Lire les annonces'}</a></p>
-        <p><a href="#fichiers-mj">Ouvrir l'espace ORGA</a></p>
-        ${estAdmin() ? '<p><a href="#admin">Gérer les comptes</a></p>' : ''}
-      </section>
     </div>
     ${perso ? '' : '<p class="aide">Les statistiques sur les infos personnelles (profils, âges, régimes) sont réservées aux ORGA+.</p>'}`;
 }
@@ -895,8 +907,8 @@ async function vueJoueurs(filtreInitial) {
         <tbody id="lignes"></tbody>
       </table>
     </div>
-    <h2>Organisateurs (${mjs.length})</h2>
-    <ul class="liste-simple">${mjs.map((m) => `<li>${esc(nomComplet(m))} ${badgeRole(m.role)}</li>`).join('')}</ul>`;
+    ${accesVue('equipe') ? '' : `<h2>Organisateurs (${mjs.length})</h2>
+    <ul class="liste-simple">${mjs.map((m) => `<li>${esc(nomComplet(m))} ${badgeRole(m.role)}</li>`).join('')}</ul>`}`;
 
   const tbody = document.getElementById('lignes');
   const filtre = document.getElementById('filtre');
@@ -1110,7 +1122,7 @@ async function vueFicheJoueur(id) {
       </form>
     </section>` : ''}
 
-    ${estAdmin() ? `<p><a href="#admin/${encodeURIComponent(p.email || nomComplet(p))}">Gérer ce compte dans l'administration (rôle, suppression…)</a></p>` : ''}`;
+    ${estSuperAdmin() ? `<p><a href="#comptes/${encodeURIComponent(p.email || nomComplet(p))}">Gérer ce compte dans l'administration (rôle, suppression…)</a></p>` : ''}`;
 
   const recharger = () => vueFicheJoueur(id);
   const formPnj = document.getElementById('form-fiche-pnj');
@@ -1318,42 +1330,70 @@ async function vueDocuments() {
   });
 }
 
+// Onglets dans une page : [data-onglet] montre les blocs dont data-panneau contient son nom.
+// L'onglet choisi est retenu (par page) si la page se redessine.
+const ongletsRetenus = {};
+function ongletsHtml(page, onglets) {
+  const actif = onglets.some(([k]) => k === ongletsRetenus[page]) ? ongletsRetenus[page] : onglets[0][0];
+  return `<div class="onglets onglets-page" role="tablist" data-page="${esc(page)}">${onglets.map(([k, libelle]) => `<button type="button" role="tab" data-onglet="${esc(k)}"${k === actif ? ' class="actif" aria-selected="true"' : ' aria-selected="false"'}>${esc(libelle)}</button>`).join('')}</div>`;
+}
+function brancherOnglets(racine = vue) {
+  const barre = racine.querySelector('.onglets-page');
+  if (!barre) return;
+  const montrer = (nom) => {
+    ongletsRetenus[barre.dataset.page] = nom;
+    barre.querySelectorAll('[data-onglet]').forEach((b) => { const ok = b.dataset.onglet === nom; b.classList.toggle('actif', ok); b.setAttribute('aria-selected', ok); });
+    racine.querySelectorAll('[data-panneau]').forEach((el) => { el.hidden = !el.dataset.panneau.split(' ').includes(nom); });
+  };
+  barre.querySelectorAll('[data-onglet]').forEach((b) => { b.onclick = () => montrer(b.dataset.onglet); });
+  // un champ obligatoire vide dans un onglet caché : on ouvre son onglet
+  racine.addEventListener('invalid', (e) => {
+    const p = e.target.closest('.panneau');
+    if (p && p.hidden) montrer(p.dataset.panneau.split(' ')[0]);
+  }, true);
+  montrer(barre.querySelector('.actif').dataset.onglet);
+}
+
 async function vueEvenement() {
   const [ev, code] = await Promise.all([api.getEvent(), api.getCodeInvitation().catch(() => '')]);
   vue.innerHTML = `
-    <h1>Événement & site</h1>
-    <p class="aide">Ces informations s'affichent sur la page d'accueil publique et dans l'espace des joueurs.</p>
-    <form id="form-ev" class="formulaire grille carte">
+    <h1>Infos du GN</h1>
+    <p class="aide">Ces informations s'affichent sur la page publique du GN et dans l'espace des joueurs.</p>
+    ${ongletsHtml('evenement', [['presentation', 'Présentation et dates'], ['inscriptions', 'Inscriptions et tarifs'], ['apparence', 'Apparence et modules']])}
+    <form id="form-ev" class="formulaire grille carte" data-panneau="presentation inscriptions">
+      <div class="panneau" data-panneau="presentation">
       <div class="champ"><label for="e-nom">Nom du GN</label><input id="e-nom" name="nom" value="${esc(ev.nom)}" required></div>
       <div class="champ"><label for="e-st">Sous-titre</label><input id="e-st" name="sous_titre" value="${esc(ev.sous_titre)}"></div>
       <div class="champ"><label for="e-deb">Date de début</label><input id="e-deb" name="date_debut" type="date" value="${esc(ev.date_debut)}"></div>
       <div class="champ"><label for="e-fin">Date de fin</label><input id="e-fin" name="date_fin" type="date" value="${esc(ev.date_fin)}"></div>
       <div class="champ"><label for="e-lieu">Lieu</label><input id="e-lieu" name="lieu" value="${esc(ev.lieu)}"></div>
-      <div class="champ"><label for="e-places">Nombre de places joueurs</label><input id="e-places" name="places_max" type="number" min="1" value="${esc(ev.places_max ?? '')}" placeholder="Illimité"><small>Au-delà, les inscriptions passent en liste d'attente.</small></div>
-      <div class="champ"><label for="e-pnj">Nombre de places PNJ</label><input id="e-pnj" name="places_pnj" type="number" min="1" value="${esc(ev.places_pnj ?? '')}" placeholder="Pas de PNJ"><small>Vide : pas d'inscription comme PNJ.</small></div>
-      <div class="champ"><label for="e-age">Âge minimum</label><input id="e-age" name="age_min" type="number" min="0" max="99" value="${esc(ev.age_min ?? '')}" placeholder="Pas de limite"><small>Âge à avoir le premier jour du jeu pour s'inscrire.</small></div>
-      <div class="champ"><label for="e-prix-j">Prix joueur</label><input id="e-prix-j" name="prix_joueur" value="${esc(ev.prix_joueur)}" placeholder="Ex. : 60 € (repas compris)"></div>
-      <div class="champ"><label for="e-prix-p">Prix PNJ</label><input id="e-prix-p" name="prix_pnj" value="${esc(ev.prix_pnj)}" placeholder="Ex. : 25 €"></div>
-      <div class="champ"><label for="e-billet">Lien de la billetterie</label><input id="e-billet" name="billetterie_url" type="url" value="${esc(ev.billetterie_url)}" placeholder="https://…"><small>HelloAsso, Weezevent… Affiché sur la page du GN.</small></div>
       ${estSuperAdmin() ? `
       <div class="champ"><label for="e-suite">Suite de</label>
         <select id="e-suite" name="suite_de"><option value="">— aucun (nouveau jeu)</option>${gns.filter((g) => g.id !== ev.id).map((g) => `<option value="${esc(g.id)}"${ev.suite_de === g.id ? ' selected' : ''}>${esc(g.nom)}</option>`).join('')}</select>
         <small>Les joueurs pourront reprendre leur perso vivant de ce GN.</small></div>
       <div class="champ"><label for="e-annees">Années écoulées en jeu depuis</label><input id="e-annees" name="annees_ecoulees" type="number" min="0" value="${esc(ev.annees_ecoulees ?? 0)}"><small>L'âge des persos repris avance d'autant.</small></div>
       ` : ''}
+      <div class="champ pleine"><label for="e-pres">Présentation du jeu (page d'accueil)</label><textarea id="e-pres" name="presentation" rows="8">${esc(ev.presentation)}</textarea><small>Laissez une ligne vide entre deux paragraphes.</small></div>
+      <div class="champ pleine"><label for="e-infos">Infos pratiques</label><textarea id="e-infos" name="infos_pratiques" rows="6">${esc(ev.infos_pratiques)}</textarea></div>
+      </div>
+      <div class="panneau" data-panneau="inscriptions">
+      <div class="champ"><label for="e-places">Nombre de places joueurs</label><input id="e-places" name="places_max" type="number" min="1" value="${esc(ev.places_max ?? '')}" placeholder="Illimité"><small>Au-delà, les inscriptions passent en liste d'attente.</small></div>
+      <div class="champ"><label for="e-pnj">Nombre de places PNJ</label><input id="e-pnj" name="places_pnj" type="number" min="1" value="${esc(ev.places_pnj ?? '')}" placeholder="Pas de PNJ"><small>Vide : pas d'inscription comme PNJ.</small></div>
+      <div class="champ"><label for="e-age">Âge minimum</label><input id="e-age" name="age_min" type="number" min="0" max="99" value="${esc(ev.age_min ?? '')}" placeholder="Pas de limite"><small>Âge à avoir le premier jour du jeu pour s'inscrire.</small></div>
+      <div class="champ"><label for="e-prix-j">Prix joueur</label><input id="e-prix-j" name="prix_joueur" value="${esc(ev.prix_joueur)}" placeholder="Ex. : 60 € (repas compris)"></div>
+      <div class="champ"><label for="e-prix-p">Prix PNJ</label><input id="e-prix-p" name="prix_pnj" value="${esc(ev.prix_pnj)}" placeholder="Ex. : 25 €"></div>
+      <div class="champ"><label for="e-billet">Lien de la billetterie</label><input id="e-billet" name="billetterie_url" type="url" value="${esc(ev.billetterie_url)}" placeholder="https://…"><small>HelloAsso, Weezevent… Affiché sur la page du GN.</small></div>
       <div class="champ"><label for="e-mode">Mode d'inscription</label>
         <select id="e-mode" name="inscription_mode">
           <option value="directe"${ev.inscription_mode !== 'invitation' ? ' selected' : ''}>Directe : tout le monde s'inscrit, un ORGA+ valide</option>
           <option value="invitation"${ev.inscription_mode === 'invitation' ? ' selected' : ''}>Sur invitation : il faut un code</option>
         </select></div>
       <div class="champ" id="zone-code"${ev.inscription_mode === 'invitation' ? '' : ' hidden'}><label for="e-code">Code d'invitation</label><input id="e-code" name="code" value="${esc(code)}" minlength="4" autocomplete="off"${ev.inscription_mode === 'invitation' ? ' required' : ''}><small>À donner aux personnes invitées. Visible des seuls ORGA+.</small></div>
-      <div class="champ pleine"><label for="e-pres">Présentation du jeu (page d'accueil)</label><textarea id="e-pres" name="presentation" rows="8">${esc(ev.presentation)}</textarea><small>Laissez une ligne vide entre deux paragraphes.</small></div>
-      <div class="champ pleine"><label for="e-infos">Infos pratiques</label><textarea id="e-infos" name="infos_pratiques" rows="6">${esc(ev.infos_pratiques)}</textarea></div>
+      </div>
       <div class="actions pleine"><a class="bouton bouton-secondaire" href="gn.html?g=${encodeURIComponent(gnCourant.slug)}" target="_blank">Voir la page du GN</a><button class="bouton" type="submit">Enregistrer</button></div>
     </form>
 
-    <h2>Apparence et modules</h2>
-    <form id="form-apparence" class="formulaire grille carte">
+    <form id="form-apparence" class="formulaire grille carte" data-panneau="apparence">
       <div class="champ"><label for="a-accent">Couleur principale</label>
         <div class="en-ligne"><input id="a-accent" name="accent" type="color" value="${esc(ev.accent || '#d9a441')}">
         <button type="button" class="lien" id="a-accent-defaut">Couleur par défaut</button></div>
@@ -1380,6 +1420,7 @@ async function vueEvenement() {
       <p>Le GN disparaît de ForgeRôle pour tout le monde (joueurs, PNJ et ORGA). <strong>Rien n'est effacé</strong> : seul le super admin peut le réactiver ou le supprimer définitivement.</p>
       <button type="button" class="bouton bouton-danger" id="desactiver-gn">Désactiver ce GN</button>
     </section>`;
+  brancherOnglets();
   document.getElementById('desactiver-gn').onclick = (e) => {
     if (!confirm(`Désactiver « ${ev.nom} » ? Il ne sera plus visible de personne, vous compris. Seul le super admin pourra le réactiver.`)) return;
     action(e.target, async () => {
@@ -1441,7 +1482,7 @@ async function vueEvenement() {
       await api.saveEvent(d);
       if (codeSaisi !== code) await api.saveCodeInvitation(codeSaisi);
       gnCourant = { ...gnCourant, ...d };
-    }, 'Événement enregistré.');
+    }, 'Infos du GN enregistrées.');
   };
 }
 
@@ -1710,7 +1751,8 @@ async function vueConfigFiche(type = 'perso') {
   };
   const dessiner = () => {
     vue.innerHTML = `
-      <h1>${pnj ? 'Fiche PNJ' : 'Fiche perso'} de ${esc(gnCourant.nom)}</h1>
+      <h1>Modèles de fiches</h1>
+      ${mod('pnj') ? `<div class="onglets onglets-liens"><a href="#fiches/perso"${pnj ? '' : ' class="actif" aria-current="page"'}>Fiche perso</a><a href="#fiches/pnj"${pnj ? ' class="actif" aria-current="page"' : ''}>Fiche PNJ</a></div>` : ''}
       <p class="aide">${pnj
     ? 'Choisissez ce que les PNJ remplissent en s\'inscrivant (disponibilités, envies de rôles, matériel…). Les ORGA peuvent compléter leur fiche.'
     : 'Choisissez les champs que les joueurs remplissent. Le nom et l\'âge du personnage sont toujours demandés ; l\'archétype et les compétences se règlent dans « Compétences ».'}
@@ -1775,8 +1817,8 @@ async function vuePnjs() {
   const occupes = pnjs.filter((j) => !j.liste_attente).length;
   vue.innerHTML = `
     <h1>PNJ <span class="compteur">${pnjs.length}</span></h1>
-    <p class="aide">${ev.places_pnj ? `${occupes} place(s) PNJ occupée(s) sur ${ev.places_pnj}.` : 'Ce GN n\'ouvre pas encore de places PNJ : réglez-les dans « Événement & site ».'}
-      ${plus ? 'Les champs de la fiche PNJ se règlent dans <a href="#config-pnj">« Fiche PNJ »</a>.' : ''}</p>
+    <p class="aide">${ev.places_pnj ? `${occupes} place(s) PNJ occupée(s) sur ${ev.places_pnj}.` : 'Ce GN n\'ouvre pas encore de places PNJ : réglez-les dans « Infos du GN », onglet Inscriptions et tarifs.'}
+      ${plus ? 'Les champs de la fiche PNJ se règlent dans <a href="#fiches/pnj">« Modèles de fiches »</a>.' : ''}</p>
     <div class="barre-outils"><input type="search" id="recherche-pnj" placeholder="Rechercher un nom…" aria-label="Rechercher"></div>
     <div class="tableau-conteneur">
       <table class="tableau">
@@ -2034,7 +2076,8 @@ async function vueEquipe() {
   const inscrits = profils.filter((p) => p.role === 'joueur' || p.role === 'pnj').sort((a, b) => nomComplet(a).localeCompare(nomComplet(b)));
   vue.innerHTML = `
     <h1>Équipe orga</h1>
-    <section class="carte">
+    ${mod('equipe') ? ongletsHtml('equipe', [['orga', 'ORGA et responsabilités'], ['publique', 'Page publique']]) : ''}
+    <section class="carte" data-panneau="orga">
       <h2>Les ORGA de ce GN</h2>
       <p class="aide">Choisissez vos ORGA parmi les personnes déjà inscrites à ce GN (joueurs ou PNJ). Seul le super admin nomme les ORGA+.</p>
       <p class="aide">Par défaut, un ORGA suit les joueurs dont il est référent, valide leurs fiches et BG et dépose des documents. Cochez ce que vous voulez lui confier en plus ; les ORGA+ ont toujours tout.</p>
@@ -2053,6 +2096,7 @@ async function vueEquipe() {
         <button class="bouton" type="submit"${inscrits.length ? '' : ' disabled'}>Nommer ORGA</button>
       </form>
     </section>
+    <div data-panneau="publique"${mod('equipe') ? '' : ' hidden'}>
     <h2>Page publique « L'équipe »</h2>
     <p class="aide">Ces fiches s'affichent sur la page publique <a href="gn.html?g=${encodeURIComponent(gnCourant.slug)}#equipe" target="_blank">du GN, rubrique « L'équipe orga »</a>.</p>
     <div class="equipe">${equipe.map((m) => `<article class="membre">${carteMembreHtml(m)}
@@ -2071,7 +2115,9 @@ async function vueEquipe() {
         <div class="champ"><label for="m-ordre">Ordre d'affichage</label><input id="m-ordre" name="ordre" type="number" value="${equipe.length + 1}"></div>
         <div class="actions pleine"><button type="button" class="bouton bouton-secondaire" id="annuler-membre" hidden>Annuler</button><button class="bouton" type="submit">Enregistrer</button></div>
       </form>
-    </section>`;
+    </section>
+    </div>`;
+  brancherOnglets();
   vue.querySelectorAll('[data-droits]').forEach((f) => {
     f.onsubmit = (e) => {
       e.preventDefault();
@@ -2244,6 +2290,9 @@ async function vueTableau() {
       ${tuile('Demandes à traiter', s.demandes.nouvelles + s.demandes.en_cours, `${nb(s.demandes.nouvelles)} nouvelle(s), ${nb(s.demandes.en_cours)} en cours`, '#demandes')}
       ${tuile('Questions aux orgas', s.demandes.questions_gn, 'ouvertes, tous GN confondus')}
       ${tuile('E-mails envoyés', s.courriels.envoyes_30j, `ces 30 derniers jours ; ${nb(s.courriels.en_attente)} en attente`, '#site')}
+      <a href="#site" class="stat-tuile"><span class="stat-titre">Stockage des fichiers</span>
+        <strong class="stat-valeur">${Math.round(tauxStockage * 100)}\u00a0%</strong>
+        <span class="stat-detail">de la limite gratuite ; détail dans Réglages du site</span></a>
     </div>
     <h2>Prochains GN</h2>
     ${s.prochains.length ? `<div class="tableau-conteneur"><table class="tableau">
@@ -2253,8 +2302,7 @@ async function vueTableau() {
         <td>${esc(g.date_debut ? fmtDateCourte(g.date_debut) : '—')}</td>
         <td>${remplissage(g.joueurs, g.places_max)}</td>
         <td>${g.places_pnj ? remplissage(g.pnj, g.places_pnj) : '—'}</td></tr>`).join('')}</tbody>
-    </table></div>` : '<p class="vide">Aucun GN publié à venir.</p>'}
-    ${blocStockage(st)}`;
+    </table></div>` : '<p class="vide">Aucun GN publié à venir.</p>'}`;
 }
 
 // Réglages du site (super admin) : stockage, dons, e-mails, association, entretien
@@ -2263,7 +2311,7 @@ async function vueSite() {
   const champReglage = (k, libelle, attrs = '', aide = '') => `<div class="champ"><label for="r-${k}">${esc(libelle)}</label><input id="r-${k}" name="${k}" value="${esc(reglages[k] || '')}" ${attrs}>${aide ? `<small class="aide">${aide}</small>` : ''}</div>`;
   vue.innerHTML = `
     <h1>Réglages du site</h1>
-    <p class="aide">Ce qui concerne ForgeRôle dans son ensemble. La création et la gestion des jeux sont dans <a href="#gns">Gestion des GN</a>.</p>
+    <p class="aide">Ce qui concerne ForgeRôle dans son ensemble. La création et la gestion des jeux sont dans <a href="#gns">GN</a>.</p>
     ${blocStockage(stockage)}
 
     <section class="carte">
@@ -2321,7 +2369,7 @@ async function vueGns(ouvert) {
   const options = (sel) => Object.entries(STATUTS_GN).map(([k, l]) => `<option value="${k}"${sel === k ? ' selected' : ''}>${esc(l)}</option>`).join('');
 
   vue.innerHTML = `
-    <h1>Gestion des GN <span class="compteur">${tous.length}</span></h1>
+    <h1>GN <span class="compteur">${tous.length}</span></h1>
     <p class="aide">Un GN <strong>désactivé</strong> par son ORGA+ n'est plus visible que de vous : réactivez-le ou supprimez-le. Un GN en <strong>brouillon</strong> n'est visible que de son équipe. <strong>Publié</strong>, il apparaît sur l'accueil de ForgeRôle et accepte les inscriptions. <strong>Terminé</strong> (clos par son ORGA+), il passe dans les GN passés et devient en lecture seule, sauf pour ses ORGA+.</p>
     <div class="tableau-conteneur">
       <table class="tableau">
@@ -2755,7 +2803,7 @@ async function vueAdmin(recherche) {
 
   vue.innerHTML = `
     <h1>Comptes</h1>
-    <p class="aide">Tous les comptes de ForgeRôle. Les rôles ORGA et ORGA+ se donnent GN par GN, dans <a href="#gns">Gestion des GN</a> (bouton « Équipe orga »).</p>
+    <p class="aide">Tous les comptes de ForgeRôle. Les rôles ORGA et ORGA+ se donnent GN par GN, dans <a href="#gns">GN</a> (bouton « Équipe orga »).</p>
     <div class="tuiles">
       <div class="tuile"><span class="tuile-valeur">${comptes.length}</span><span class="tuile-libelle">comptes</span></div>
       <div class="tuile"><span class="tuile-valeur">${orgas}</span><span class="tuile-libelle">organisateurs (ORGA ou ORGA+ d'au moins un GN)</span></div>
