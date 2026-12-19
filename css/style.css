@@ -593,6 +593,20 @@ th.triable[data-sens="desc"]::after { content: ' ▼'; opacity: 1; color: var(--
 .stockage-barre { height: .55rem; background: var(--fond-champ); border-radius: 99px; overflow: hidden; }
 .stockage-barre span { display: block; height: 100%; min-width: 2px; background: var(--c); }
 .bandeau-test { background: #4a1d6b; color: #f3e8ff; font-weight: 600; }
+.bandeau-test { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: .4rem 1rem; position: relative; z-index: 50; }
+.comptes-test { position: relative; font-weight: 400; }
+.comptes-test summary { cursor: pointer; padding: .15rem .7rem; border: 1px solid #c9a6ea; border-radius: 999px; font-weight: 600; list-style: none; }
+.comptes-test summary::-webkit-details-marker { display: none; }
+.comptes-test summary::after { content: ' ▾'; }
+.comptes-test-liste { position: absolute; right: 0; top: calc(100% + .4rem); width: min(360px, 92vw); max-height: 70vh; overflow: auto;
+  background: var(--fond-carte); color: var(--texte); border: 1px solid var(--bordure); border-radius: 8px;
+  padding: .6rem; text-align: left; box-shadow: 0 8px 24px rgba(0,0,0,.35); display: flex; flex-direction: column; gap: .3rem; }
+.comptes-test-liste .aide { margin: .2rem 0; font-size: .85rem; }
+.compte-test { display: flex; flex-direction: column; align-items: flex-start; gap: .1rem; text-align: left; cursor: pointer;
+  background: transparent; color: inherit; border: 1px solid var(--bordure); border-radius: 6px; padding: .4rem .6rem; font: inherit; }
+.compte-test span { font-size: .8rem; opacity: .75; }
+.compte-test:hover:not(:disabled) { border-color: var(--accent); }
+.compte-test.actuel { border-color: var(--accent); opacity: .7; cursor: default; }
 
 /* ---------- Tableau de bord du super admin ---------- */
 .stats-forge { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: .8rem; margin-bottom: 1.2rem; }

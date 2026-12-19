@@ -1,5 +1,10 @@
 // Accès aux données via Supabase (mode réel).
-import { erreurMotDePasse } from './motdepasse.js?v=47';
+import { erreurMotDePasse } from './motdepasse.js?v=48';
+import { VERSION_TEST } from './config.js?v=48';
+
+// Version de test seulement : changement rapide entre les comptes fictifs
+const MDP_COMPTES_TEST = 'TestForge2026';
+const CLE_COMPTE_PERSO = 'forge-test-compte-perso';
 
 const MESSAGES = {
   'Invalid login credentials': 'Email ou mot de passe incorrect.',
@@ -195,6 +200,39 @@ export async function create(url, key, { r2 = '' } = {}) {
     async signOut() {
       await sb.auth.signOut();
       this.choisirGn(null);
+    },
+
+    // ----- Changement de compte (version de test uniquement) -----
+    // Passe sur un compte fictif (@forgerole-test.invalid). Si l'on était sur son
+    // vrai compte de test, sa session est gardée dans le navigateur pour y revenir
+    // sans retaper le mot de passe.
+    async changerCompteTest(email) {
+      if (!VERSION_TEST || !/@forgerole-test\.invalid$/.test(email)) throw new Error('Réservé aux comptes fictifs du site de test.');
+      const { data: { session } } = await sb.auth.getSession();
+      if (session && !/@forgerole-test\.invalid$/.test(session.user.email)) {
+        localStorage.setItem(CLE_COMPTE_PERSO, JSON.stringify({
+          email: session.user.email, access_token: session.access_token, refresh_token: session.refresh_token,
+        }));
+      }
+      // pas de déconnexion : la session gardée doit rester valable
+      check(await sb.auth.signInWithPassword({ email, password: MDP_COMPTES_TEST }));
+      this.choisirGn(null);
+    },
+    compteTestPerso() {
+      if (!VERSION_TEST) return null;
+      try { return JSON.parse(localStorage.getItem(CLE_COMPTE_PERSO))?.email || null; } catch { return null; }
+    },
+    async revenirCompteTestPerso() {
+      let s = null;
+      try { s = JSON.parse(localStorage.getItem(CLE_COMPTE_PERSO)); } catch { /* rien */ }
+      if (!VERSION_TEST || !s) throw new Error('Aucun compte personnel gardé.');
+      localStorage.removeItem(CLE_COMPTE_PERSO);
+      const { error } = await sb.auth.setSession({ access_token: s.access_token, refresh_token: s.refresh_token });
+      this.choisirGn(null);
+      if (error) {
+        await sb.auth.signOut({ scope: 'local' });
+        throw new Error('Session de votre compte expirée : reconnectez-vous avec votre mot de passe.');
+      }
     },
 
     // ----- GN -----

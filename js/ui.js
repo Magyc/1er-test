@@ -82,12 +82,63 @@ export function texteEnParagraphes(t) {
   return esc(t || '').split(/\n{2,}/).map((p) => `<p>${p.replace(/\n/g, '<br>')}</p>`).join('');
 }
 
+// Les 12 comptes fictifs de supabase/donnees-test.sql (mot de passe commun TestForge2026)
+const COMPTES_TEST = [
+  ['Camille Durand', 'camille.durand', 'ORGA+ de Valmont et des Cendres du Nord, ORGA sur Chronophages'],
+  ['Lucas Martin', 'lucas.martin', 'ORGA de Valmont, référent d\'Inès, Hugo et Léa'],
+  ['Inès Bernard', 'ines.bernard', 'Joueuse Valmont, fiche validée'],
+  ['Hugo Petit', 'hugo.petit', 'Joueur Valmont, fiche soumise'],
+  ['Léa Robert', 'lea.robert', 'Joueuse Valmont, fiche en brouillon'],
+  ['Nathan Richard', 'nathan.richard', 'Joueur Valmont, fiche en brouillon'],
+  ['Chloé Moreau', 'chloe.moreau', 'Joueuse Valmont (en attente de validation) et Chronophages'],
+  ['Théo Simon', 'theo.simon', 'Joueur Valmont (en attente de validation) et Chronophages'],
+  ['Manon Laurent', 'manon.laurent', 'Joueuse Chronophages'],
+  ['Jules Lefebvre', 'jules.lefebvre', 'Joueur Chronophages'],
+  ['Sarah Michel', 'sarah.michel', 'PNJ Valmont'],
+  ['Adam Garcia', 'adam.garcia', 'PNJ Valmont'],
+].map(([nom, id, role]) => ({ nom, role, email: `${id}@forgerole-test.invalid` }));
+
+// Menu « Changer de compte » du bandeau de la version de test
+function selecteurComptesTest(api) {
+  const d = document.createElement('details');
+  d.className = 'comptes-test';
+  d.innerHTML = '<summary>Changer de compte</summary><div class="comptes-test-liste">Chargement…</div>';
+  const liste = d.querySelector('.comptes-test-liste');
+  const aller = (bouton, faire) => action(bouton, async () => {
+    await faire();
+    location.href = 'espace.html#profil';
+  });
+  d.addEventListener('toggle', async () => {
+    if (!d.open) return;
+    const actuel = (await api.getSession().catch(() => null))?.user.email || '';
+    const perso = api.compteTestPerso();
+    const enPerso = actuel && !actuel.endsWith('@forgerole-test.invalid');
+    liste.innerHTML = `
+      <p class="aide">Connecté : <strong>${esc(actuel || 'personne')}</strong></p>
+      ${perso && !enPerso ? `<button type="button" class="bouton" data-perso>Revenir à mon compte (${esc(perso)})</button>` : ''}
+      ${COMPTES_TEST.map((c, i) => `
+        <button type="button" class="compte-test${c.email === actuel ? ' actuel' : ''}" data-i="${i}" ${c.email === actuel ? 'disabled' : ''}>
+          <strong>${esc(c.nom)}</strong><span>${esc(c.role)}</span>
+        </button>`).join('')}
+      <p class="aide">${enPerso ? 'Votre compte est gardé : un bouton permettra d\'y revenir sans mot de passe.'
+        : 'Mot de passe commun des comptes fictifs : TestForge2026.'}</p>`;
+    liste.querySelector('[data-perso]')?.addEventListener('click', (e) => aller(e.currentTarget, () => api.revenirCompteTestPerso()));
+    liste.querySelectorAll('[data-i]').forEach((b) => {
+      b.onclick = () => aller(b, () => api.changerCompteTest(COMPTES_TEST[b.dataset.i].email));
+    });
+  });
+  // fermer en cliquant ailleurs
+  document.addEventListener('click', (e) => { if (d.open && !d.contains(e.target)) d.open = false; });
+  return d;
+}
+
 export function bandeauDemo(api) {
   // version de test (test.forgerole.fr) : bandeau permanent, tout en haut, pour ne jamais la confondre avec la vraie
   if (/^(test|forgerole-test)\./.test(location.hostname)) {
     const t = document.createElement('div');
     t.className = 'bandeau-demo bandeau-test';
-    t.textContent = 'Version de test de ForgeRôle : données fictives, tout peut être effacé. Le vrai site est forgerole.fr.';
+    t.innerHTML = '<span>Version de test de ForgeRôle : données fictives, tout peut être effacé. Le vrai site est forgerole.fr.</span>';
+    if (api.changerCompteTest) t.append(selecteurComptesTest(api));
     queueMicrotask(() => document.body.prepend(t));
   }
   if (api.mode !== 'demo') return;
