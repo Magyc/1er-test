@@ -54,7 +54,7 @@ jobs:
       - uses: supabase/setup-cli@v1
         if: steps.conf.outputs.pret == 'oui'
         with:
-          version: latest
+          version: 3.7.0
 
       - name: Secrets des fonctions serveur
         if: steps.conf.outputs.pret == 'oui'
