@@ -1,6 +1,6 @@
 // Formulaire de contact de La Forge : les demandes arrivent dans la page « Demandes » du super admin.
-import { getApi } from './api.js?v=34';
-import { esc, bandeauDemo, toast, action, lienDonHtml } from './ui.js?v=34';
+import { getApi } from './api.js?v=35';
+import { esc, bandeauDemo, toast, action, lienDonHtml } from './ui.js?v=35';
 
 const api = await getApi();
 bandeauDemo(api);

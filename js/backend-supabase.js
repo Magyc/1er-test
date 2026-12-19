@@ -1,5 +1,5 @@
 // Accès aux données via Supabase (mode réel).
-import { erreurMotDePasse } from './motdepasse.js?v=34';
+import { erreurMotDePasse } from './motdepasse.js?v=35';
 
 const MESSAGES = {
   'Invalid login credentials': 'Email ou mot de passe incorrect.',
@@ -370,6 +370,15 @@ export async function create(url, key) {
     },
     async nettoyageRgpd() {
       return check(await sb.rpc('nettoyage_rgpd'));
+    },
+    async nettoyageComptesInactifs() {
+      return check(await sb.rpc('nettoyage_comptes_inactifs'));
+    },
+    async entretienQuotidien() {
+      return check(await sb.rpc('entretien_quotidien'));
+    },
+    async listRelances() {
+      return check(await sb.from('relances_inactivite').select('*'));
     },
     // Un ORGA+ désactive son GN (invisible de tous) ; seul le super admin le réactive
     async desactiverGn(id, oui = true) {

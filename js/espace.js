@@ -1,5 +1,5 @@
 // Espace connecté : joueurs et ORGA.
-import { getApi } from './api.js?v=34';
+import { getApi } from './api.js?v=35';
 import {
   esc, fmtDateCourte, datesEvenement, compteARebours, joursAvant, texteEnParagraphes, toast, action,
   lireFormulaire, bandeauDemo, champsProfilHtml, profilComplet, nomComplet,
@@ -7,9 +7,9 @@ import {
   AMBIANCES, MODULES, modulesActifs, appliquerApparence, marqueHtml, estOrgaRole, demanderInscription, textePlaces, tarifsHtml,
   champsPersoHtml, donneesPerso, champsFiche, TYPES_CHAMP, champsFichePnj, champsHtml, lireChamps, recrutePnj, CHAMPS_DEFAUT, CHAMPS_PNJ_DEFAUT,
   demanderMotDePasse, SEXES,
-} from './ui.js?v=34';
-import { brancherIndicateurMdp, erreurMotDePasse } from './motdepasse.js?v=34';
-import { creerZip } from './zip.js?v=34';
+} from './ui.js?v=35';
+import { brancherIndicateurMdp, erreurMotDePasse } from './motdepasse.js?v=35';
+import { creerZip } from './zip.js?v=35';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -366,6 +366,14 @@ async function vueProfil() {
         <div class="champ"><label for="mdp-nouveau2">Confirmer le mot de passe</label><input id="mdp-nouveau2" name="password2" type="password" autocomplete="new-password" required></div>
         <div class="actions"><button class="bouton" type="submit">Changer le mot de passe</button></div>
       </form>
+    </section>
+    <section class="carte" id="conservation">
+      <h2>Combien de temps vos données sont gardées</h2>
+      <ul class="liste-conservation">
+        <li><strong>Santé, régime alimentaire et contact d'urgence</strong> : ils ne servent qu'à votre sécurité pendant les jeux. Ils sont effacés automatiquement <strong>3 mois après la fin de votre dernier GN</strong>, si vous n'êtes inscrit(e) à aucun autre GN en cours ou à venir. Vous pourrez les remplir à nouveau à votre prochaine inscription.</li>
+        <li><strong>Votre compte</strong> : s'il reste <strong>2 ans sans connexion</strong>, il est supprimé avec toutes ses données. Un mois avant, vous recevez un e-mail de rappel, puis un dernier rappel 7 jours avant. Il suffit de vous connecter une fois pour le garder. Un compte inscrit à un GN en cours ou à venir n'est jamais supprimé.</li>
+        <li>Vous pouvez à tout moment modifier vos infos ci-dessus ou supprimer votre compte vous-même.</li>
+      </ul>
     </section>
     <section class="carte zone-danger">
       <h2>Supprimer mon compte</h2>
@@ -2192,14 +2200,19 @@ async function vueGns(ouvert) {
         <div class="champ"><label for="r-don-texte">Texte d'appel aux dons</label><input id="r-don-texte" name="don_texte" value="${esc(reglages.don_texte || '')}" placeholder="La Forge est gratuite et sans publicité…"></div>
         <div class="actions pleine"><button class="bouton" type="submit">Enregistrer</button></div>
       </form>
-      <h3>Nettoyage RGPD</h3>
-      <p class="aide">Les infos de santé, le régime et les contacts d'urgence ne servent qu'à la sécurité pendant les jeux. Ils sont effacés 3 mois après le dernier GN de la personne, sauf si elle est inscrite à un GN en cours ou à venir, ou si elle les a mis à jour il y a moins de 3 mois. En mode réel, ce nettoyage tourne aussi chaque nuit.</p>
-      <button type="button" class="bouton bouton-secondaire" id="rgpd">Lancer le nettoyage maintenant</button>
+      <h3>Entretien RGPD</h3>
+      <ul class="aide">
+        <li>Santé, régime et contact d'urgence : effacés 3 mois après le dernier GN de la personne, sauf si elle est inscrite à un GN en cours ou à venir, ou les a mis à jour il y a moins de 3 mois.</li>
+        <li>Comptes sans connexion depuis 2 ans : e-mail de rappel un mois avant, dernier rappel 7 jours avant, puis suppression. Jamais pour un super admin ni pour un compte inscrit à un GN en cours ou à venir ; une connexion annule tout.</li>
+      </ul>
+      <p class="aide">En mode réel, cet entretien tourne seul chaque nuit${api.mode === 'demo' ? '' : ' ; les rappels partent par e-mail dès que l\'envoi est branché'}. Le suivi des comptes relancés est dans <a href="#comptes">Comptes</a>.</p>
+      <button type="button" class="bouton bouton-secondaire" id="rgpd">Lancer l'entretien maintenant</button>
     </section>`;
 
   document.getElementById('rgpd').onclick = (e) => action(e.target, async () => {
-    const n = await api.nettoyageRgpd();
-    toast(n ? `${n} profil(s) nettoyé(s).` : 'Rien à effacer pour l\'instant.');
+    const r = await api.entretienQuotidien();
+    const bilan = [r.profils_nettoyes && `${r.profils_nettoyes} profil(s) nettoyé(s)`, r.relances && `${r.relances} rappel(s) d'inactivité`, r.suppressions && `${r.suppressions} compte(s) inactif(s) supprimé(s)`].filter(Boolean);
+    toast(bilan.length ? `${bilan.join(', ')}.` : 'Rien à faire pour l\'instant.');
   });
   const fr = document.getElementById('form-reglages');
   fr.onsubmit = (e) => {
@@ -2576,7 +2589,8 @@ function dateHeure(d) {
 }
 
 async function vueAdmin(recherche) {
-  const [comptes, parts, tous] = await Promise.all([api.listComptes(null), api.listParticipationsToutes(), api.listGns()]);
+  const [comptes, parts, tous, relances] = await Promise.all([api.listComptes(null), api.listParticipationsToutes(), api.listGns(), api.listRelances().catch(() => [])]);
+  const relanceDe = new Map(relances.map((x) => [x.user_id, x]));
   const nomGn = (id) => tous.find((g) => g.id === id)?.nom || '?';
   const gnsDe = (c) => parts.filter((x) => x.user_id === c.id);
   const jamais = comptes.filter((c) => !c.last_sign_in_at).length;
@@ -2594,6 +2608,7 @@ async function vueAdmin(recherche) {
       <div class="tuile"><span class="tuile-valeur">${sansGn}</span><span class="tuile-libelle">inscrits à aucun GN</span></div>
       <div class="tuile"><span class="tuile-valeur">${jamais}</span><span class="tuile-libelle">jamais connectés</span></div>
       <div class="tuile"><span class="tuile-valeur">${nonConfirmes}</span><span class="tuile-libelle">emails non confirmés</span></div>
+      <div class="tuile"><span class="tuile-valeur">${relances.length}</span><span class="tuile-libelle">relancés pour inactivité (2 ans sans connexion)</span></div>
     </div>
 
     <div class="barre-outils">
@@ -2646,7 +2661,7 @@ async function vueAdmin(recherche) {
         <td>${p.length ? p.map((x) => `${esc(nomGn(x.gn_id))} <span class="badge${estOrgaRole(x.role) ? ' badge-mj' : ''}">${esc(ROLES_GN[x.role])}</span>`).join('<br>') : '<span class="vide">aucun</span>'}</td>
         <td><input type="checkbox" class="choix-super" aria-label="${esc(nomComplet(c))} est super admin"${c.super_admin ? ' checked' : ''}${cEstMoi ? ' disabled' : ''}></td>
         <td>${esc(fmtDateCourte(c.created_at))}</td>
-        <td>${esc(dateHeure(c.last_sign_in_at))}</td>
+        <td>${esc(dateHeure(c.last_sign_in_at))}${relanceDe.has(c.id) ? `<br><span class="badge badge-attente" title="Relancé le ${esc(fmtDateCourte(relanceDe.get(c.id).relance1_le))}">Suppression prévue le ${esc(fmtDateCourte(relanceDe.get(c.id).suppression_prevue + 'T12:00:00'))}</span>` : ''}</td>
         <td class="actions-ligne">
           <button type="button" class="lien" data-mdp>Envoyer un lien de mot de passe</button>
           ${cEstMoi ? '' : '<button type="button" class="lien lien-danger" data-supprimer>Supprimer</button>'}

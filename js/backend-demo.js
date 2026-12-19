@@ -1,9 +1,9 @@
 // MODE DÉMO : fausses données enregistrées dans le navigateur (localStorage).
 // Sert à essayer le site sans rien configurer. Rien n'est envoyé sur Internet.
 
-import { erreurMotDePasse } from './motdepasse.js?v=34';
+import { erreurMotDePasse } from './motdepasse.js?v=35';
 
-const CLE_DB = 'forge-demo-db-v11';
+const CLE_DB = 'forge-demo-db-v12';
 const CLE_GN = 'forge-gn';
 const CLE_SESSION = 'gn-demo-session';
 const TAILLE_MAX = 1.5 * 1024 * 1024; // le navigateur a peu de place en démo
@@ -287,7 +287,31 @@ function donneesDeDepart() {
   versMultiGn(db);
   autresGn(db);
   demandesDeDepart(db);
+  comptesInactifs(db);
   return db;
+}
+
+// Supprime un compte et tout ce qui lui est lié (comme la cascade de la base)
+function effacerCompte(db, uid) {
+  const garder = (x) => x.joueur_id !== uid && x.user_id !== uid;
+  db.users = db.users.filter((u) => u.id !== uid);
+  db.profiles = db.profiles.filter((x) => x.id !== uid);
+  ['participations', 'personnages', 'bg_fichiers', 'secrets_mj', 'taches_faites', 'fiches_pnj', 'relances'].forEach((t) => { db[t] = (db[t] || []).filter(garder); });
+  db.referents = (db.referents || []).filter((x) => x.joueur_id !== uid && x.mj_id !== uid);
+}
+
+// Deux anciens comptes sans connexion depuis longtemps, pour montrer les relances
+function comptesInactifs(db) {
+  const jours = (n) => new Date(Date.now() - n * 86400e3).toISOString();
+  const auj = (n) => new Date(Date.now() + n * 86400e3).toISOString().slice(0, 10);
+  [['demo-vieux1', 'hugo.ancien@demo.fr', 'Hugo', 'Ancien', 1100], ['demo-vieux2', 'ines.lointaine@demo.fr', 'Inès', 'Lointaine', 712]].forEach(([uid, email, prenom, nom, j]) => {
+    db.users.push({ id: uid, email, password: 'demo', last_sign_in_at: jours(j) });
+    db.profiles.push({ id: uid, email, role: 'joueur', prenom, nom, created_at: jours(j + 200) });
+  });
+  db.participations.push({ gn_id: 'gn-veille', user_id: 'demo-vieux1', role: 'joueur', created_at: jours(1290) });
+  // Hugo a déjà reçu ses deux relances : il sera supprimé au prochain entretien
+  db.relances = [{ user_id: 'demo-vieux1', relance1_le: jours(40), relance2_le: jours(8), suppression_prevue: auj(-1) }];
+  db.courriels = [];
 }
 
 // Réglages de La Forge et deux demandes de contact d'exemple
@@ -688,11 +712,7 @@ export function create() {
         && db.participations.some((x) => x.gn_id === g.id && x.user_id === p.id && x.role === 'mjplus')
         && !db.participations.some((x) => x.gn_id === g.id && x.user_id !== p.id && x.role === 'mjplus'));
       if (bloquant) throw new Error(`Vous êtes l'ORGA+ principal de « ${bloquant.nom} », un GN en cours : demandez au super admin de nommer un autre ORGA+ avant de supprimer votre compte.`);
-      const garder = (x) => x.joueur_id !== p.id && x.user_id !== p.id;
-      db.users = db.users.filter((u) => u.id !== p.id);
-      db.profiles = db.profiles.filter((x) => x.id !== p.id);
-      ['participations', 'personnages', 'bg_fichiers', 'secrets_mj', 'taches_faites', 'fiches_pnj'].forEach((t) => { db[t] = (db[t] || []).filter(garder); });
-      db.referents = (db.referents || []).filter((r) => r.joueur_id !== p.id && r.mj_id !== p.id);
+      effacerCompte(db, p.id);
       ecrireDb(db);
       localStorage.removeItem(CLE_SESSION);
       this.choisirGn(null);
@@ -1013,6 +1033,55 @@ export function create() {
       });
       ecrireDb(db);
       return n;
+    },
+    // Comptes sans connexion depuis 2 ans : relance à J-30 et J-7, puis suppression
+    async nettoyageComptesInactifs() {
+      exigerSuperAdmin();
+      const db = lireDb();
+      const J = 86400e3;
+      const auj = new Date().toISOString().slice(0, 10);
+      const jour = (t) => new Date(t).toISOString().slice(0, 10);
+      const activite = (u) => u.last_sign_in_at || db.profiles.find((x) => x.id === u.id)?.created_at || maintenant();
+      const protege = (uid) => db.profiles.find((x) => x.id === uid)?.super_admin || db.participations.some((x) => {
+        const g = db.gns.find((y) => y.id === x.gn_id);
+        return x.user_id === uid && g && g.statut !== 'archive' && !g.desactive_le && (g.date_fin || g.date_debut || '9999') >= auj;
+      });
+      db.relances = (db.relances || []).filter((ri) => {
+        const u = db.users.find((x) => x.id === ri.user_id);
+        return u && activite(u) <= ri.relance1_le && !protege(u.id);
+      });
+      db.courriels = db.courriels || [];
+      const mail = (u, motif, sujet, corps) => db.courriels.push({ id: id(), user_id: u.id, destinataire: u.email, motif, sujet, corps, created_at: maintenant(), envoye_le: null });
+      const fr = (d) => d.split('-').reverse().join('/');
+      let relances = 0;
+      let suppressions = 0;
+      db.users.forEach((u) => {
+        const a = new Date(activite(u)).getTime();
+        if (a >= Date.now() - (730 - 30) * J || db.relances.some((ri) => ri.user_id === u.id) || !db.profiles.some((x) => x.id === u.id) || protege(u.id)) return;
+        const quand = jour(Math.max(a + 730 * J, Date.now() + 30 * J));
+        db.relances.push({ user_id: u.id, relance1_le: maintenant(), relance2_le: null, suppression_prevue: quand });
+        mail(u, 'inactivite_1', `Votre compte La Forge sera supprimé le ${fr(quand)}`, `Vous ne vous êtes pas connecté(e) depuis près de 2 ans. Connectez-vous une fois avant le ${fr(quand)} pour garder votre compte.`);
+        relances++;
+      });
+      db.relances.forEach((ri) => {
+        if (ri.relance2_le || ri.suppression_prevue > jour(Date.now() + 7 * J)) return;
+        ri.relance2_le = maintenant();
+        mail(db.users.find((x) => x.id === ri.user_id), 'inactivite_2', `Dernier rappel : votre compte La Forge sera supprimé le ${fr(ri.suppression_prevue)}`, 'Connectez-vous une fois pour le garder.');
+        relances++;
+      });
+      db.relances.filter((ri) => ri.suppression_prevue <= auj && ri.relance2_le && ri.relance2_le <= new Date(Date.now() - 6 * J).toISOString())
+        .forEach((ri) => { effacerCompte(db, ri.user_id); suppressions++; });
+      db.courriels = db.courriels.filter((c) => !c.motif?.startsWith('inactivite') || c.envoye_le || db.relances.some((ri) => ri.user_id === c.user_id));
+      ecrireDb(db);
+      return { relances, suppressions };
+    },
+    async entretienQuotidien() {
+      const profils_nettoyes = await this.nettoyageRgpd();
+      return { ...(await this.nettoyageComptesInactifs()), profils_nettoyes };
+    },
+    async listRelances() {
+      exigerSuperAdmin();
+      return copie(lireDb().relances || []);
     },
     // Un ORGA+ désactive son GN (invisible de tous) ; seul le super admin le réactive
     async desactiverGn(gid, oui = true) {

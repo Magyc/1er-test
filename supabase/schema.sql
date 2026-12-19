@@ -1259,7 +1259,136 @@ $$;
 revoke execute on function public.nettoyage_rgpd() from public, anon;
 grant execute on function public.nettoyage_rgpd() to authenticated;
 -- À lancer automatiquement chaque nuit (Supabase : Database > Extensions > pg_cron, puis) :
---   select cron.schedule('nettoyage-rgpd', '0 3 * * *', 'select public.nettoyage_rgpd()');
+--   select cron.schedule('entretien-forge', '0 3 * * *', 'select public.entretien_quotidien()');
+--   (entretien_quotidien lance nettoyage_rgpd et nettoyage_comptes_inactifs)
+
+-- ---------- Comptes inactifs : relances puis suppression après 2 ans sans connexion ----------
+-- E-mails à envoyer : remplis par la base, envoyés par une fonction serveur (branchée au passage en mode réel)
+create table if not exists public.courriels (
+  id bigint generated always as identity primary key,
+  user_id uuid,
+  destinataire text not null,
+  sujet text not null,
+  corps text not null,
+  motif text,
+  created_at timestamptz not null default now(),
+  envoye_le timestamptz
+);
+create index if not exists courriels_a_envoyer on public.courriels(created_at) where envoye_le is null;
+alter table public.courriels enable row level security;
+drop policy if exists "courriels: lecture super admin" on public.courriels;
+create policy "courriels: lecture super admin" on public.courriels for select using (public.is_super_admin());
+
+create table if not exists public.relances_inactivite (
+  user_id uuid primary key references public.profiles(id) on delete cascade,
+  relance1_le timestamptz not null,
+  relance2_le timestamptz,
+  suppression_prevue date not null
+);
+alter table public.relances_inactivite enable row level security;
+drop policy if exists "relances: lecture" on public.relances_inactivite;
+create policy "relances: lecture" on public.relances_inactivite for select using (user_id = auth.uid() or public.is_super_admin());
+
+-- Un compte est protégé s'il est super admin ou inscrit à un GN en cours ou à venir
+create or replace function public.compte_protege(u uuid)
+returns boolean
+language sql stable security definer set search_path = public
+as $$
+  select exists (select 1 from public.profiles where id = u and super_admin)
+    or exists (
+      select 1 from public.participations p join public.gns g on g.id = p.gn_id
+      where p.user_id = u and g.statut <> 'archive' and g.desactive_le is null
+        and coalesce(g.date_fin, g.date_debut, 'infinity'::date) >= current_date
+    );
+$$;
+
+create or replace function public.nettoyage_comptes_inactifs()
+returns jsonb
+language plpgsql security definer set search_path = public
+as $$
+declare
+  r record;
+  n_relances int := 0;
+  n_suppr int := 0;
+  quand date;
+begin
+  if auth.uid() is not null and not public.is_super_admin() then
+    raise exception 'Réservé au super admin';
+  end if;
+  -- la personne s'est reconnectée (ou s'est inscrite à un GN) : on oublie la relance
+  delete from public.relances_inactivite ri using auth.users u
+    where u.id = ri.user_id and (coalesce(u.last_sign_in_at, u.created_at) > ri.relance1_le or public.compte_protege(ri.user_id));
+
+  -- 1re relance un mois avant les 2 ans sans connexion
+  for r in
+    select u.id, u.email::text as email, coalesce(u.last_sign_in_at, u.created_at) as activite
+    from auth.users u
+    where coalesce(u.last_sign_in_at, u.created_at) < now() - interval '2 years' + interval '30 days'
+      and not exists (select 1 from public.relances_inactivite ri where ri.user_id = u.id)
+      and exists (select 1 from public.profiles p where p.id = u.id)
+      and not public.compte_protege(u.id)
+  loop
+    quand := greatest((r.activite + interval '2 years')::date, current_date + 30);
+    insert into public.relances_inactivite (user_id, relance1_le, suppression_prevue) values (r.id, now(), quand);
+    insert into public.courriels (user_id, destinataire, sujet, corps, motif) values (r.id, r.email,
+      'Votre compte La Forge sera supprimé le ' || to_char(quand, 'DD/MM/YYYY'),
+      'Bonjour,' || chr(10) || chr(10) || 'Vous ne vous êtes pas connecté(e) à La Forge depuis près de 2 ans. Pour protéger vos données, votre compte et les informations qui y sont liées seront supprimés le '
+      || to_char(quand, 'DD/MM/YYYY') || '.' || chr(10) || chr(10) || 'Pour garder votre compte, il suffit de vous connecter une fois avant cette date.' || chr(10) || chr(10) || 'L''équipe de La Forge',
+      'inactivite_1');
+    n_relances := n_relances + 1;
+  end loop;
+
+  -- 2e relance 7 jours avant la suppression
+  for r in
+    select ri.user_id, u.email::text as email, ri.suppression_prevue from public.relances_inactivite ri join auth.users u on u.id = ri.user_id
+    where ri.relance2_le is null and ri.suppression_prevue <= current_date + 7
+  loop
+    update public.relances_inactivite set relance2_le = now() where user_id = r.user_id;
+    insert into public.courriels (user_id, destinataire, sujet, corps, motif) values (r.user_id, r.email,
+      'Dernier rappel : votre compte La Forge sera supprimé le ' || to_char(r.suppression_prevue, 'DD/MM/YYYY'),
+      'Bonjour,' || chr(10) || chr(10) || 'Sans connexion de votre part, votre compte La Forge sera supprimé le ' || to_char(r.suppression_prevue, 'DD/MM/YYYY')
+      || '. Connectez-vous une fois pour le garder.' || chr(10) || chr(10) || 'L''équipe de La Forge',
+      'inactivite_2');
+    n_relances := n_relances + 1;
+  end loop;
+
+  -- suppression : date passée, et les deux relances envoyées
+  for r in
+    select ri.user_id from public.relances_inactivite ri
+    where ri.suppression_prevue <= current_date and ri.relance2_le is not null and ri.relance2_le <= now() - interval '6 days'
+  loop
+    delete from auth.users where id = r.user_id;
+    n_suppr := n_suppr + 1;
+  end loop;
+
+  -- les e-mails envoyés ne sont pas gardés au-delà de 3 mois
+  delete from public.courriels where envoye_le < now() - interval '3 months';
+  -- relance pas encore partie mais devenue inutile (compte supprimé ou personne revenue)
+  delete from public.courriels c where c.envoye_le is null and c.motif like 'inactivite%'
+    and not exists (select 1 from public.relances_inactivite ri where ri.user_id = c.user_id);
+  return jsonb_build_object('relances', n_relances, 'suppressions', n_suppr);
+end;
+$$;
+revoke execute on function public.nettoyage_comptes_inactifs() from public, anon;
+grant execute on function public.nettoyage_comptes_inactifs() to authenticated;
+
+-- Tâche de nuit : tout l'entretien RGPD en un appel
+create or replace function public.entretien_quotidien()
+returns jsonb
+language plpgsql security definer set search_path = public
+as $$
+declare
+  n int;
+begin
+  if auth.uid() is not null and not public.is_super_admin() then
+    raise exception 'Réservé au super admin';
+  end if;
+  n := public.nettoyage_rgpd();
+  return public.nettoyage_comptes_inactifs() || jsonb_build_object('profils_nettoyes', n);
+end;
+$$;
+revoke execute on function public.entretien_quotidien() from public, anon;
+grant execute on function public.entretien_quotidien() to authenticated;
 
 -- ---------- Journal des actions des orgas (rempli automatiquement) ----------
 create table if not exists public.journal (

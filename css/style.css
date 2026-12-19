@@ -563,3 +563,4 @@ th.triable[data-sens="desc"]::after { content: ' ▼'; opacity: 1; color: var(--
 .droits-orga .cases { margin-bottom: .5rem; }
 #dm-nouvelle summary { cursor: pointer; }
 #dm-nouvelle[open] summary { margin-bottom: .6rem; }
+.liste-conservation { padding-left: 1.2rem; margin: 0; display: grid; gap: .5rem; }
