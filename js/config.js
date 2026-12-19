@@ -5,8 +5,8 @@
 //  Remplissez-les avec les valeurs de votre projet Supabase
 //  (Project Settings > API) pour passer en mode réel.
 // =====================================================================
-export const SUPABASE_URL = '';
-export const SUPABASE_ANON_KEY = '';
+export const SUPABASE_URL = 'https://bpllhttcrjpulggwovrt.supabase.co';
+export const SUPABASE_ANON_KEY = 'sb_publishable_QV-NaQKc4EgfT0VgyT4xCg_pZSRl20E';
 // Facultatif : adresse publique du bucket Cloudflare R2 « forge-public »
 // (ex. https://fichiers.mon-domaine.fr). Vide = les fichiers restent dans Supabase Storage.
 export const R2_PUBLIC_URL = '';
