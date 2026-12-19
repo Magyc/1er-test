@@ -1841,7 +1841,8 @@ returns void
 language plpgsql security definer set search_path = public
 as $$
 begin
-  if dest is null or dest !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then
+  -- adresses en .invalid : comptes fictifs du site de test, on n'écrit jamais à personne
+  if dest is null or dest !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' or lower(dest) like '%.invalid' then
     return;
   end if;
   insert into public.courriels (user_id, destinataire, sujet, corps, motif, lien, bouton)

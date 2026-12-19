@@ -1,0 +1,118 @@
+-- =====================================================================
+--  Données fictives pour la VERSION DE TEST (test.forgerole.fr) uniquement.
+--  Lancé par .github/workflows/donnees-test.yml, qui n'a accès qu'à la base de test.
+--  Peut être relancé : ne fait rien si les comptes fictifs existent déjà.
+--  Tous les comptes : mot de passe TestForge2026, adresses en @forgerole-test.invalid
+--  (aucun e-mail ne leur est jamais envoyé).
+-- =====================================================================
+do $$
+declare
+  mdp text := 'TestForge2026';
+  gens text[][] := array[
+    -- prénom, nom, rôle (orga = ORGA+ de Valmont, mj = ORGA, joueur, pnj), date de naissance
+    array['Camille', 'Durand', 'mjplus', '1988-04-12'],
+    array['Lucas', 'Martin', 'mj', '1992-09-30'],
+    array['Inès', 'Bernard', 'joueur', '1995-01-21'],
+    array['Hugo', 'Petit', 'joueur', '1999-06-03'],
+    array['Léa', 'Robert', 'joueur', '2001-11-17'],
+    array['Nathan', 'Richard', 'joueur', '1990-02-08'],
+    array['Chloé', 'Moreau', 'joueur', '1997-07-25'],
+    array['Théo', 'Simon', 'joueur', '2003-03-14'],
+    array['Manon', 'Laurent', 'joueur', '1993-12-01'],
+    array['Jules', 'Lefebvre', 'joueur', '1986-08-19'],
+    array['Sarah', 'Michel', 'pnj', '1994-05-09'],
+    array['Adam', 'Garcia', 'pnj', '2000-10-22']];
+  i int;
+  uid uuid;
+  ids uuid[] := '{}';
+  adresse text;
+  valmont uuid;
+  chrono uuid;
+  ombre uuid; lame uuid;
+begin
+  if exists (select 1 from auth.users where email like '%@forgerole-test.invalid') then
+    raise notice 'Données de test déjà présentes : rien à faire.';
+    return;
+  end if;
+
+  -- 1. Comptes (connexion possible avec le mot de passe ci-dessus)
+  for i in 1 .. array_length(gens, 1) loop
+    uid := gen_random_uuid();
+    adresse := lower(translate(gens[i][1], 'éèêëàâîïôöûüç', 'eeeeaaiioouuc')) || '.' || lower(gens[i][2]) || '@forgerole-test.invalid';
+    insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
+                            raw_app_meta_data, raw_user_meta_data, created_at, updated_at, last_sign_in_at,
+                            confirmation_token, recovery_token, email_change_token_new, email_change)
+    values ('00000000-0000-0000-0000-000000000000', uid, 'authenticated', 'authenticated', adresse,
+            extensions.crypt(mdp, extensions.gen_salt('bf')), now(),
+            '{"provider":"email","providers":["email"]}', '{"cgu_acceptees_le":"oui"}',
+            now() - (i * interval '3 days'), now(), now() - (i * interval '2 days'), '', '', '', '');
+    insert into auth.identities (id, provider_id, user_id, identity_data, provider, last_sign_in_at, created_at, updated_at)
+    values (gen_random_uuid(), uid::text, uid, jsonb_build_object('sub', uid::text, 'email', adresse, 'email_verified', true),
+            'email', now(), now(), now());
+    update public.profiles set prenom = gens[i][1], nom = gens[i][2] where id = uid;
+    update public.coordonnees set date_naissance = gens[i][4]::date,
+           telephone = '06 00 00 00 ' || lpad(i::text, 2, '0'),
+           discord = lower(gens[i][1]) || '#' || (1000 + i),
+           urgence_nom = 'Contact de ' || gens[i][1], urgence_telephone = '07 00 00 00 ' || lpad(i::text, 2, '0'),
+           regime = case when i % 4 = 0 then 'Végétarien' end
+     where id = uid;
+    ids := ids || uid;
+  end loop;
+
+  -- 2. Un GN de plus : Les Ombres de Valmont
+  insert into public.gns (slug, nom, sous_titre, statut, presentation, date_debut, date_fin, lieu,
+                          places_max, places_pnj, prix_joueur, prix_pnj)
+  values ('ombres-de-valmont', 'Les Ombres de Valmont', 'GN d''enquête gothique', 'publie',
+          'Un manoir isolé, une famille rongée par ses secrets, et une nuit pour découvrir qui a tué le vieux comte. GN fictif du site de test.',
+          current_date + 75, current_date + 77, 'Manoir de Valmont (fictif)', 20, 5, '95 €', 'Gratuit')
+  returning id into valmont;
+  insert into public.archetypes (gn_id, nom, description) values
+    (valmont, 'Enquêteur', 'Fouille, interroge, recoupe les indices.') returning id into ombre;
+  insert into public.archetypes (gn_id, nom, description) values
+    (valmont, 'Héritier', 'Membre de la famille, avec des secrets à protéger.') returning id into lame;
+  insert into public.competences (gn_id, nom, cout, archetype_id, description) values
+    (valmont, 'Observation', 2, null, 'Repérer un détail anormal dans une pièce.'),
+    (valmont, 'Interrogatoire', 3, ombre, 'Obliger un personnage à répondre à une question par oui ou non.'),
+    (valmont, 'Généalogie', 2, lame, 'Connaître les liens cachés de la famille.'),
+    (valmont, 'Crochetage', 3, null, 'Ouvrir une serrure simple.');
+
+  -- 3. Équipe orga et inscriptions
+  insert into public.participations (gn_id, user_id, role) values
+    (valmont, ids[1], 'mjplus'), (valmont, ids[2], 'mj');
+  insert into public.participations (gn_id, user_id, role, inscription_valide_le, created_at)
+    select valmont, ids[k], 'joueur', case when k <= 6 then now() - interval '5 days' end, now() - (k * interval '1 day')
+    from generate_series(3, 8) k;
+  insert into public.participations (gn_id, user_id, role) values (valmont, ids[11], 'pnj'), (valmont, ids[12], 'pnj');
+  insert into public.referents (gn_id, joueur_id, mj_id)
+    select valmont, ids[k], ids[2] from generate_series(3, 5) k;
+
+  -- personnages : un validé, un soumis, des brouillons
+  insert into public.personnages (gn_id, joueur_id, nom, concept, description, statut, archetype_id)
+  values
+    (valmont, ids[3], 'Inspecteur Armand Vidal', 'Policier venu de la ville', 'Méthodique, ne croit pas aux fantômes.', 'valide', ombre),
+    (valmont, ids[4], 'Éloïse de Valmont', 'Nièce du comte', 'Revenue au manoir pour l''héritage.', 'soumis', lame),
+    (valmont, ids[5], 'Basile Ferrand', 'Notaire de la famille', 'Il sait ce que dit le testament.', 'brouillon', null),
+    (valmont, ids[6], 'Agathe Roux', 'Gouvernante', 'Au service de la famille depuis trente ans.', 'brouillon', null);
+
+  -- 4. Quelques joueurs aussi sur Chronophages, s'il existe
+  select id into chrono from public.gns where slug = 'chronophages';
+  if chrono is not null then
+    insert into public.participations (gn_id, user_id, role)
+      select chrono, ids[k], 'joueur' from generate_series(7, 10) k
+      on conflict do nothing;
+    insert into public.participations (gn_id, user_id, role) values (chrono, ids[1], 'mj')
+      on conflict do nothing;
+  end if;
+
+  -- 5. Un GN en brouillon et une demande de contact
+  insert into public.gns (slug, nom, sous_titre, statut, date_debut, date_fin, places_max)
+  values ('cendres-du-nord', 'Les Cendres du Nord', 'GN viking (brouillon)', 'brouillon', current_date + 200, current_date + 202, 40);
+  insert into public.participations (gn_id, user_id, role)
+    select id, ids[1], 'mjplus' from public.gns where slug = 'cendres-du-nord';
+  insert into public.demandes (motif, nom, email, sujet, message)
+  values ('creer_gn', 'Association Les Rôlistes du Lac', 'contact@forgerole-test.invalid', 'Héberger notre GN',
+          'Bonjour, nous organisons un GN de 60 joueurs au printemps. Pouvons-nous utiliser ForgeRôle ?');
+
+  raise notice 'Données de test créées : % comptes, GN « Les Ombres de Valmont » et « Les Cendres du Nord ».', array_length(ids, 1);
+end;
+$$;
