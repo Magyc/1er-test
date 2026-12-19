@@ -1439,7 +1439,8 @@ begin
   -- demandes de contact et journal des orgas : pas gardés plus longtemps qu'utile
   delete from public.demandes where updated_at < now() - interval '2 years';
   delete from public.journal where created_at < now() - interval '1 year';
-  return public.nettoyage_comptes_inactifs() || jsonb_build_object('profils_nettoyes', n, 'rappels_taches', public.rappels_echeances());
+  return public.nettoyage_comptes_inactifs() || jsonb_build_object('profils_nettoyes', n, 'rappels_taches', public.rappels_echeances(),
+    'alerte_stockage', public.alerte_stockage());
 end;
 $$;
 revoke execute on function public.entretien_quotidien() from public, anon;
@@ -2158,6 +2159,174 @@ create trigger fichier_logo after delete or update of logo_chemin on public.gns 
 drop trigger if exists fichier_banniere on public.gns;
 create trigger fichier_banniere after delete or update of banniere_chemin on public.gns for each row execute function public.noter_fichier_supprime('documents', 'banniere_chemin');
 
+-- ---------- Plafond de stockage (offre gratuite de Cloudflare R2) ----------
+-- Cloudflare ne propose pas de plafond de dépenses : c'est le site qui s'arrête avant.
+-- Chaque fichier déposé est noté ici (taille annoncée, puis vérifiée sur R2) ;
+-- les envois sont refusés avant d'atteindre 9 Go sur les 10 Go gratuits (sauvegardes comprises).
+create table if not exists public.stockage_objets (
+  cle text primary key,               -- <espace>/<chemin>
+  octets bigint not null check (octets >= 0),
+  auteur uuid,
+  cree_le timestamptz not null default now(),
+  verifie boolean not null default false
+);
+create index if not exists stockage_objets_auteur on public.stockage_objets(auteur, cree_le);
+create index if not exists stockage_objets_a_verifier on public.stockage_objets(cree_le) where not verifie;
+alter table public.stockage_objets enable row level security;
+revoke all on public.stockage_objets from anon, authenticated;
+
+-- Opérations comptées par mois (offre gratuite : 1 million d'envois, 10 millions de lectures)
+create table if not exists public.stockage_compteurs (
+  mois date primary key,
+  ops_a bigint not null default 0,    -- envois
+  ops_b bigint not null default 0,    -- lectures
+  alerte_le timestamptz
+);
+alter table public.stockage_compteurs enable row level security;
+revoke all on public.stockage_compteurs from anon, authenticated;
+
+create or replace function public.stockage_limites()
+returns jsonb
+language sql immutable
+as $$ select jsonb_build_object(
+  'quota', 10000000000::bigint,        -- 10 Go gratuits chez Cloudflare
+  'plafond', 9000000000::bigint,       -- au-delà, plus aucun envoi
+  'alerte', 0.8,                       -- avertissement au super admin à 80 %
+  'fichier_max', 52428800,             -- 50 Mo par fichier
+  'envois_jour', 200,                  -- par personne et par jour
+  'ops_a_max', 800000,
+  'ops_b_max', 8000000); $$;
+
+create or replace function public.stockage_utilise()
+returns jsonb
+language sql stable security definer set search_path = public
+as $$
+  select jsonb_build_object(
+    'fichiers', coalesce((select sum(octets) from public.stockage_objets), 0),
+    'nb_fichiers', (select count(*) from public.stockage_objets),
+    'sauvegardes', coalesce((select nullif(valeur, '')::bigint from public.forge_secrets where cle = 'sauvegardes_octets'), 0),
+    'ops_a', coalesce((select ops_a from public.stockage_compteurs where mois = date_trunc('month', now())::date), 0),
+    'ops_b', coalesce((select ops_b from public.stockage_compteurs where mois = date_trunc('month', now())::date), 0));
+$$;
+revoke execute on function public.stockage_utilise() from public, anon, authenticated;
+
+-- Appelée par la fonction serveur forge-fichiers avant de signer un envoi.
+-- Renvoie null si c'est accepté, sinon le message à afficher.
+create or replace function public.reserver_stockage(u uuid, espace text, chemins text[], tailles bigint[])
+returns text
+language plpgsql security definer set search_path = public
+as $$
+declare
+  l jsonb := public.stockage_limites();
+  e jsonb;
+  cles text[];
+  mois_courant date := date_trunc('month', now())::date;
+  n int := coalesce(array_length(chemins, 1), 0);
+  remplaces bigint;
+begin
+  if n = 0 or coalesce(array_length(tailles, 1), 0) <> n or exists (select 1 from unnest(tailles) t where t is null or t < 0) then
+    return 'Taille du fichier inconnue : rechargez la page puis réessayez.';
+  end if;
+  if exists (select 1 from unnest(tailles) t where t > (l->>'fichier_max')::bigint) then
+    return 'Fichier trop lourd : 50 Mo maximum.';
+  end if;
+  perform pg_advisory_xact_lock(hashtext('forge-stockage'));
+  select array_agg(espace || '/' || c) into cles from unnest(chemins) c;
+  if u is not null and (select count(*) from public.stockage_objets
+      where auteur = u and cree_le > now() - interval '1 day') + n > (l->>'envois_jour')::int then
+    return 'Trop de fichiers envoyés aujourd''hui. Réessayez demain.';
+  end if;
+  e := public.stockage_utilise();
+  if (e->>'ops_a')::bigint + n > (l->>'ops_a_max')::bigint then
+    return 'Les envois de fichiers sont suspendus jusqu''au mois prochain (limite gratuite). Prévenez l''administrateur.';
+  end if;
+  select coalesce(sum(octets), 0) into remplaces from public.stockage_objets where cle = any(cles);
+  if (e->>'fichiers')::bigint - remplaces + (e->>'sauvegardes')::bigint
+     + (select sum(t) from unnest(tailles) t) > (l->>'plafond')::bigint then
+    return 'L''espace de stockage de ForgeRôle est plein. Prévenez l''administrateur.';
+  end if;
+  insert into public.stockage_objets (cle, octets, auteur)
+    select espace || '/' || c, t, u from unnest(chemins, tailles) as x(c, t)
+  on conflict (cle) do update set octets = excluded.octets, auteur = excluded.auteur, cree_le = now(), verifie = false;
+  insert into public.stockage_compteurs (mois, ops_a) values (mois_courant, n)
+    on conflict (mois) do update set ops_a = stockage_compteurs.ops_a + n;
+  return null;
+end;
+$$;
+revoke execute on function public.reserver_stockage(uuid, text, text[], bigint[]) from public, anon, authenticated;
+
+-- Lectures signées : comptées ; false = limite du mois atteinte
+create or replace function public.compter_lectures(n int)
+returns boolean
+language plpgsql security definer set search_path = public
+as $$
+declare
+  total bigint;
+begin
+  insert into public.stockage_compteurs (mois, ops_b) values (date_trunc('month', now())::date, n)
+    on conflict (mois) do update set ops_b = stockage_compteurs.ops_b + n
+    returning ops_b into total;
+  return total <= (public.stockage_limites()->>'ops_b_max')::bigint;
+end;
+$$;
+revoke execute on function public.compter_lectures(int) from public, anon, authenticated;
+
+create or replace function public.liberer_stockage(espace text, chemins text[])
+returns void
+language sql security definer set search_path = public
+as $$ delete from public.stockage_objets where cle = any(array(select espace || '/' || c from unnest(chemins) c)); $$;
+revoke execute on function public.liberer_stockage(text, text[]) from public, anon, authenticated;
+
+-- Jauge pour le super admin
+create or replace function public.etat_stockage()
+returns jsonb
+language plpgsql stable security definer set search_path = public
+as $$
+begin
+  if not public.is_super_admin() then
+    raise exception 'Réservé au super admin';
+  end if;
+  return public.stockage_utilise() || public.stockage_limites();
+end;
+$$;
+revoke execute on function public.etat_stockage() from public, anon;
+grant execute on function public.etat_stockage() to authenticated;
+
+-- Chaque jour : un e-mail aux super admins si le stockage ou les opérations dépassent 80 % (une fois par mois)
+create or replace function public.alerte_stockage()
+returns boolean
+language plpgsql security definer set search_path = public
+as $$
+declare
+  l jsonb := public.stockage_limites();
+  e jsonb := public.stockage_utilise();
+  m date := date_trunc('month', now())::date;
+  taux numeric;
+  sa record;
+begin
+  taux := greatest(
+    ((e->>'fichiers')::numeric + (e->>'sauvegardes')::numeric) / (l->>'plafond')::numeric,
+    (e->>'ops_a')::numeric / (l->>'ops_a_max')::numeric,
+    (e->>'ops_b')::numeric / (l->>'ops_b_max')::numeric);
+  if taux < (l->>'alerte')::numeric
+     or exists (select 1 from public.stockage_compteurs where mois = m and alerte_le is not null) then
+    return false;
+  end if;
+  insert into public.stockage_compteurs (mois, alerte_le) values (m, now())
+    on conflict (mois) do update set alerte_le = now();
+  for sa in select id from public.profiles where super_admin loop
+    perform public.ajouter_courriel(sa.id, public.email_de(sa.id),
+      'ForgeRôle : stockage des fichiers bientôt plein',
+      'Le stockage des fichiers de ForgeRôle atteint ' || round(taux * 100) || ' % de sa limite gratuite. '
+      || 'Au-delà de 100 %, les envois de nouveaux fichiers sont bloqués (rien n''est facturé). '
+      || 'Pensez à faire du tri dans les GN terminés.',
+      'stockage', 'espace.html#gns', 'Voir la jauge');
+  end loop;
+  return true;
+end;
+$$;
+revoke execute on function public.alerte_stockage() from public, anon, authenticated;
+
 -- ---------- Tâches planifiées ----------
 -- Toutes les 15 minutes : renvoie les e-mails en échec et efface les fichiers notés
 create or replace function public.relancer_envois()
@@ -2166,7 +2335,8 @@ language plpgsql security definer set search_path = public
 as $$
 begin
   if exists (select 1 from public.courriels where envoye_le is null and essais < 5)
-     or exists (select 1 from public.fichiers_a_supprimer) then
+     or exists (select 1 from public.fichiers_a_supprimer)
+     or exists (select 1 from public.stockage_objets where not verifie and cree_le < now() - interval '15 minutes') then
     perform public.appeler_fonction('forge-envoi');
   end if;
 end;

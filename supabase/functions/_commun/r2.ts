@@ -39,3 +39,11 @@ export async function supprimer(url: string): Promise<void> {
   const r = await aws!.fetch(url, { method: 'DELETE' });
   if (!r.ok && r.status !== 404) throw new Error(`R2 : suppression impossible (${r.status})`);
 }
+
+// Taille réelle d'un fichier sur R2 (null s'il n'existe pas)
+export async function taille(url: string): Promise<number | null> {
+  const r = await aws!.fetch(url, { method: 'HEAD' });
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error(`R2 : lecture impossible (${r.status})`);
+  return Number(r.headers.get('content-length') ?? 0);
+}

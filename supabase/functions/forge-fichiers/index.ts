@@ -1,7 +1,8 @@
 // Fonction serveur « forge-fichiers » : donne au site des adresses signées vers Cloudflare R2.
 // Elle vérifie d'abord les droits de la personne connectée avec la même règle SQL que
 // Supabase Storage (public.droit_fichier), puis signe l'adresse (valable peu de temps).
-// Corps attendu : { action: 'lire' | 'televerser' | 'supprimer', bucket, chemins: string[], nom? }
+// Corps attendu : { action: 'lire' | 'televerser' | 'supprimer', bucket, chemins: string[], tailles?: number[], nom? }
+// Les envois sont aussi comptés (public.reserver_stockage) pour ne jamais dépasser l'offre gratuite de R2.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { objet, r2Actif, signer, supprimer } from '../_commun/r2.ts';
 
@@ -20,13 +21,17 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (!r2Actif) return reponse({ error: 'Le stockage R2 n\'est pas configuré.' }, 503);
   try {
-    const { action, bucket, chemins, nom } = await req.json();
+    const { action, bucket, chemins, tailles, nom } = await req.json();
     if (!OPERATION[action] || !ESPACES.includes(bucket) || !Array.isArray(chemins) || !chemins.length || chemins.length > 200) {
       return reponse({ error: 'Demande invalide.' }, 400);
     }
     // client « au nom de » la personne connectée : les règles de la base s'appliquent
     const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, {
       global: { headers: { Authorization: req.headers.get('Authorization') ?? '' } },
+      auth: { persistSession: false },
+    });
+    // client du serveur, pour tenir le compte du stockage (tables fermées au public)
+    const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
       auth: { persistSession: false },
     });
     const { data: droits, error } = await sb.rpc('droits_fichiers', { b: bucket, chemins, op: OPERATION[action] });
@@ -38,7 +43,18 @@ Deno.serve(async (req) => {
 
     if (action === 'supprimer') {
       await Promise.all(chemins.map((c: string) => supprimer(objet(bucket, c))));
+      await admin.rpc('liberer_stockage', { espace: bucket, chemins });
       return reponse({ ok: true });
+    }
+    if (action === 'televerser') {
+      const { data: refus, error: e } = await admin.rpc('reserver_stockage', {
+        u: (await sb.auth.getUser()).data.user?.id ?? null, espace: bucket, chemins,
+        tailles: Array.isArray(tailles) ? tailles.map((t) => (Number.isFinite(t) ? Math.ceil(t) : null)) : [],
+      });
+      if (e) throw e;
+      if (refus) return reponse({ error: refus }, 409);
+    } else if (!(await admin.rpc('compter_lectures', { n: droits.filter(Boolean).length })).data) {
+      return reponse({ error: 'Limite mensuelle de lectures atteinte : les fichiers reviennent le mois prochain. Prévenez l\'administrateur.' }, 429);
     }
     const urls = await Promise.all(chemins.map((c: string, i: number) => (!droits[i] ? null : action === 'lire'
       ? signer(objet(bucket, c), 'GET', 3600, nom || undefined)

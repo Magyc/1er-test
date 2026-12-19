@@ -1,5 +1,5 @@
 // Accès aux données via Supabase (mode réel).
-import { erreurMotDePasse } from './motdepasse.js?v=39';
+import { erreurMotDePasse } from './motdepasse.js?v=40';
 
 const MESSAGES = {
   'Invalid login credentials': 'Email ou mot de passe incorrect.',
@@ -88,7 +88,7 @@ function stockageR2(sb, urlPublique) {
   return {
     from: (bucket) => ({
       upload: (chemin, fichier, options) => resultat(async () => {
-        const { urls } = await appel({ action: 'televerser', bucket, chemins: [chemin] });
+        const { urls } = await appel({ action: 'televerser', bucket, chemins: [chemin], tailles: [fichier.size] });
         const r = await fetch(urls[0], { method: 'PUT', body: fichier, headers: { 'Content-Type': options?.contentType || fichier.type || 'application/octet-stream' } });
         if (!r.ok) throw new Error('Le fichier n\'a pas pu être envoyé.');
         return { path: chemin };
@@ -459,6 +459,10 @@ export async function create(url, key, { r2 = '' } = {}) {
         sb.from('demandes').select('id, motif, sujet, message, statut, gn_id, created_at, demande_messages(texte, de_la_forge, created_at)').eq('user_id', u).then(check),
       ]);
       return { exporte_le: new Date().toISOString(), profil: profil[0], coordonnees: coordonnees[0], participations, personnages, fiches_pnj, bg, taches_faites, demandes };
+    },
+    // Place prise sur le stockage gratuit (super admin) ; null si les fichiers restent dans Supabase
+    async etatStockage() {
+      return check(await sb.rpc('etat_stockage'));
     },
     // Derniers e-mails automatiques (super admin)
     async listCourriels() {

@@ -1,5 +1,5 @@
 // Espace connecté : joueurs et ORGA.
-import { getApi } from './api.js?v=39';
+import { getApi } from './api.js?v=40';
 import {
   esc, fmtDateCourte, datesEvenement, compteARebours, joursAvant, texteEnParagraphes, toast, action,
   lireFormulaire, bandeauDemo, champsProfilHtml, profilComplet, nomComplet,
@@ -7,9 +7,9 @@ import {
   AMBIANCES, MODULES, modulesActifs, appliquerApparence, marqueHtml, estOrgaRole, demanderInscription, textePlaces, tarifsHtml,
   champsPersoHtml, donneesPerso, champsFiche, TYPES_CHAMP, champsFichePnj, champsHtml, lireChamps, recrutePnj, CHAMPS_DEFAUT, CHAMPS_PNJ_DEFAUT,
   demanderMotDePasse, SEXES,
-} from './ui.js?v=39';
-import { brancherIndicateurMdp, erreurMotDePasse } from './motdepasse.js?v=39';
-import { creerZip } from './zip.js?v=39';
+} from './ui.js?v=40';
+import { brancherIndicateurMdp, erreurMotDePasse } from './motdepasse.js?v=40';
+import { creerZip } from './zip.js?v=40';
 
 const api = await getApi();
 bandeauDemo(api);
@@ -2177,8 +2177,33 @@ async function vueInscription() {
 const versAdresse = (t) => (t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
   .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50);
 
+// Jauge du stockage gratuit (Cloudflare R2) : au-delà du plafond, plus aucun envoi de fichier
+const enGo = (o) => (o < 1e9 ? `${(o / 1e6).toLocaleString('fr-FR', { maximumFractionDigits: o < 1e7 ? 1 : 0 })} Mo` : `${(o / 1e9).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} Go`);
+function blocStockage(e) {
+  if (!e) return '';
+  const utilise = Number(e.fichiers) + Number(e.sauvegardes);
+  const lignes = [
+    ['Espace', utilise / e.plafond, `${enGo(utilise)} sur ${enGo(e.plafond)}`, `dont ${enGo(Number(e.sauvegardes))} de sauvegardes, ${e.nb_fichiers} fichier(s)`],
+    ['Envois ce mois-ci', e.ops_a / e.ops_a_max, `${Number(e.ops_a).toLocaleString('fr-FR')} sur ${Number(e.ops_a_max).toLocaleString('fr-FR')}`, ''],
+    ['Lectures ce mois-ci', e.ops_b / e.ops_b_max, `${Number(e.ops_b).toLocaleString('fr-FR')} sur ${Number(e.ops_b_max).toLocaleString('fr-FR')}`, ''],
+  ];
+  const max = Math.max(...lignes.map((l) => l[1]));
+  return `<section class="carte" id="stockage">
+      <h2>Stockage des fichiers</h2>
+      ${max >= 1 ? '<p class="encart encart-erreur">Limite atteinte : les envois de fichiers sont bloqués. Faites du tri (GN terminés, vieux documents) pour en libérer.</p>'
+        : max >= e.alerte ? `<p class="encart encart-attention">Attention : plus de ${Math.round(e.alerte * 100)}\u00a0% de la limite gratuite est utilisée. Pensez à faire du tri.</p>` : ''}
+      <div class="stockage-lignes">${lignes.map(([nom, taux, valeur, detail]) => `
+        <div class="stockage-ligne ${taux >= 1 ? 'jauge-bas' : taux >= e.alerte ? 'jauge-moyen' : 'jauge-haut'}">
+          <div class="jauge-entete"><strong>${esc(nom)}</strong><span>${esc(valeur)}</span></div>
+          <div class="stockage-barre" role="progressbar" aria-label="${esc(nom)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.min(100, Math.round(taux * 100))}"><span style="width:${Math.min(100, taux * 100).toFixed(1)}%"></span></div>
+          ${detail ? `<small class="aide">${esc(detail)}</small>` : ''}
+        </div>`).join('')}</div>
+      <p class="aide">L'offre gratuite de Cloudflare R2 donne ${enGo(e.quota)}. ForgeRôle refuse tout nouvel envoi à ${enGo(e.plafond)}, pour ne jamais rien payer, et vous écrit à ${Math.round(e.alerte * 100)}\u00a0%. Sauvegardes limitées à 1 Go ; 50 Mo par fichier ; 200 envois par personne et par jour.${api.mode === 'demo' ? ' En démo, seuls les fichiers enregistrés dans ce navigateur sont comptés.' : ''}</p>
+    </section>`;
+}
+
 async function vueGns(ouvert) {
-  const [tous, parts, comptes, reglages, courriels] = await Promise.all([api.listGns(), api.listParticipationsToutes(), api.listComptes(null), api.getReglages(), api.listCourriels().catch(() => [])]);
+  const [tous, parts, comptes, reglages, courriels, stockage] = await Promise.all([api.listGns(), api.listParticipationsToutes(), api.listComptes(null), api.getReglages(), api.listCourriels().catch(() => []), api.etatStockage().catch(() => null)]);
   const champReglage = (k, libelle, attrs = '', aide = '') => `<div class="champ"><label for="r-${k}">${esc(libelle)}</label><input id="r-${k}" name="${k}" value="${esc(reglages[k] || '')}" ${attrs}>${aide ? `<small class="aide">${aide}</small>` : ''}</div>`;
   const nom = (uid) => nomComplet(comptes.find((c) => c.id === uid) || {});
   const de = (g) => parts.filter((x) => x.gn_id === g.id);
@@ -2238,6 +2263,8 @@ async function vueGns(ouvert) {
         <div class="actions pleine"><button class="bouton" type="submit">Créer le GN</button></div>
       </form>
     </section>
+
+    ${blocStockage(stockage)}
 
     <section class="carte">
       <h2>Réglages de ForgeRôle</h2>

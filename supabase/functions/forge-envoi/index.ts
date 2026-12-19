@@ -1,8 +1,9 @@
 // Fonction serveur « forge-envoi » : appelée par la base (pg_net) quand un e-mail est ajouté
 // à la file, et toutes les 15 minutes. Elle envoie les e-mails par Brevo et efface du stockage
-// les fichiers dont la ligne a été supprimée. Protégée par le jeton partagé avec la base.
+// les fichiers dont la ligne a été supprimée, et vérifie la vraie taille des fichiers déposés
+// (compte du stockage gratuit). Protégée par le jeton partagé avec la base.
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { objet, r2Actif, supprimer } from '../_commun/r2.ts';
+import { objet, r2Actif, supprimer, taille } from '../_commun/r2.ts';
 
 const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
   auth: { persistSession: false },
@@ -67,6 +68,7 @@ async function purgerFichiers(bilan: Record<string, number>) {
     try {
       if (r2Actif) await supprimer(objet(f.bucket, f.chemin));
       else await sb.storage.from(f.bucket).remove([f.chemin]);
+      await sb.rpc('liberer_stockage', { espace: f.bucket, chemins: [f.chemin] });
       await sb.from('fichiers_a_supprimer').delete().eq('id', f.id);
       bilan.fichiers++;
     } catch (e) {
@@ -75,13 +77,42 @@ async function purgerFichiers(bilan: Record<string, number>) {
   }
 }
 
+// Vérifie la taille réelle des fichiers déposés : un envoi abandonné est retiré du compte,
+// un fichier plus lourd qu'annoncé (ou que 50 Mo) est effacé.
+async function verifierStockage(bilan: Record<string, number>) {
+  if (!r2Actif) return;
+  const avant = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+  const { data: liste } = await sb.from('stockage_objets').select('cle, octets')
+    .eq('verifie', false).lt('cree_le', avant).order('cree_le').limit(200);
+  for (const o of liste || []) {
+    try {
+      const i = o.cle.indexOf('/');
+      const url = objet(o.cle.slice(0, i), o.cle.slice(i + 1));
+      const reel = await taille(url);
+      if (reel === null) {
+        await sb.from('stockage_objets').delete().eq('cle', o.cle);
+      } else if (reel > 52428800 || reel > o.octets * 1.1 + 1048576) {
+        await supprimer(url);
+        await sb.from('stockage_objets').delete().eq('cle', o.cle);
+        console.warn('Fichier plus lourd qu\'annoncé, effacé :', o.cle, reel);
+      } else {
+        await sb.from('stockage_objets').update({ octets: reel, verifie: true }).eq('cle', o.cle);
+      }
+      bilan.verifies++;
+    } catch (e) {
+      console.error('Fichier non vérifié', o.cle, e);
+    }
+  }
+}
+
 Deno.serve(async (req) => {
   const { data: s } = await sb.from('forge_secrets').select('valeur').eq('cle', 'jeton_service').single();
   if (!s?.valeur || req.headers.get('x-forge-jeton') !== s.valeur) return new Response('Accès refusé', { status: 401 });
-  const bilan = { envoyes: 0, erreurs: 0, fichiers: 0 };
+  const bilan = { envoyes: 0, erreurs: 0, fichiers: 0, verifies: 0 };
   try {
     await envoyerCourriels(bilan);
     await purgerFichiers(bilan);
+    await verifierStockage(bilan);
   } catch (e) {
     console.error(e);
     return Response.json({ ...bilan, erreur: String(e) }, { status: 500 });

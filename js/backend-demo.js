@@ -1,7 +1,7 @@
 // MODE DÉMO : fausses données enregistrées dans le navigateur (localStorage).
 // Sert à essayer le site sans rien configurer. Rien n'est envoyé sur Internet.
 
-import { erreurMotDePasse } from './motdepasse.js?v=39';
+import { erreurMotDePasse } from './motdepasse.js?v=40';
 
 const CLE_DB = 'forge-demo-db-v13';
 const CLE_GN = 'forge-gn';
@@ -1269,6 +1269,17 @@ export function create() {
         exporte_le: maintenant(), profil: p, participations: de('participations', 'user_id'), personnages: de('personnages', 'joueur_id'),
         fiches_pnj: de('fiches_pnj', 'user_id'), bg: de('bg_fichiers', 'joueur_id'), taches_faites: de('taches_faites', 'joueur_id'),
         demandes: de('demandes', 'user_id').map(({ notes_internes, ...d }) => ({ ...d, messages: (db.demande_messages || []).filter((m) => m.demande_id === d.id) })),
+      };
+    },
+    async etatStockage() {
+      exigerSuperAdmin();
+      // en démo, les fichiers sont dans le navigateur : on montre la place qu'ils y prennent
+      const db = lireDb();
+      const fichiers = ['documents', 'bg_fichiers', 'mj_fichiers'].reduce((t, k) => t + (db[k] || []).reduce((s, f) => s + Math.round((f.url || '').length * 0.75), 0), 0);
+      return {
+        fichiers, nb_fichiers: ['documents', 'bg_fichiers', 'mj_fichiers'].reduce((t, k) => t + (db[k] || []).length, 0),
+        sauvegardes: 0, ops_a: 0, ops_b: 0,
+        quota: 10000000000, plafond: 9000000000, alerte: 0.8, ops_a_max: 800000, ops_b_max: 8000000,
       };
     },
     async listCourriels() {

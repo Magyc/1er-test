@@ -574,3 +574,11 @@ th.triable[data-sens="desc"]::after { content: ' ▼'; opacity: 1; color: var(--
 .accord .case { align-items: flex-start; }
 .journal-courriels { margin-top: 1rem; }
 .suivi-demande .fil { margin-top: 1rem; }
+
+/* ---------- Jauge du stockage gratuit ---------- */
+.stockage-lignes { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: .8rem; margin: .5rem 0; }
+.stockage-ligne { display: flex; flex-direction: column; gap: .35rem; }
+.stockage-ligne .jauge-entete strong { font-size: 1rem; color: inherit; }
+.stockage-ligne .jauge-entete span { color: var(--c); white-space: nowrap; }
+.stockage-barre { height: .55rem; background: var(--fond-champ); border-radius: 99px; overflow: hidden; }
+.stockage-barre span { display: block; height: 100%; min-width: 2px; background: var(--c); }
